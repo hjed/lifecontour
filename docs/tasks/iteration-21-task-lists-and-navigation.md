@@ -3356,14 +3356,42 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 - *Phase 13:* an archived list opens here today with live checkboxes. Make it read-only, and decide the archived page's breadcrumb.
 - *All ITER21-002 UI phases:* add to `task-lists.spec.ts` and use `utils/phone-layout.ts` for the 390px checks.
 
-#### Phase 5: Inline add row and inline text edit
+#### Phase 5: Inline add row and inline text edit ✅ DONE
 
+**Status:** ✅ DONE — a native stack of two PRs: (1) the add row and the empty-state invitation, (2) inline text edit and docs.
 **Prerequisites:** Phase 4.
-**Estimated diff:** ~120 production → **~600 tracked**
+**Estimated diff:** ~120 production → **~600 tracked** · re-estimated in planning at ~900 tracked (layers ~460, ~440) · **Actual:** layer 1 381 tracked; layer 2 546 tracked including this document (about 90 of docs). Total 927, about 230 of it production: ×1.5 on the tracked estimate, ×1.9 on the production one. Layer 2 ran over on `TaskRowText`'s tests (the focus and write-lock cases).
 
 **Acceptance Criteria:**
 
-- [ ] E2E: add and complete.
+- [x] E2E: add and complete.
+
+**What landed:**
+- **`components/tasks/TaskListAddRow.tsx`** — the always-present row at the foot of the open tasks: `+`, *Add a task* (labelled *Add a task to {list}*), *Enter to add* from `sm` up, no submit button (the canvas draws none). A react-hook-form form; blank text sends nothing and shows no message. `useCreateListTask` with the trimmed text; the row keeps focus, and clears on success only if it still holds what was sent. A second Enter while the add is out is ignored (`isPending`).
+- **`TaskListOpenTasks`** — takes `listId` and `listName`, owns the add row's input ref, renders the row under the tasks or the empty state. The empty state's second line is now *Add the first task*, a link-style button that focuses the row (`max-sm:min-h-11`).
+- **`components/tasks/TaskRowText.tsx`** — the row's text as a button named *Edit: {text}*, opening an input with *Save* and *Cancel* (`max-sm:size-11`), Enter and Escape. Built on `useInlineEdit` with `showErrorToast: false`; saves through `useUpdateTask().mutateAsync` (optimistic), trims, refuses blank text (*Say what needs doing.*), sends nothing when the trimmed text is unchanged. Focus goes back to the text after a save or cancel, to the input after a failed save. `aria-disabled` (never `disabled`) while `useTaskWriteInFlight` holds the task, and an open editor will not save then (Greptile review: a failed tick's rollback would put the old text back over the edit). `TaskRow` renders it in place of its text paragraph; `task-row-text` now marks the text span inside the button.
+- **`hooks/useInlineEdit.ts`** — Enter and Escape during IME composition are left to the input method (auggie review), for every inline field; `useInlineEdit.test.ts` covers both keys.
+- **E2E support:** `utils/task-lists.ts` gained `addTaskRow`, `addTask`, `taskTextButton`, `taskTextEditor`, `editTaskText`.
+- **Docs:** `frontend-design.md` *The List Page* (add row, invitation, inline text edit).
+
+**Tests:**
+- **Unit:** `TaskListAddRow.test.tsx` (trimmed add, clear and keep focus, text typed while pending survives, text kept on a 500, blank Enter sends nothing and shows nothing, one add for a double Enter); `TaskListOpenTasks.test.tsx` (the add row under the tasks, *Add the first task* focuses it); `TaskRowText.test.tsx` (15 cases, including an open edit held while a tick on the task is out and an IME-confirming Enter left alone; name, strike-through, open by click and keyboard with the text selected, Enter and Save save the trimmed text optimistically, focus back on the text while the save is out, no reopening meanwhile, Escape and Cancel send nothing, blank refused with a described error, spaces-only change sends nothing, a 404 rolls back with one toast and focus in the input). `TaskRow.test.tsx` passes unchanged.
+- **No frontend-integration test:** each candidate repeated another test (the refetch-to-bottom path is the E2E; the cache patch and request bodies are `useUpdateTask`'s and `useCreateListTask`'s own tests).
+- **E2E** (`task-lists.spec.ts`, Firefox and Mobile Chrome, 27 passing): add two tasks by Enter, at the bottom in order, kept on reload, then complete one; the empty list's invitation focuses the row and adds the first task; reword a task, kept on reload, and Escape discards a second edit; the keyboard-tick test now steps checkbox → text → next checkbox; 390px: the add row, the text button, the editor, *Save* and *Cancel* are 44px targets and edit mode does not scroll sideways with a long unbroken string; the empty state fits with a 44px invitation.
+- **Gates run locally, on each layer:** `pnpm quality:check` (0 errors), the full Jest suite, pre-commit. No Python changed.
+
+**Decisions:**
+- **The text edit uses `useInlineEdit`, not `InlineEditField`:** the field's 32px buttons miss the 44px rule and it leaves focus on the body; changing it would move eight contact and journal fields untested.
+- **No optimistic insert for the add:** a temporary id would have to be understood by the row's lock, the focus hand-off and the checkbox; the toast announces the add until the refetch shows it.
+- **The add row has no validation message,** so the planned `FormMessage` and zod schema were left out: nothing could produce a message.
+- **The edit does not save on blur,** like every other `useInlineEdit` field.
+- **New wording:** *Add the first task*, *Edit: {text}*, *Task text* (the canvas does not draw these states).
+
+**Notes for later phases:**
+- *Phase 10:* the drag handle goes before the checkbox; keep the text button's tab stop between the checkbox and the due-journal link.
+- *Phase 11:* `TaskRowText` works on a closed task (struck through); decide whether the *Completed* group lets text be edited.
+- *Phase 13:* on an archived list, leave out `TaskListAddRow` and render the text without `TaskRowText`'s button (read-only).
+- *Phase 15:* the details affordance joins the row beside the text button; keep both 44px on phones.
 
 #### Phase 6: List form: create, rename, icon
 

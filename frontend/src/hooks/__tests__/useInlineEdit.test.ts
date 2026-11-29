@@ -303,6 +303,7 @@ describe('useInlineEdit', () => {
 
       const mockEvent = {
         key: 'Enter',
+        nativeEvent: { isComposing: false },
         preventDefault: jest.fn(),
       } as unknown as React.KeyboardEvent;
 
@@ -330,6 +331,7 @@ describe('useInlineEdit', () => {
 
       const mockEvent = {
         key: 'Escape',
+        nativeEvent: { isComposing: false },
         preventDefault: jest.fn(),
       } as unknown as React.KeyboardEvent;
 
@@ -342,6 +344,35 @@ describe('useInlineEdit', () => {
       expect(result.current.value).toBe('initial value');
     });
 
+    it.each(['Enter', 'Escape'])(
+      'leaves %s to the input method while it is composing',
+      async key => {
+        const { result } = renderHook(() =>
+          useInlineEdit('initial value', mockOnSave)
+        );
+        act(() => {
+          result.current.startEdit();
+        });
+        act(() => {
+          result.current.setValue('日本');
+        });
+
+        const mockEvent = {
+          key,
+          nativeEvent: { isComposing: true },
+          preventDefault: jest.fn(),
+        } as unknown as React.KeyboardEvent;
+        await act(async () => {
+          await result.current.handleKeyDown(mockEvent);
+        });
+
+        expect(mockEvent.preventDefault).not.toHaveBeenCalled();
+        expect(mockOnSave).not.toHaveBeenCalled();
+        expect(result.current.isEditing).toBe(true);
+        expect(result.current.value).toBe('日本');
+      }
+    );
+
     it('should ignore other keys', () => {
       const { result } = renderHook(() =>
         useInlineEdit('initial value', mockOnSave)
@@ -353,6 +384,7 @@ describe('useInlineEdit', () => {
 
       const mockEvent = {
         key: 'Tab',
+        nativeEvent: { isComposing: false },
         preventDefault: jest.fn(),
       } as unknown as React.KeyboardEvent;
 

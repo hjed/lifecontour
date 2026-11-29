@@ -11,10 +11,13 @@ import {
   addTask,
   addTaskRow,
   completeTask,
+  editTaskText,
   gotoTaskList,
   openTaskTexts,
   openTasksRegion,
   taskCheckbox,
+  taskTextButton,
+  taskTextEditor,
 } from './utils/task-lists';
 
 /**
@@ -162,6 +165,36 @@ test.describe('Task list page', () => {
     await expect(openTaskTexts(page)).toHaveText([existing.text, shelf]);
   });
 
+  test('rewords a task in place, and Escape leaves it as it was', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Kitchen'));
+    const tap = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Fix the tap'),
+    });
+    const reworded = unique('Replace the tap washer');
+    await gotoTaskList(page, list.id);
+
+    await editTaskText(page, tap.text, reworded);
+
+    await expect(taskTextButton(page, reworded)).toBeFocused();
+    await page.reload();
+    await expect(openTaskTexts(page)).toHaveText([reworded]);
+
+    await taskTextButton(page, reworded).click();
+    await taskTextEditor(page).fill(unique('Call a plumber'));
+    await taskTextEditor(page).press('Escape');
+
+    await expect(taskTextEditor(page)).toBeHidden();
+    await expect(openTaskTexts(page)).toHaveText([reworded]);
+    await page.reload();
+    await expect(openTaskTexts(page)).toHaveText([reworded]);
+  });
+
   test('completes a task from the keyboard and keeps the place', async ({
     authenticatedPage: page,
     testCleanup,
@@ -184,6 +217,8 @@ test.describe('Task list page', () => {
     await gotoTaskList(page, list.id);
 
     await taskCheckbox(page, first.text).focus();
+    await page.keyboard.press('Tab');
+    await expect(taskTextButton(page, first.text)).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(taskCheckbox(page, second.text)).toBeFocused();
     await page.keyboard.press('Space');
@@ -338,6 +373,15 @@ test.describe('Task list page', () => {
         openTasksRegion(page).getByTestId('task-row-due-journal')
       );
       await expectTouchTarget(addTaskRow(page));
+      await expectTouchTarget(taskTextButton(page, task.text));
+
+      await taskTextButton(page, task.text).click();
+      await expect(taskTextEditor(page)).toBeFocused();
+      await expectNoHorizontalScroll(page);
+      await expectTouchTarget(taskTextEditor(page));
+      const region = openTasksRegion(page);
+      await expectTouchTarget(region.getByRole('button', { name: 'Save' }));
+      await expectTouchTarget(region.getByRole('button', { name: 'Cancel' }));
     });
 
     test('fits the empty state and keeps its invitation 44px', async ({
