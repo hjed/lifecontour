@@ -16,6 +16,7 @@ tested here because later phases inherit it:
 - **The resource carries a ``self`` link**, as the specification recommends.
 """
 
+import dataclasses
 import datetime
 from typing import Any
 
@@ -1021,6 +1022,30 @@ class TestTheTasksSection:
             "id": 912,
             "title": "Monday standup",
             "date": "2026-08-01",
+        }
+
+    def test_a_list_task_dated_by_its_due_date_sends_a_null_due_journal(
+        self,
+    ) -> None:
+        """Overdue by its own date: no journal to link, and a negative count."""
+        packing = TaskListRef(id=5, name="Packing", icon=None, archived=False)
+        row = dataclasses.replace(
+            task_row(12, days_away=-2, task_list=packing, overdue=True),
+            due_journal=None,
+        )
+        document = to_home_dashboard_response(
+            dashboard(tasks=DashboardSection.ready(tasks(row)))
+        ).model_dump(mode="json")
+
+        (sent,) = self.payload_of(document)["tasks"]
+        assert sent["due_journal"] is None
+        assert sent["days_away"] == -2
+        assert sent["overdue"] is True
+        assert sent["task_list"] == {
+            "id": 5,
+            "name": "Packing",
+            "icon": None,
+            "archived": False,
         }
 
     def test_a_row_carries_the_days_away_the_chip_is_drawn_from(self) -> None:

@@ -674,39 +674,73 @@ class TestTheRoundTrips:
         assert len(six_tasks) == len(one_task)
 
 
-class TestListTasksStayOffTheCard:
-    async def test_the_card_is_ready_and_shows_only_the_journal_only_task(
+class TestListTasksOnTheCard:
+    async def test_an_overdue_list_task_leads_and_a_dated_one_has_no_journal(
         self,
         authenticated_client: AsyncClient,
         async_connection: AsyncConnection,
         journal_repository: SqlJournalRepository,
         task_anchors: tuple[int, int],
     ) -> None:
-        """A list task due in the week's journal neither appears nor breaks it.
-
-        The card is journal-only until list tasks join the dashboard; before
-        this, the list task reached the row builder and the section failed.
-        """
+        """Overdue first, counted back; a due-date row names its list alone."""
+        today = utc_today()
         creating_id, _ = task_anchors
-        due_id = await due_journal(journal_repository, days_offset=3)
-        task_id = await create_task(
+        due_id = await due_journal(journal_repository, days_offset=1)
+        journal_only = await create_task(
             async_connection,
             creating_journal_id=creating_id,
             due_journal_id=due_id,
             text="book the venue",
         )
-        task_list = await seed_task_list(async_connection)
+        task_list = await seed_task_list(async_connection, "Packing")
         assert task_list.id is not None
-        await create_list_task(
+        overdue = await create_list_task(
             async_connection,
             task_list_id=task_list.id,
-            due_journal_id=due_id,
+            due_date=today - datetime.timedelta(days=2),
+            text="return the hire gear",
+        )
+        dated = await create_list_task(
+            async_connection,
+            task_list_id=task_list.id,
+            position=1,
+            due_date=today + datetime.timedelta(days=3),
             text="pack the head torch",
         )
 
-        response = await authenticated_client.get(URL)
+        rows = rows_of(await authenticated_client.get(URL))
+        guard_no_rollover(today)
 
-        assert [row["task_id"] for row in rows_of(response)] == [task_id]
+        assert [row["task_id"] for row in rows] == [overdue, journal_only, dated]
+        first, second, third = rows
+        assert first["overdue"] is True
+        assert first["days_away"] == -2
+        assert first["due_journal"] is None
+        assert first["task_list"] == {
+            "id": task_list.id,
+            "name": "Packing",
+            "icon": None,
+            "archived": False,
+        }
+        assert second["task_list"] is None
+        assert second["due_journal"]["id"] == due_id
+        assert third["overdue"] is False
+        assert third["days_away"] == 3
+        assert third["due_journal"] is None
+
+    async def test_another_users_list_task_never_reaches_the_card(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        theirs = await seed_task_list(async_connection, user_id=OTHER_USER_ID)
+        assert theirs.id is not None
+        await create_list_task(
+            async_connection,
+            task_list_id=theirs.id,
+            due_date=utc_today() - datetime.timedelta(days=1),
+            user_id=OTHER_USER_ID,
+        )
+
+        assert rows_of(await authenticated_client.get(URL)) == []
 
 
 _FLAG_AND_ICON = text(

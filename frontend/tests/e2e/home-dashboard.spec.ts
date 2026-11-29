@@ -1687,61 +1687,93 @@ test.describe('Home Dashboard — the tasks card', () => {
    * tasks this injected row cannot arrive twice. Done is not pressed — the
    * route would put the row back on the refetch; RTL owns that.
    */
-  test('draws a list task’s list link and overdue marker, overflowing nothing at phone width', async ({
+  test('shows a dated list task in its week, naming its list rather than a journal', async ({
     authenticatedPage: page,
     testCleanup,
   }) => {
     const dataManager = new TestDataManager(page);
     testCleanup(() => dataManager.cleanup());
+    const day = await anchorDay(page);
     const list = await dataManager.createTaskList(
       `Dashboard list ${crypto.randomUUID().slice(0, 8)}`
     );
+    // Three days out, so the chip keeps its absolute label if UTC midnight
+    // passes before the page reads its own anchor.
+    const dueDay = daysAfter(day, 3);
     const task = await dataManager.createListTask({
       taskListId: list.id,
       text: `Book the plumber ${crypto.randomUUID().slice(0, 8)}`,
-    });
-
-    const injected: HomeDashboardTask = {
-      task_id: Number(task.id),
-      text: task.text,
-      due_journal: null,
-      days_away: -2,
-      contacts: [],
-      flagged: false,
-      icon: null,
-      task_list: {
-        id: Number(list.id),
-        name: list.name,
-        icon: null,
-        archived: false,
-      },
-      overdue: true,
-    };
-    await page.route('**/api/home-dashboard', async route => {
-      const response = await route.fetch();
-      const body = (await response.json()) as HomeDashboardResponse;
-      body.data.attributes.tasks.data?.tasks.unshift(injected);
-      await route.fulfill({ response, json: body });
+      dueDate: dueDay,
     });
 
     await page.setViewportSize({ width: 390, height: 844 });
     await openDashboard(page);
 
     const row = tasksList(page).getByTestId(`dashboard-task-${task.id}`);
+    await expect(row).toBeVisible();
+    const chip = row.getByTestId('dashboard-task-chip');
+    await expect(chip).toHaveText(expectedShortDueLabel(dueDay));
+    await expect(chip).toHaveAttribute('dateTime', dueDay);
+    await expect(row.getByRole('link', { name: list.name })).toHaveAttribute(
+      'href',
+      `/tasks/${list.id}`
+    );
+    await expect(row.getByTestId('dashboard-task-due')).toHaveCount(0);
+    await expect(row.getByTestId('dashboard-task-overdue')).toHaveCount(0);
+  });
+
+  test('leads with an overdue list task, marked overdue, overflowing nothing at phone width', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const day = await anchorDay(page);
+    const list = await dataManager.createTaskList(
+      `Dashboard list ${crypto.randomUUID().slice(0, 8)}`
+    );
+    const dueJournal = await dataManager.createJournal({
+      title: 'Tasks card trip it was due on',
+      content: 'Due journal seeded for an overdue list task',
+      event_date_range: {
+        start: atUtc(daysAfter(day, 2), '09:00:00'),
+        end: atUtc(daysAfter(day, 2), '10:00:00'),
+      },
+    });
+    const task = await dataManager.createListTask({
+      taskListId: list.id,
+      text: `Return the hire gear ${crypto.randomUUID().slice(0, 8)}`,
+      dueJournalId: dueJournal.id,
+    });
+    // A due journal must be in the future when it is set, so the journal
+    // moves into the past instead: it ended two days ago, so the task is late.
+    const moved = await dataManager.moveJournalToPast(dueJournal.id, 2);
+    expect(moved.status()).toBe(200);
+    // A task due in three days, which the overdue one is listed above.
+    const { task: dueSoon } = await createDashboardTask(
+      dataManager,
+      day,
+      'Tasks card post the invitations',
+      3
+    );
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openDashboard(page);
+
+    const row = tasksList(page).getByTestId(`dashboard-task-${task.id}`);
+    const dueSoonRow = tasksList(page).getByTestId(
+      `dashboard-task-${dueSoon.id}`
+    );
+    await expect(row).toBeVisible();
+    await expect(dueSoonRow).toBeVisible();
+    expect((await boxOf(row)).y).toBeLessThan((await boxOf(dueSoonRow)).y);
     await expect(row.getByTestId('dashboard-task-overdue')).toBeVisible();
+    await expect(row.getByTestId('dashboard-task-chip')).toHaveText(
+      expectedShortDueLabel(daysAfter(day, -2))
+    );
     const listLink = row.getByRole('link', { name: list.name });
     await expectTouchTarget(listLink);
     await expectNoHorizontalScroll(page);
-
-    await listLink.click();
-    await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
-    await expect(
-      page.getByRole('heading', { level: 1, name: list.name })
-    ).toBeVisible();
-
-    // The pass-through route awaits a real response; one still in flight when
-    // the context closes must not fail the test after its assertions passed.
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
   test('ticks a task off in place, without leaving the page (W24)', async ({

@@ -32,7 +32,6 @@ from core_shared.models.tasks import (
     Task,
     TaskContactRef,
     TaskJournalRef,
-    TaskListRef,
     TaskReadModel,
     UpcomingTasks,
     build_task_read_model,
@@ -59,7 +58,6 @@ from app.core.journal.services.journal_date_resolver import (
     JournalDateResolver,
     today_in,
 )
-from tests.unit.tasks.task_doubles import TASK_LIST_ID, make_list_task
 
 pytestmark = pytest.mark.unit
 
@@ -1207,38 +1205,6 @@ class TestTheTasksSection:
         call = mock_task_read_service.read_models_for_upcoming_window.await_args
         assert "days_ahead" not in call.kwargs
 
-    async def test_a_task_on_a_list_stays_off_the_card(
-        self, service: HomeDashboardService, mock_task_read_service: AsyncMock
-    ) -> None:
-        """Only the journal-only task reaches a row, in the listing's window."""
-        on_a_list = build_task_read_model(
-            task=make_list_task(
-                task_id=13, due_date=ANCHOR + datetime.timedelta(days=2)
-            ),
-            creating_journal=None,
-            due_journal=None,
-            intermediate_journals=[],
-            contacts=[],
-            task_list=TaskListRef(
-                id=TASK_LIST_ID, name="Packing", icon=None, archived=False
-            ),
-            today=ANCHOR,
-        )
-        mock_task_read_service.read_models_for_upcoming_window.return_value = (
-            UpcomingTasks(
-                window=upcoming_window(ANCHOR),
-                tasks=(
-                    upcoming_task(12, due_date=ANCHOR + datetime.timedelta(days=1)),
-                    on_a_list,
-                ),
-            )
-        )
-
-        dashboard = await service.dashboard(USER_ID)
-
-        assert dashboard.tasks.data is not None
-        assert [row.task_id for row in dashboard.tasks.data.tasks] == [12]
-
     async def test_the_window_and_the_rows_reach_the_payload(
         self, service: HomeDashboardService, mock_task_read_service: AsyncMock
     ) -> None:
@@ -1259,6 +1225,7 @@ class TestTheTasksSection:
         (row,) = dashboard.tasks.data.tasks
         assert row.task_id == 12
         assert row.text == "book the venue"
+        assert row.due_journal is not None
         assert row.due_journal.title == "Monday standup"
         assert row.days_away == 1
         assert [contact.display_name for contact in row.contacts] == ["Ada Lovelace"]

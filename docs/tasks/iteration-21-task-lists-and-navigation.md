@@ -3979,16 +3979,41 @@ No E2E: no UI.
 **Notes for later phases:**
 - *Phase 3:* no frontend change is needed to show list tasks — the row and card are ready, and **no `due_date` wire field** is needed for the chip. `days_away` is negative for overdue rows and `restoredRowIndex` already orders them. Retire the E2E's injected row (*draws a list task's list link…*) in favour of real data once the selection sends list tasks; its seeded task is undated so the two cannot collide meanwhile.
 
-#### Phase 3: Dashboard payload and upcoming tasks
+#### Phase 3: Dashboard payload and upcoming tasks ✅ DONE
 
+**Status:** ✅ DONE
 **Prerequisites:** Phase 1, Phase 2.
-**Estimated diff:** ~150 production → **~1,300 tracked** · one capability on REST and MCP together
+**Estimated diff:** ~150 production → **~1,300 tracked** · one capability on REST and MCP together · planned as a three-PR stack (≈ 405 / 505 / 460 buffered) · **Actual:** prep PR 390 insertions, 90 deletions; listing PR 496 insertions, 157 deletions; card PR 292 insertions, 134 deletions including this record. About 200 production lines (docstrings included) across the three, the rest tests and docs.
 
 **Acceptance Criteria:**
 
-- [ ] Home-dashboard tasks section, `/tasks/upcoming` and `list_upcoming_tasks` return list tasks marked with list and overdue.
-- [ ] E2E: dated task in its week; overdue marked.
-- [ ] The REST endpoint and the MCP tool ship together, each with its own rejection and second-user isolation tests.
+- [x] Home-dashboard tasks section, `/tasks/upcoming` and `list_upcoming_tasks` return list tasks marked with list and overdue.
+- [x] E2E: dated task in its week; overdue marked.
+- [x] The REST endpoint and the MCP tool ship together, each with its own rejection and second-user isolation tests.
+
+**Delivered:**
+- **The listing admits list tasks** (`find_upcoming_tasks`). A not-done task is fetched by its **due date**, from `OVERDUE_DASHBOARD_DAYS` back to the window's last day, or by a **due journal** (now a `LEFT JOIN`) overlapping the window. A list task's journal window reaches back over the same look back, since its task stays on the dashboard as overdue once the journal has ended; a journal-only task's does not, since that task has lapsed (`CASE WHEN t.task_list_id IS NULL`). Ordered by id; the selection orders for display. Cancelled, archived and lapsed stay the selection's.
+- **`UpcomingTaskBounds`** (`app/core/tasks/models/upcoming_bounds.py`) carries the window's instants, the overdue window and the due-date span, built only by `upcoming_task_bounds(window, zone)` (`app/core/tasks/services/upcoming_bounds.py`) and validated so they cannot disagree. It replaced the port's `window_start`/`window_end`.
+- **REST, MCP and the card** list them with `task_list` and `overdue`, overdue first, oldest first. The dashboard row's `due_journal` is nullable (`DashboardTask`, `DashboardTaskSchema`), and `days_away` is negative for an overdue row. No frontend production change: Phase 2's row draws it.
+- **Today's briefing stays journal-only** through `journal_only_upcoming` (core_shared `upcoming.py`), because the prompt builder describes a task by its due journal (`require_journal("due")` at two places). The dashboard used the same filter for the first two PRs, so no layer shipped a card that could not draw a row.
+- Docstrings (repository port and SQL, read service, REST controller, MCP tool, `DashboardTask`, invalidation targets) and `api-design.md` / `domain-architecture.md` updated.
+
+**Tests:**
+- **Unit:** `test_upcoming_task_bounds.py` (new: windows, due dates, Kiritimati instants, refused disagreements); `test_task_upcoming_window.py` › `TestJournalOnlyUpcoming`; `test_task_read_service_upcoming.py` (the repository receives the bounds); `test_daily_summary_input_assembler.py` (a list task never reaches the briefing); `test_tasks_section.py` › `TestAListTasksRow`; `test_home_dashboard_serialisation.py` (a null `due_journal`).
+- **Integration:** `test_task_upcoming_listing_integration.py` › `TestListTasksInTheListing` (replaces `TestListTasksAreLeftOut`: due-date window ends, the 7/8-day look back by due date and by journal end, journal-only lapsed not fetched, undated, another user, the service's mixed order, an archived list's task dropped) and a list-task statement count (8, flat); `test_task_service_create_on_list_integration.py` (a created list task joins the window); REST `test_task_endpoints.py` and MCP `test_task_tools_mcp.py` (listed with its list, overdue first and marked, second-user isolation; the `days_ahead` rejection tests already existed); `test_daily_summary_tasks_input.py` (a due-date list task stays out of the briefing — red without the filter); `test_home_dashboard_tasks.py` › `TestListTasksOnTheCard`.
+- **E2E:** `home-dashboard.spec.ts` › *shows a dated list task in its week, naming its list rather than a journal* and *leads with an overdue list task, marked overdue, overflowing nothing at phone width*, at 390px on Firefox and Mobile Chrome (`--repeat-each 3`). The injected-row test is retired.
+- **Gates run locally:** ruff and mypy (backend, core_shared); backend unit (6,450) and core_shared (924); backend integration `tasks/`, `journal/`, `mcp/` and the task/dashboard/summary `api/` files; `pnpm quality:check`; `home-dashboard.spec.ts` on both projects.
+
+**Decisions:**
+- **The briefing is guarded rather than taught list tasks here** — that is Phase 4's scope, and lifting the shared query would otherwise make today's summary raise on a due-date list task.
+- **The dashboard was guarded for two PRs**, so the PR that lets list tasks onto the card carries its row widening, integration tests and E2E, and every PR is deployable alone.
+- **The look back differs by kind** (the `CASE`) rather than one shared bound, so a week of lapsed journal-only tasks is not fetched to be dropped.
+- **No archived-list join and no new index**: archiving is the selection's (Phase 1), and the query is per user and joins journals by primary key.
+- **The overdue E2E reuses `moveJournalToPast`** — a due journal must be future-dated when set, so the journal moves instead.
+
+**Notes for later phases:**
+- *Phase 4:* remove `journal_only_upcoming` from `DailySummaryInputAssembler._upcoming_tasks_for` and stop narrowing with `require_journal("due")` in `daily_summary_prompt_builder.py` (the forward line and the past-day line); a due-date list task has no due journal, and an overdue one has a negative relative day. Then retire `journal_only_upcoming` if nothing else reads it, and update `TestListTasksStayOutOfTheBriefing` (unit and integration).
+- *Phase 6:* once list tasks are on the briefing, a list task's due-date change, list move and archive/unarchive must refresh today; `_targets_for_task_event` finds no target for a due-date task today.
 
 #### Phase 4: Today's briefing uses the new selection
 

@@ -732,13 +732,13 @@ rather than this API's taste:
 
   | Rule | What it means on the wire |
   |---|---|
-  | Which tasks | Exactly what `GET /api/tasks/upcoming` returns for the default window: not-done tasks whose due journal falls between today and seven days ahead, both ends inclusive — or is **under way** (started, not ended), when the task is due today. One listing serves the endpoint, MCP `list_upcoming_tasks`, the daily summary's inputs and this section, so four surfaces cannot disagree about what is coming up. |
+  | Which tasks | Exactly what `GET /api/tasks/upcoming` returns for the default window: not-done tasks dated between today and seven days ahead, both ends inclusive — by a due journal, which may be **under way** (started, not ended) when the task is due today, or by a list task's due date — plus **overdue** list tasks for seven days after their date passed, listed first, oldest first. One listing serves the endpoint, MCP `list_upcoming_tasks`, the daily summary's inputs and this section, so four surfaces cannot disagree about what is coming up. |
   | Which window | Today to seven days ahead, anchored on `meta.anchor.date`. The same `UpcomingWindow` the `upcoming_dates` section is built from — the specification requires the two evidence columns to cover the same week, and one window type is what makes that structural rather than coincidental. |
-  | What is absent | Done, cancelled and **lapsed** tasks, and tasks on a list (the card is journal-only for now) — and there is no overdue list, counter or badge anywhere on this page. Inside a *forward* window the only lapse that can bite is a **cancelled due journal**; a date-passed one is behind the window by construction. The excluded task is still on its own journals, where a lapsed task is meant to be found again: hidden here, not lost. |
+  | What is absent | Done, cancelled and **lapsed** tasks, undated list tasks, every task on an archived list, and an overdue list task more than seven days past its date (it stays open on its list). Inside a *forward* window the only lapse that can bite is a **cancelled due journal**; a date-passed one is behind the window by construction. The excluded task is still on its own journals, where a lapsed task is meant to be found again: hidden here, not lost. |
   | The relative chip | `days_away` counts from the window's first day, `0` meaning today, and the window's first day *is* `meta.anchor.date` — so the chip's `Today` and the page's own header cannot disagree. A task due in a journal under way is `0`, though its `due_journal.date` is the day that journal started. Sent rather than derived, because subtracting dates in the browser's zone can land a day out near midnight. |
   | The due journal | Nested, not flattened: `id` and `title` for the "Due in *journal*" link, and `date` already resolved in the user's zone. No `cancelled` flag, because a cancelled due journal lapses its task and a lapsed task is not here. |
   | What a row does *not* carry | No `status`, `lapsed`, `lapse_reason`, creating journal or intermediate journals. The first three are constant for every row this section can hold — those are its entry conditions — and a constant on the wire invites a surface to branch on it; the journals are material no dashboard row draws. The single read and the journal listing carry all of them, and this is deliberately less than `TaskReadResource` rather than a subset that drifted. |
-  | Flag, icon, list, overdue | Each row carries `flagged`, `icon` (a `TaskIcon` key or `null`), `task_list` (`{id, name, icon, archived}` or `null`) and `overdue`. Flag and icon vary for journal-only tasks; `task_list` is `null` and `overdue` `false` until list tasks join the card (ITER21-004), carried now so that change is a selection change alone. |
+  | Flag, icon, list, overdue | Each row carries `flagged`, `icon` (a `TaskIcon` key or `null`), `task_list` (`{id, name, icon, archived}` or `null`) and `overdue`. `task_list` names the list a list task is on and is `null` for a journal-only task; `overdue` marks a list task past its date, whose `days_away` is then negative. `due_journal` is `null` for a list task dated by its own due date. |
   | The cap | **None on the server.** The whole window travels with `total`, and the card renders five of it, so the show-more reveals the remainder without a second request and can name a count larger than the rows on screen. `total` equals `tasks.length` and is named because that is what the show-more displays. |
   | Round trips | The listing's own — one statement for the tasks and a batched read per link collection — invariant in the number of tasks. An integration test counts the whole request at one task and at six. |
 
@@ -921,10 +921,9 @@ Conventions this surface pins down:
   read shape's `creating_journal` / `due_journal` refs are `null` exactly when
   their ids are. A task with no list always has both. A list task is **never
   `lapsed`**: when its date passes it becomes overdue and stays on its list, so
-  `lapsed` is `false` and `lapse_reason` `null`. `GET /api/tasks/upcoming` lists
-  list tasks by their due date or due journal, and overdue ones first for seven days; the home
-  dashboard's tasks card and the daily summary are still **journal-only** and leave list tasks
-  out. The journal
+  `lapsed` is `false` and `lapse_reason` `null`. `GET /api/tasks/upcoming` and the
+  home dashboard's tasks card list list tasks by their due date or due journal, and overdue ones
+  first for seven days; the daily summary is still **journal-only** and leaves list tasks out. The journal
   list's "tasks due" badge *does* count a list task due in that journal, and
   hides with the journal once it has ended or been cancelled, as it does for
   every task.
@@ -939,8 +938,8 @@ Conventions this surface pins down:
   `overdue` is always `false` for a journal-only task, which lapses instead, and
   `lapsed` always `false` for a list task. A task naming a list you cannot read
   answers `404 TASK_LIST_NOT_FOUND` rather than another user's list name. The
-  dashboard's task row carries `flagged`, `icon`, `task_list` and `overdue` too
-  (the last two constant until list tasks join the card), and so does each
+  dashboard's task row carries `flagged`, `icon`, `task_list` and `overdue` too,
+  and so does each
   `list_upcoming_tasks` / `get_task` / `list_journal_tasks` answer over MCP.
 - **A contact's task record is labelled with its list.** On
   `GET /api/contacts/{id}/history`, a task row whose task is on a list carries
