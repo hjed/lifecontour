@@ -11,13 +11,19 @@ import {
   addTask,
   addTaskRow,
   completeTask,
+  completedRegion,
+  completedTaskCheckbox,
+  completedTaskTexts,
+  completedToggle,
   editTaskText,
+  expandCompleted,
   gotoTaskList,
   listActionsTrigger,
   openListActions,
   openListForm,
   openTaskTexts,
   openTasksRegion,
+  reopenTask,
   taskCheckbox,
   taskTextButton,
   taskTextEditor,
@@ -338,6 +344,156 @@ test.describe('Task list page', () => {
     ).toBeVisible();
   });
 
+  test.describe('Completed group', () => {
+    test('finds a task just completed under Completed, collapsed until opened', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Garden'));
+      const text = unique('Prune the roses');
+
+      await gotoTaskList(page, list.id);
+      await addTask(page, text);
+      await completeTask(page, text);
+
+      const toggle = page.getByRole('button', { name: 'Completed tasks, 1' });
+      await expect(toggle).toHaveText('Completed · 1');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(completedRegion(page)).toHaveCount(0);
+
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(completedTaskTexts(page)).toHaveText([text]);
+      await expect(completedTaskCheckbox(page, text)).toBeChecked();
+
+      await page.reload();
+      await expandCompleted(page, 1);
+      await expect(completedTaskTexts(page)).toHaveText([text]);
+    });
+
+    test('lists closed tasks most recently closed first, marking the cancelled', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Errands'));
+      const a = await data.createListTask({
+        taskListId: list.id,
+        text: unique('A'),
+      });
+      const b = await data.createListTask({
+        taskListId: list.id,
+        text: unique('B'),
+      });
+      const c = await data.createListTask({
+        taskListId: list.id,
+        text: unique('C'),
+      });
+      // Closed out of creation order, so the order read is not the id order.
+      await data.setTaskStatus(c.id, 'done');
+      await data.setTaskStatus(a.id, 'cancelled');
+      await data.setTaskStatus(b.id, 'done');
+
+      await gotoTaskList(page, list.id);
+      await expandCompleted(page, 3);
+
+      await expect(completedTaskTexts(page)).toHaveText([
+        b.text,
+        a.text,
+        c.text,
+      ]);
+      const region = completedRegion(page);
+      await expect(region.getByText('Cancelled', { exact: true })).toHaveCount(
+        1
+      );
+      await expect(
+        region
+          .getByTestId(`task-row-${a.id}`)
+          .getByText('Cancelled', { exact: true })
+      ).toBeVisible();
+    });
+
+    test('reopens a task back to where it stood among the open tasks', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Kitchen'));
+      const p = await data.createListTask({
+        taskListId: list.id,
+        text: unique('P'),
+      });
+      const q = await data.createListTask({
+        taskListId: list.id,
+        text: unique('Q'),
+      });
+      const r = await data.createListTask({
+        taskListId: list.id,
+        text: unique('R'),
+      });
+      await data.setTaskStatus(q.id, 'done');
+
+      await gotoTaskList(page, list.id);
+      await expect(openTaskTexts(page)).toHaveText([p.text, r.text]);
+      await expandCompleted(page, 1);
+      await reopenTask(page, q.text);
+
+      await expect(openTaskTexts(page)).toHaveText([p.text, q.text, r.text]);
+      await expect(completedToggle(page)).toHaveAccessibleName(
+        'Completed tasks, 0'
+      );
+
+      await page.reload();
+      await expect(openTaskTexts(page)).toHaveText([p.text, q.text, r.text]);
+      await expect(completedToggle(page)).toHaveAccessibleName(
+        'Completed tasks, 0'
+      );
+    });
+
+    test('loads closed tasks a page at a time', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Archive box'));
+      const tasks: Awaited<ReturnType<typeof data.createListTask>>[] = [];
+      for (let index = 0; index < 21; index += 1) {
+        tasks.push(
+          await data.createListTask({
+            taskListId: list.id,
+            text: unique(`Box ${index}`),
+          })
+        );
+      }
+      await Promise.all(tasks.map(task => data.setTaskStatus(task.id, 'done')));
+
+      await gotoTaskList(page, list.id);
+      await expandCompleted(page, 21);
+      await expect(completedTaskTexts(page)).toHaveCount(20);
+
+      const more = completedRegion(page).getByRole('button', {
+        name: 'Show 1 more',
+      });
+      // Repeated only while the page has not arrived, so a click lost to a
+      // re-render is retried and a landed one is never sent twice.
+      await expect(async () => {
+        if ((await completedTaskTexts(page).count()) === 20) {
+          await more.click({ timeout: 2_000 });
+        }
+        await expect(completedTaskTexts(page)).toHaveCount(21, {
+          timeout: 3_000,
+        });
+      }).toPass({ timeout: 15_000 });
+      await expect(more).toHaveCount(0);
+    });
+  });
+
   test.describe('on a phone', () => {
     test.use({ viewport: { width: 390, height: 844 } });
 
@@ -419,6 +575,37 @@ test.describe('Task list page', () => {
         })
       );
       await expectTouchTarget(addTaskRow(page));
+    });
+
+    test('fits the Completed group without sideways scroll and keeps 44px targets', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const longWord = 'Supercalifragilisticexpialidocious'.repeat(3);
+      const list = await data.createTaskList(unique('Shed'));
+      const tasks: Awaited<ReturnType<typeof data.createListTask>>[] = [];
+      for (let index = 0; index < 21; index += 1) {
+        tasks.push(
+          await data.createListTask({
+            taskListId: list.id,
+            text: `${longWord}${crypto.randomUUID().slice(0, 8)}`,
+          })
+        );
+      }
+      await Promise.all(tasks.map(task => data.setTaskStatus(task.id, 'done')));
+
+      await gotoTaskList(page, list.id);
+      await expandCompleted(page, 21);
+      const more = completedRegion(page).getByRole('button', {
+        name: 'Show 1 more',
+      });
+      await expect(more).toBeVisible();
+
+      await expectNoHorizontalScroll(page);
+      await expectTouchTarget(completedToggle(page));
+      await expectTouchTarget(more);
     });
   });
 });

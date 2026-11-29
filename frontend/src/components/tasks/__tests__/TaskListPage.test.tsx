@@ -13,6 +13,7 @@ import { createMockListTaskRead } from '@/test-utils/tasks';
 import type { TaskListResponse } from '@/types/task-lists';
 import {
   TaskStatus,
+  type CompletedListTasksResponse,
   type ListTaskReadResource,
   type ListTasksResponse,
 } from '@/types/tasks';
@@ -62,7 +63,22 @@ function notFound(): Response {
 interface Answers {
   readonly list: () => Response;
   readonly openTasks: () => Response;
+  readonly completed?: () => Response;
   readonly patch?: () => Promise<Response>;
+}
+
+function completedTasks(
+  ...tasks: ListTaskReadResource[]
+): CompletedListTasksResponse {
+  return {
+    data: tasks,
+    meta: {
+      total_count: tasks.length,
+      page_count: tasks.length === 0 ? 0 : 1,
+      current_page: 1,
+      per_page: 20,
+    },
+  };
 }
 
 function serverError(): Response {
@@ -80,6 +96,11 @@ function answerWith(answers: Answers): jest.Mock {
     if (url === '/api/task-lists/7') return Promise.resolve(answers.list());
     if (url === '/api/task-lists/7/tasks') {
       return Promise.resolve(answers.openTasks());
+    }
+    if (url === '/api/task-lists/7/tasks/completed?page=1&limit=20') {
+      return Promise.resolve(
+        answers.completed?.() ?? mockApiResponse(completedTasks())
+      );
     }
     return Promise.reject(new Error(`Unexpected request: ${url}`));
   });
@@ -323,5 +344,111 @@ describe('TaskListPage', () => {
     expect(
       screen.getByRole('checkbox', { name: 'Done: Clean the gutters' })
     ).toBeInTheDocument();
+  });
+
+  describe('with its Completed group', () => {
+    const PAINTED = createMockListTaskRead({
+      id: '3',
+      text: 'Paint the fence',
+      status: TaskStatus.DONE,
+    });
+    const completedToggle = (count: number) =>
+      screen.findByRole('button', { name: `Completed tasks, ${count}` });
+
+    it('sits under the open tasks, even on a list whose tasks are all closed', async () => {
+      answerWith({
+        list: () => mockApiResponse(HOUSE),
+        openTasks: () => mockApiResponse(openTasks()),
+        completed: () => mockApiResponse(completedTasks(PAINTED)),
+      });
+      renderPage();
+
+      const toggle = await completedToggle(1);
+      const open = screen.getByRole('region', { name: 'Open tasks' });
+      expect(
+        within(open).getByText('No open tasks on this list')
+      ).toBeInTheDocument();
+      expect(
+        open.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
+    it('takes in a task completed on the list once the write is answered', async () => {
+      let open = openTasks(PLUMBER, GUTTERS);
+      let closed = completedTasks();
+      answerWith({
+        list: () => mockApiResponse(HOUSE),
+        openTasks: () => mockApiResponse(open),
+        completed: () => mockApiResponse(closed),
+        patch: () => {
+          open = openTasks(GUTTERS);
+          closed = completedTasks({
+            ...PLUMBER,
+            attributes: { ...PLUMBER.attributes, status: TaskStatus.DONE },
+          });
+          return Promise.resolve(mockApiResponse({ data: PLUMBER }));
+        },
+      });
+      renderPage();
+      await userEvent.click(await completedToggle(0));
+
+      await userEvent.click(
+        within(screen.getByRole('region', { name: 'Open tasks' })).getByRole(
+          'checkbox',
+          { name: 'Done: Book the plumber' }
+        )
+      );
+
+      await completedToggle(1);
+      const group = screen.getByRole('region', { name: /^Completed tasks/ });
+      expect(
+        within(group).getByRole('checkbox', { name: 'Done: Book the plumber' })
+      ).toBeChecked();
+      expect(
+        within(screen.getByRole('region', { name: 'Open tasks' })).queryByRole(
+          'checkbox',
+          { name: 'Done: Book the plumber' }
+        )
+      ).not.toBeInTheDocument();
+    });
+
+    it('hands a reopened task back to the open tasks once the write is answered', async () => {
+      let open = openTasks(GUTTERS);
+      let closed = completedTasks(PAINTED);
+      answerWith({
+        list: () => mockApiResponse(HOUSE),
+        openTasks: () => mockApiResponse(open),
+        completed: () => mockApiResponse(closed),
+        patch: () => {
+          const reopened = {
+            ...PAINTED,
+            attributes: { ...PAINTED.attributes, status: TaskStatus.NOT_DONE },
+          };
+          open = openTasks(reopened, GUTTERS);
+          closed = completedTasks();
+          return Promise.resolve(mockApiResponse({ data: reopened }));
+        },
+      });
+      renderPage();
+      await userEvent.click(await completedToggle(1));
+      expect(screen.getByTestId('task-list-summary')).toHaveTextContent(
+        '1 open'
+      );
+
+      await userEvent.click(
+        screen.getByRole('checkbox', { name: 'Done: Paint the fence' })
+      );
+
+      await completedToggle(0);
+      expect(
+        within(screen.getByRole('region', { name: 'Open tasks' })).getByRole(
+          'checkbox',
+          { name: 'Done: Paint the fence' }
+        )
+      ).not.toBeChecked();
+      expect(screen.getByTestId('task-list-summary')).toHaveTextContent(
+        '2 open'
+      );
+    });
   });
 });

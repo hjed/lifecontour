@@ -1374,9 +1374,9 @@ cannot be handed to it. Journal tasks keep `JournalTaskRow`.
 ### The List Page
 
 `/tasks/[id]` is one list: a breadcrumb, a header and its open tasks
-(ITER21-002 Phase 4), an inline add row and inline text edit (Phase 5).
-Later phases add the header's actions, reordering and the *Completed* group
-to it.
+(ITER21-002 Phase 4), an inline add row and inline text edit (Phase 5), and
+the *Completed* group (Phase 11). Later phases add the header's actions and
+reordering to it.
 
 - **Server route, client view.** `app/tasks/[id]/page.tsx` is a server
   component holding the `metadata` and the `AuthGuard`. It hands the raw
@@ -1462,6 +1462,46 @@ to it.
   focus. Focus the user has moved elsewhere is left alone, including a click
   on blank space: a blur from a row still on the page forgets the row, while
   the blur of a row being removed (already detached) does not.
+  The hand-off is `useRowFocusHandOff` (`hooks/`), shared with the
+  *Completed* group.
+- **Completed group.** `TaskListCompletedTasks` sits under the open tasks: a
+  Radix `Collapsible`, after `TomorrowDisclosure`. Its trigger is a button in
+  an `h2` reading *Completed · 12*, with one accessible name built in code
+  (*Completed tasks, 12*) that also names the panel (`role="region"`,
+  `aria-labelledby` at the trigger); Radix owns `aria-expanded` and
+  `aria-controls`. It starts collapsed on every visit, and is drawn even with
+  nothing closed (*Completed · 0*, opening onto *No completed tasks yet.*).
+  - **Read on load, not on opening,** so the collapsed toggle can count
+    (`useTaskListCompletedTasks`, page 1 of 20). A status write's refresh of
+    `taskKeys.onLists()` refetches every loaded page, so the count and the
+    rows follow ticks on either side. `TaskListPage` starts the read beside
+    its own two, so the count does not wait for them. Until the first page answers, or if it
+    fails, the toggle reads just *Completed*; opened, it shows a
+    `role="status"` skeleton or an alert with *Try again*. A refusal is not
+    retried (`retryReadUnlessRefused`).
+  - **Paged by page number** from `meta`, counted from the latest page read,
+    so a total that grows between pages is the one shown. *Show N more*
+    counts what one click loads (`min(page size, remaining)`), and reads
+    just *Show more* if the total no longer adds up. While any read of the group is out
+    it is `aria-disabled` and `aria-busy` rather than `disabled`, so it keeps
+    focus — a page fetched during a refetch would cancel the refetch and land
+    on stale pages (*Try again* waits the same way). Rows are de-duplicated
+    by id should two pages overlap;
+    a failed page keeps the rows, says *Couldn't load more completed tasks.*
+    and offers the button again, as does a page read cancelled by a status
+    write's `cancelQueries`. When *Show more* or *Try again* goes with the
+    read it started, focus moves to the first task that read brought, else
+    the last task before it, else the toggle — unless focus or a pointer went
+    elsewhere meanwhile.
+  - **Rows are `TaskRow`s,** most recently closed first in the server's order,
+    struck through, cancelled ones marked *Cancelled*. Unticking reopens the
+    task directly (the list status table); the row stays, unticked, until the
+    refetch puts the task back at its old position among the open tasks. The
+    shared hand-off then moves focus to the next closed row, the last, or the
+    toggle. Text stays editable here; an archived list's read-only rows are
+    Phase 13's.
+  - The canvas's closed date on rows ("Done 12 Nov") is not shown: no task
+    read carries `closed_at` (user decision in Phase 11 planning).
 
 ### The List Form
 

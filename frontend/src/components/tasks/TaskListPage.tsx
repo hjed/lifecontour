@@ -2,13 +2,17 @@
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useTaskListOpenTasks } from '@/lib/api/list-tasks';
+import {
+  useTaskListCompletedTasks,
+  useTaskListOpenTasks,
+} from '@/lib/api/list-tasks';
 import { TASK_LIST_NOT_FOUND, useTaskList } from '@/lib/api/task-lists';
 import { TaskApiError } from '@/lib/api/tasks';
 import { parseTaskListId } from '@/lib/task-list-id';
 import { isListTask } from '@/types/tasks';
 import { TaskListActions } from './TaskListActions';
 import { TaskListBreadcrumb } from './TaskListBreadcrumb';
+import { TaskListCompletedTasks } from './TaskListCompletedTasks';
 import { TaskListHeader } from './TaskListHeader';
 import { TaskListNotFound } from './TaskListNotFound';
 import { TaskListOpenTasks } from './TaskListOpenTasks';
@@ -54,6 +58,9 @@ export function TaskListPage({ rawId }: TaskListPageProps) {
   const listId = parseTaskListId(rawId);
   const list = useTaskList(listId ?? '');
   const openTasks = useTaskListOpenTasks(listId ?? '');
+  // Started beside the page's own reads, so the Completed group's count does
+  // not wait for them; the group reads the same cache.
+  useTaskListCompletedTasks(listId ?? '');
 
   if (
     listId === null ||
@@ -94,6 +101,7 @@ export function TaskListPage({ rawId }: TaskListPageProps) {
         actions={<TaskListActions list={list.data.data} />}
       />
       <TaskListOpenTasks listId={listId} listName={name} tasks={tasks} />
+      <TaskListCompletedTasks listId={listId} />
     </div>
   );
 }
