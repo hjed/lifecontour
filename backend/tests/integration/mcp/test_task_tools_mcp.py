@@ -4444,6 +4444,84 @@ class TestCreateTaskOnAList:
 
 
 @pytest.mark.integration
+class TestCreateTaskFlaggedWithAnIcon:
+    """``create_task`` takes a flag and icon in either placement, as one write."""
+
+    async def test_a_list_task_is_created_flagged_with_an_icon(
+        self, authenticated_lifespan_client, clean_database: AsyncConnection
+    ):
+        list_id = await seed_task_list_id(clean_database)
+
+        async with authenticated_lifespan_client() as client:
+            payload = await _create_task(
+                client,
+                task_list_id=list_id,
+                text="pack the tent",
+                flagged=True,
+                icon="tent",
+            )
+
+        assert "error" not in payload
+        assert (payload["flagged"], payload["icon"]) == (True, "tent")
+        task_id = int(payload["id"])
+        assert await stored_marks(clean_database, task_id) == (True, "tent")
+        (event,) = await task_events(clean_database, task_id=task_id)
+        assert event.event_type == "TaskCreated"
+        assert (event.payload["flagged"], event.payload["icon"]) == (True, "tent")
+
+    async def test_a_journal_task_is_created_flagged_with_an_icon(
+        self,
+        authenticated_lifespan_client,
+        clean_database: AsyncConnection,
+        task_anchors: tuple[int, int],
+    ):
+        creating_id, due_id = task_anchors
+
+        async with authenticated_lifespan_client() as client:
+            payload = await _create_task(
+                client,
+                creating_journal_id=creating_id,
+                due_journal_id=due_id,
+                text="print the permit",
+                flagged=True,
+                icon="star",
+            )
+
+        assert "error" not in payload
+        assert (payload["flagged"], payload["icon"]) == (True, "star")
+        assert await stored_marks(clean_database, int(payload["id"])) == (True, "star")
+
+    @pytest.mark.parametrize(
+        ("arguments", "field"),
+        [
+            ({"icon": "rocket-ship"}, "icon"),
+            ({"flagged": "true"}, "flagged"),
+        ],
+        ids=["unknown-icon", "string-flag"],
+    )
+    async def test_a_malformed_flag_or_icon_is_refused_and_writes_nothing(
+        self,
+        authenticated_lifespan_client,
+        clean_database: AsyncConnection,
+        arguments: dict[str, Any],
+        field: str,
+    ):
+        list_id = await seed_task_list_id(clean_database)
+
+        async with authenticated_lifespan_client() as client:
+            response = await _raw_call(
+                client,
+                "create_task",
+                {"task_list_id": list_id, "text": "pack the tent", **arguments},
+            )
+
+        assert response.status_code == 200
+        assert '"isError":true' in response.text
+        assert field in response.text
+        assert await count(clean_database, COUNT_TASKS, {"user_id": USER_ID}) == 0
+
+
+@pytest.mark.integration
 class TestCreateTaskOnAListDueInAJournal:
     """``create_task`` with ``task_list_id`` and ``due_journal_id``."""
 

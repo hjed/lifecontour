@@ -318,6 +318,8 @@ class TaskService:
         text: str,
         transaction: AsyncConnection,
         contact_ids: Sequence[int] | None = None,
+        flagged: bool = False,
+        icon: TaskIcon | None = None,
         now: datetime.datetime | None = None,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
@@ -345,6 +347,8 @@ class TaskService:
             text: The commitment, as plain text
             transaction: The request connection; the unit of work commits here
             contact_ids: Optional contacts to reference; duplicates are ignored
+            flagged: Whether the task starts flagged
+            icon: The icon it starts with, or ``None`` for none
             now: The instant "today" is derived from, defaulting to the real
                 clock. **Never bind this from client input.** It exists so a
                 test can stand either side of a local midnight — there is no
@@ -377,6 +381,8 @@ class TaskService:
             text=text,
             creating_journal_id=creating_journal_id,
             due_journal_id=due_journal_id,
+            flagged=flagged,
+            icon=icon,
         )
 
         due_journal = await self._resolve_anchors(
@@ -410,6 +416,8 @@ class TaskService:
         due_date: datetime.date | None = None,
         due_journal_id: int | None = None,
         contact_ids: Sequence[int] | None = None,
+        flagged: bool = False,
+        icon: TaskIcon | None = None,
         now: datetime.datetime | None = None,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
@@ -449,7 +457,8 @@ class TaskService:
         the create succeed.
 
         Publishes :class:`~app.core.tasks.models.events.TaskCreated`, carrying
-        the list, the due date and the due journal, in this unit of work.
+        the list, the due date, the due journal, the flag and the icon, in this
+        unit of work.
 
         Args:
             user_id: The acting user; the list, the due journal and contacts
@@ -460,6 +469,8 @@ class TaskService:
             due_date: The day it is due, or ``None``
             due_journal_id: The future journal it is due in, or ``None``
             contact_ids: Optional contacts to reference; duplicates are ignored
+            flagged: Whether the task starts flagged
+            icon: The icon it starts with, or ``None`` for none
             now: The instant "today" is derived from, defaulting to the real
                 clock. **Never bind this from client input**, for the reason
                 :meth:`create_task` gives.
@@ -489,6 +500,8 @@ class TaskService:
             task_list_id=task_list_id,
             due_date=due_date,
             due_journal_id=due_journal_id,
+            flagged=flagged,
+            icon=icon,
         )
 
         due_journal = (
@@ -554,6 +567,8 @@ class TaskService:
                 status=created.status,
                 task_list_id=created.task_list_id,
                 due_date=created.due_date,
+                flagged=created.flagged,
+                icon=created.icon,
                 creating_journal_id=created.creating_journal_id,
                 due_journal_id=created.due_journal_id,
                 contact_ids=linked,
@@ -574,6 +589,8 @@ class TaskService:
         due_date: datetime.date | None = None,
         due_journal_id: int | None = None,
         contact_ids: Sequence[int] | None = None,
+        flagged: bool = False,
+        icon: TaskIcon | None = None,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
     ) -> tuple[Task, list[int]]:
@@ -591,6 +608,8 @@ class TaskService:
             due_date=due_date,
             due_journal_id=due_journal_id,
             contact_ids=contact_ids,
+            flagged=flagged,
+            icon=icon,
             source=source,
             changed_by=changed_by,
         )
@@ -1968,6 +1987,8 @@ class TaskService:
         text: str,
         transaction: AsyncConnection,
         contact_ids: Sequence[int] | None = None,
+        flagged: bool = False,
+        icon: TaskIcon | None = None,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
     ) -> tuple[Task, list[int]]:
@@ -1989,6 +2010,8 @@ class TaskService:
             text=text,
             transaction=transaction,
             contact_ids=contact_ids,
+            flagged=flagged,
+            icon=icon,
             source=source,
             changed_by=changed_by,
         )

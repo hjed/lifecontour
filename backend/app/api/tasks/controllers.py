@@ -394,7 +394,8 @@ async def create_task(
     after today in your timezone.
 
     Raises:
-        400: Empty text, an unknown attribute, or a due journal that is not
+        400: Empty text, an unknown attribute, a flag that is not a boolean,
+             an icon outside the fixed set, or a due journal that is not
              future-dated (the message carries both dates).
         404: Either journal anchor does not exist or is not yours — the message
              names which anchor, but never whether it was absent or somebody
@@ -418,6 +419,8 @@ async def create_task(
         text=attributes.text,
         transaction=connection,
         contact_ids=attributes.contact_ids,
+        flagged=attributes.flagged,
+        icon=attributes.icon,
         source=Provenance.UI,
         changed_by="ui",
     )
@@ -444,6 +447,7 @@ async def create_list_task(
 
     Raises:
         400: Empty text, an unknown attribute (a creating journal included), a
+             flag that is not a boolean, an icon outside the fixed set, a
              due date that is not a ``YYYY-MM-DD`` string, a due date before
              today (``TASK_DUE_DATE_IN_PAST``, naming both days), a due journal
              not in the future (``TASK_DUE_JOURNAL_NOT_FUTURE``, naming both
@@ -463,6 +467,8 @@ async def create_list_task(
         due_date=attributes.due_date,
         due_journal_id=attributes.due_journal_id,
         contact_ids=attributes.contact_ids,
+        flagged=attributes.flagged,
+        icon=attributes.icon,
         source=Provenance.UI,
         changed_by="ui",
     )

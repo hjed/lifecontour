@@ -27,6 +27,7 @@ from core_shared.models.tasks import (
     Task,
     TaskAnchorJournalNotFoundError,
     TaskDueJournalNotFutureError,
+    TaskIcon,
     TaskStatus,
     TaskValidationError,
 )
@@ -98,6 +99,8 @@ def mock_task_repo() -> AsyncMock:
             text=task.text,
             creating_journal_id=task.creating_journal_id,
             due_journal_id=task.due_journal_id,
+            flagged=task.flagged,
+            icon=task.icon,
             status=task.status,
         )
 
@@ -179,6 +182,8 @@ async def create(
     creating_journal_id: int = CREATING_JOURNAL_ID,
     due_journal_id: int = DUE_JOURNAL_ID,
     contact_ids: list[int] | None = None,
+    flagged: bool = False,
+    icon: TaskIcon | None = None,
     now: datetime.datetime | None = NOW,
     source: Provenance = Provenance.SYSTEM,
     changed_by: str = "system",
@@ -190,6 +195,8 @@ async def create(
         due_journal_id=due_journal_id,
         text=text,
         contact_ids=contact_ids,
+        flagged=flagged,
+        icon=icon,
         transaction=transaction,
         now=now,
         source=source,
@@ -911,6 +918,41 @@ class TestContactLinks:
         )
         mock_task_repo.save.assert_not_awaited()
         mock_task_repo.add_contacts.assert_not_awaited()
+
+
+@pytest.mark.unit
+class TestCreatingFlaggedWithAnIcon:
+    """A journal-only task takes its flag and icon on the create too."""
+
+    @pytest.mark.asyncio
+    async def test_saves_the_flag_and_icon_and_announces_them(
+        self,
+        service: TaskService,
+        mock_task_repo: AsyncMock,
+        mock_event_publisher: AsyncMock,
+        mock_transaction: AsyncMock,
+    ) -> None:
+        await create(service, mock_transaction, flagged=True, icon=TaskIcon.GIFT)
+
+        saved: Task = mock_task_repo.save.await_args.args[0]
+        assert saved.flagged is True
+        assert saved.icon is TaskIcon.GIFT
+        (event,) = published_events(mock_event_publisher)
+        assert event.event_data["flagged"] is True
+        assert event.event_data["icon"] == "gift"
+
+    @pytest.mark.asyncio
+    async def test_an_ordinary_create_announces_no_flag_and_no_icon(
+        self,
+        service: TaskService,
+        mock_event_publisher: AsyncMock,
+        mock_transaction: AsyncMock,
+    ) -> None:
+        await create(service, mock_transaction)
+
+        (event,) = published_events(mock_event_publisher)
+        assert event.event_data["flagged"] is False
+        assert event.event_data["icon"] is None
 
 
 @pytest.mark.unit

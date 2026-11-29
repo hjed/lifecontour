@@ -198,6 +198,83 @@ class TestCreateTaskEndpoint:
 
 
 @pytest.mark.integration
+class TestCreatingFlaggedWithAnIcon:
+    """A journal task takes its flag and icon on the create: one write, one event."""
+
+    async def test_the_create_sets_and_announces_the_flag_and_icon(
+        self,
+        authenticated_client: AsyncClient,
+        async_connection: AsyncConnection,
+        task_anchors: tuple[int, int],
+    ):
+        creating_id, due_id = task_anchors
+
+        response = await authenticated_client.post(
+            f"/api/journals/{creating_id}/tasks",
+            json=_body(
+                text="print the permit",
+                due_journal_id=due_id,
+                flagged=True,
+                icon="tent",
+            ),
+        )
+
+        assert response.status_code == 201
+        data = response.json()["data"]
+        assert (data["attributes"]["flagged"], data["attributes"]["icon"]) == (
+            True,
+            "tent",
+        )
+        task_id = int(data["id"])
+        assert await stored_marks(async_connection, task_id) == (True, "tent")
+        (event,) = await task_events(async_connection, task_id=task_id)
+        assert event.event_type == "TaskCreated"
+        assert (event.payload["flagged"], event.payload["icon"]) == (True, "tent")
+
+    async def test_a_create_naming_neither_is_unflagged_with_no_icon(
+        self,
+        authenticated_client: AsyncClient,
+        task_anchors: tuple[int, int],
+    ):
+        creating_id, due_id = task_anchors
+
+        response = await authenticated_client.post(
+            f"/api/journals/{creating_id}/tasks",
+            json=_body(text="print the permit", due_journal_id=due_id),
+        )
+
+        assert response.status_code == 201
+        attributes = response.json()["data"]["attributes"]
+        assert (attributes["flagged"], attributes["icon"]) == (False, None)
+
+    @pytest.mark.parametrize(
+        "attributes",
+        [
+            pytest.param({"icon": "not-an-icon"}, id="an icon outside the set"),
+            pytest.param({"flagged": "true"}, id="a string flag"),
+            pytest.param({"flagged": 1}, id="a numeric flag"),
+            pytest.param({"flagged": None}, id="a null flag"),
+        ],
+    )
+    async def test_a_bad_flag_or_icon_is_a_validation_error(
+        self,
+        authenticated_client: AsyncClient,
+        async_connection: AsyncConnection,
+        task_anchors: tuple[int, int],
+        attributes: dict[str, object],
+    ):
+        creating_id, due_id = task_anchors
+
+        response = await authenticated_client.post(
+            f"/api/journals/{creating_id}/tasks",
+            json=_body(text="print the permit", due_journal_id=due_id, **attributes),
+        )
+
+        assert response.status_code == 400
+        assert _error(response.json())["code"] == "VALIDATION_ERROR"
+        assert await count(async_connection, COUNT_TASKS, {"user_id": USER_ID}) == 0
+
+
 class TestUnreachableAnchorsAnswer404:
     """The phase's deliberate status decision, and what the payload adds to it."""
 
