@@ -97,13 +97,19 @@ class TestBoundsThatDisagreeAreRefused:
         assert self.build().first_due_date == TODAY - datetime.timedelta(days=7)
 
     def test_windows_ending_apart_are_refused(self) -> None:
+        a_day_late = TODAY + datetime.timedelta(days=8)
+
         with pytest.raises(ValueError, match="end"):
-            self.build(overdue_end=TODAY + datetime.timedelta(days=8))
+            self.build(overdue_end=a_day_late)
 
     def test_an_overdue_window_starting_after_the_window_is_refused(self) -> None:
+        tomorrow = TODAY + datetime.timedelta(days=1)
+
         with pytest.raises(ValueError, match="start"):
-            self.build(overdue_start=TODAY + datetime.timedelta(days=1))
+            self.build(overdue_start=tomorrow)
 
     def test_due_dates_out_of_order_are_refused(self) -> None:
+        past_the_last = TODAY + datetime.timedelta(days=8)
+
         with pytest.raises(ValueError, match="due date"):
-            self.build(first_due_date=TODAY + datetime.timedelta(days=8))
+            self.build(first_due_date=past_the_last)
