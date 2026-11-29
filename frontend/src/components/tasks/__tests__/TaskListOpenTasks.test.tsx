@@ -3,6 +3,7 @@
  */
 
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createTestQueryClient } from '@/components/journals/test-helpers';
 import { createMockListTaskRead } from '@/test-utils/tasks';
@@ -21,13 +22,13 @@ function renderOpenTasks(tasks: readonly ListTaskReadResource[]) {
   const client = createTestQueryClient();
   const view = render(
     <QueryClientProvider client={client}>
-      <TaskListOpenTasks tasks={tasks} />
+      <TaskListOpenTasks listId='7' listName='Camping' tasks={tasks} />
     </QueryClientProvider>
   );
   const rerender = (next: readonly ListTaskReadResource[]) =>
     view.rerender(
       <QueryClientProvider client={client}>
-        <TaskListOpenTasks tasks={next} />
+        <TaskListOpenTasks listId='7' listName='Camping' tasks={next} />
       </QueryClientProvider>
     );
   return { rerender };
@@ -58,10 +59,32 @@ describe('TaskListOpenTasks', () => {
     expect(
       within(region).getByText('No open tasks on this list')
     ).toBeInTheDocument();
-    expect(
-      within(region).getByText('Tasks you add to this list will appear here.')
-    ).toBeInTheDocument();
     expect(within(region).queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('ends with a row to add a task, under the tasks', () => {
+    renderOpenTasks([A, B]);
+
+    const region = screen.getByRole('region', { name: 'Open tasks' });
+    const addRow = within(region).getByRole('textbox', {
+      name: 'Add a task to Camping',
+    });
+    expect(
+      within(region).getByRole('list').compareDocumentPosition(addRow) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it('invites the first task on an empty list, focusing the add row', async () => {
+    renderOpenTasks([]);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Add the first task' })
+    );
+
+    expect(
+      screen.getByRole('textbox', { name: 'Add a task to Camping' })
+    ).toHaveFocus();
   });
 
   describe('when the focused task leaves the list', () => {

@@ -87,7 +87,7 @@ export function TaskListPage({ rawId }: TaskListPageProps) {
     <div className='mx-auto max-w-3xl space-y-5'>
       <TaskListBreadcrumb name={name} />
       <TaskListHeader name={name} icon={icon} tasks={tasks} />
-      <TaskListOpenTasks tasks={tasks} />
+      <TaskListOpenTasks listId={listId} listName={name} tasks={tasks} />
     </div>
   );
 }

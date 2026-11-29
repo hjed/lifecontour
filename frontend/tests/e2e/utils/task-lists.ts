@@ -20,6 +20,27 @@ export function openTaskTexts(page: Page): Locator {
   return openTasksRegion(page).getByTestId('task-row-text');
 }
 
+/** The always-present row at the foot of the open tasks that adds one. */
+export function addTaskRow(page: Page): Locator {
+  return openTasksRegion(page).getByRole('textbox', {
+    name: /^Add a task to /,
+  });
+}
+
+/**
+ * Add a task through the add row and wait for it to land at the bottom.
+ *
+ * The row clears once the add is answered, and the task shows once the list's
+ * refetch has brought it back.
+ */
+export async function addTask(page: Page, text: string): Promise<void> {
+  const row = addTaskRow(page);
+  await row.fill(text);
+  await row.press('Enter');
+  await expect(row).toHaveValue('');
+  await expect(openTaskTexts(page).last()).toHaveText(text);
+}
+
 export function taskCheckbox(page: Page, text: string): Locator {
   return openTasksRegion(page).getByRole('checkbox', {
     name: `Done: ${text}`,
