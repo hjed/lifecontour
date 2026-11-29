@@ -39,6 +39,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 import structlog
+from core_shared.models.tasks import journal_only_upcoming
 
 from app.core.dashboard.models.sections import (
     AgendaDay,
@@ -264,6 +265,10 @@ class HomeDashboardService:
         journal: a date-passed lapse cannot fall inside a window that starts
         today.
 
+        **Journal-only for now.** The listing answers with list tasks too, and
+        the card keeps to the journal-only ones until its rows are ready to
+        draw a task with no due journal.
+
         An empty week returns an **empty payload**, not ``None``: "nothing due
         in the next seven days" is an answer this section gives, and the card
         renders it as a good outcome rather than as a section that failed.
@@ -271,7 +276,7 @@ class HomeDashboardService:
         upcoming = await self.task_read_service.read_models_for_upcoming_window(
             user_id, now=moment, timezone=tz
         )
-        return tasks_section_for(upcoming)
+        return tasks_section_for(journal_only_upcoming(upcoming))
 
     async def _load_upcoming_dates(
         self,

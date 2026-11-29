@@ -39,7 +39,10 @@ from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
 from core_shared.models.contacts.entities import SummaryStatus
-from core_shared.models.tasks import DEFAULT_UPCOMING_DAYS_AHEAD
+from core_shared.models.tasks import (
+    DEFAULT_UPCOMING_DAYS_AHEAD,
+    journal_only_upcoming,
+)
 
 from app.core.journal.services.agenda import agenda_for_day
 from app.core.journal.services.daily_summary_models import (
@@ -297,6 +300,11 @@ class DailySummaryInputAssembler:
         something still outstanding, which is exactly what the phase asks for
         and what a second query would have had to re-derive.
 
+        **Journal-only.** The prompt describes each task by the journal it is
+        due in, which a task on a list may not have, so the listing's list
+        tasks are left out of the briefing through
+        :func:`~core_shared.models.tasks.journal_only_upcoming`.
+
         ``None`` for any other day, and distinct from an empty answer: a past
         day was never asked, while a today with nothing due is a fact about the
         user's week. The read is skipped rather than filtered afterwards,
@@ -322,12 +330,13 @@ class DailySummaryInputAssembler:
             return None
         if self._task_read_service is None:
             return None
-        return await self._task_read_service.read_models_for_upcoming_window(
+        upcoming = await self._task_read_service.read_models_for_upcoming_window(
             user_id,
             days_ahead=DEFAULT_UPCOMING_DAYS_AHEAD,
             now=now,
             timezone=tz,
         )
+        return journal_only_upcoming(upcoming)
 
     async def _upcoming_dates_for(
         self,

@@ -15,7 +15,6 @@ and never "was that your task".
 """
 
 from collections.abc import Callable, Sequence
-from datetime import datetime
 from typing import Any, assert_never
 
 from core_shared.models.tasks import (
@@ -44,6 +43,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.tasks.models.repositories import TaskRepository
+from app.core.tasks.models.upcoming_bounds import UpcomingTaskBounds
 
 # Declared once so the column list and the row -> entity mapper stay in step.
 _TASK_COLUMN_NAMES = (
@@ -751,8 +751,7 @@ class SqlTaskRepository(TaskRepository):
         self,
         user_id: str,
         *,
-        window_start: datetime,
-        window_end: datetime,
+        bounds: UpcomingTaskBounds,
     ) -> list[Task]:
         """Find the user's not-done journal-only tasks due inside a window.
 
@@ -806,8 +805,8 @@ class SqlTaskRepository(TaskRepository):
             {
                 "user_id": user_id,
                 "status": TaskStatus.NOT_DONE.value,
-                "window_start": window_start,
-                "window_end": window_end,
+                "window_start": bounds.window.start,
+                "window_end": bounds.window.end,
             },
         )
         return [_row_to_task(row) for row in result.fetchall()]

@@ -32,6 +32,7 @@ and fails at 23:59.
 """
 
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from core_shared.models.journals.event_state import EventState
@@ -40,6 +41,7 @@ from core_shared.models.tasks import (
     TaskStatus,
     TaskValidationError,
     UpcomingTasks,
+    upcoming_window,
 )
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -50,6 +52,7 @@ from app.core.settings.adapters.sql.user_settings_repository import (
 from app.core.settings.models import UserSettings
 from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from app.core.tasks.services.task_read_service import TaskReadService
+from app.core.tasks.services.upcoming_bounds import upcoming_task_bounds
 from tests.integration.statement_recorder import recorded_statements
 from tests.integration.tasks.task_seeding import (
     OTHER_USER_ID,
@@ -71,6 +74,7 @@ pytestmark = pytest.mark.integration
 # test that wants them to *disagree* has to say so.
 NOW = datetime(2026, 8, 11, 12, 0, tzinfo=UTC)
 TODAY = date(2026, 8, 11)
+WEEK = upcoming_task_bounds(upcoming_window(TODAY), ZoneInfo("UTC"))
 
 
 def at(day: date, hour: int = 9) -> datetime:
@@ -789,13 +793,7 @@ class TestTheRepositoryOnItsOwnTerms:
                 status=status,
             )
 
-        found = await task_repository.find_upcoming_tasks(
-            USER_ID,
-            window_start=datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC),
-            window_end=datetime.combine(
-                TODAY + timedelta(days=7), datetime.max.time(), tzinfo=UTC
-            ),
-        )
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
 
         assert [task.id for task in found] == [outstanding]
 
@@ -823,13 +821,7 @@ class TestTheRepositoryOnItsOwnTerms:
             async_connection, creating_journal_id=creating, due_journal_id=due
         )
 
-        found = await task_repository.find_upcoming_tasks(
-            USER_ID,
-            window_start=datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC),
-            window_end=datetime.combine(
-                TODAY + timedelta(days=7), datetime.max.time(), tzinfo=UTC
-            ),
-        )
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
 
         assert [task.id for task in found] == [task_id]
 
@@ -841,10 +833,8 @@ class TestTheRepositoryOnItsOwnTerms:
     ) -> None:
         """A journal starting exactly on either bound is inside it."""
         creating = await creating_journal(journal_repository)
-        start_instant = datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC)
-        end_instant = datetime.combine(
-            TODAY + timedelta(days=7), datetime.max.time(), tzinfo=UTC
-        )
+        start_instant = WEEK.window.start
+        end_instant = WEEK.window.end
         first = await create_journal(
             journal_repository, title="Exactly the start", start=start_instant
         )
@@ -858,9 +848,7 @@ class TestTheRepositoryOnItsOwnTerms:
             async_connection, creating_journal_id=creating, due_journal_id=last
         )
 
-        found = await task_repository.find_upcoming_tasks(
-            USER_ID, window_start=start_instant, window_end=end_instant
-        )
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
 
         assert [task.id for task in found] == [first_task, last_task]
 
@@ -897,13 +885,7 @@ class TestTheRepositoryOnItsOwnTerms:
             async_connection, creating_journal_id=creating, due_journal_id=inside
         )
 
-        found = await task_repository.find_upcoming_tasks(
-            USER_ID,
-            window_start=datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC),
-            window_end=datetime.combine(
-                TODAY + timedelta(days=7), datetime.max.time(), tzinfo=UTC
-            ),
-        )
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
 
         assert [task.id for task in found] == [wanted]
 
@@ -930,13 +912,7 @@ class TestTheRepositoryOnItsOwnTerms:
             async_connection, creating_journal_id=creating, due_journal_id=trip
         )
 
-        found = await task_repository.find_upcoming_tasks(
-            USER_ID,
-            window_start=datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC),
-            window_end=datetime.combine(
-                TODAY + timedelta(days=7), datetime.max.time(), tzinfo=UTC
-            ),
-        )
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
 
         assert [task.id for task in found] == [task_id]
 
@@ -958,13 +934,7 @@ class TestTheRepositoryOnItsOwnTerms:
             async_connection, creating_journal_id=creating, due_journal_id=trip
         )
 
-        found = await task_repository.find_upcoming_tasks(
-            USER_ID,
-            window_start=datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC),
-            window_end=datetime.combine(
-                TODAY + timedelta(days=7), datetime.max.time(), tzinfo=UTC
-            ),
-        )
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
 
         assert found == []
 
@@ -994,13 +964,7 @@ class TestTheRepositoryOnItsOwnTerms:
             user_id=OTHER_USER_ID,
         )
 
-        found = await task_repository.find_upcoming_tasks(
-            USER_ID,
-            window_start=datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC),
-            window_end=datetime.combine(
-                TODAY + timedelta(days=7), datetime.max.time(), tzinfo=UTC
-            ),
-        )
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
 
         assert found == []
 
@@ -1008,13 +972,7 @@ class TestTheRepositoryOnItsOwnTerms:
         self, task_repository: SqlTaskRepository
     ) -> None:
         """A user with no tasks at all is an ordinary caller."""
-        found = await task_repository.find_upcoming_tasks(
-            USER_ID,
-            window_start=datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC),
-            window_end=datetime.combine(
-                TODAY + timedelta(days=7), datetime.max.time(), tzinfo=UTC
-            ),
-        )
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
 
         assert found == []
 
@@ -1144,13 +1102,7 @@ class TestListTasksAreLeftOut:
         """The repository returns only the journal-only task."""
         journal_only, _ = await self.seed_both(async_connection, journal_repository)
 
-        found = await task_repository.find_upcoming_tasks(
-            USER_ID,
-            window_start=datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC),
-            window_end=datetime.combine(
-                TODAY + timedelta(days=7), datetime.max.time(), tzinfo=UTC
-            ),
-        )
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
 
         assert [task.id for task in found] == [journal_only]
 

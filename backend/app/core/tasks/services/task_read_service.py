@@ -51,12 +51,12 @@ from core_shared.models.tasks import (
 from app.core.journal.services.journal_date_resolver import (
     journal_date,
     journal_last_day,
-    local_window,
     today_in,
 )
 from app.core.journal.services.journal_enrichment_service import (
     contact_display_name,
 )
+from app.core.tasks.services.upcoming_bounds import upcoming_task_bounds
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -360,12 +360,8 @@ class TaskReadService:
         # automated review.
         today = today_in(zone, now)
         window = upcoming_window(today, days_ahead)
-        instants = local_window(window.first_day, window.last_day, zone)
-
         tasks = await self.task_repo.find_upcoming_tasks(
-            user_id,
-            window_start=instants.start,
-            window_end=instants.end,
+            user_id, bounds=upcoming_task_bounds(window, zone)
         )
         task_ids = [task.id for task in tasks if task.id is not None]
 
