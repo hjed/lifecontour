@@ -27,8 +27,9 @@ create does not have.
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from core_shared.models.tasks import (
@@ -39,6 +40,7 @@ from core_shared.models.tasks import (
     TaskListArchivedError,
     TaskListNotFoundError,
     TaskStatus,
+    upcoming_window,
 )
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -51,6 +53,7 @@ from app.core.settings.models import UserSettings
 from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from app.core.tasks.services.task_read_service import TaskReadService
 from app.core.tasks.services.task_service import TaskService
+from app.core.tasks.services.upcoming_bounds import upcoming_task_bounds
 from tests.integration.concurrency_helpers import overlap
 from tests.integration.tasks.task_seeding import (
     COUNT_TASKS,
@@ -411,8 +414,9 @@ class TestCreatingDueInAJournal:
 
         upcoming = await task_repository.find_upcoming_tasks(
             USER_ID,
-            window_start=SYDNEY_MORNING - timedelta(days=1),
-            window_end=SYDNEY_MORNING + timedelta(days=30),
+            bounds=upcoming_task_bounds(
+                upcoming_window(SYDNEY_TODAY, 30), ZoneInfo("Australia/Sydney")
+            ),
         )
 
         assert upcoming == []

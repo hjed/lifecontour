@@ -12,6 +12,7 @@ from core_shared.models.tasks import (
     DEFAULT_UPCOMING_DAYS_AHEAD,
     Task,
     TaskJournalRef,
+    TaskListRef,
     TaskReadModel,
     UpcomingTasks,
     build_task_read_model,
@@ -29,6 +30,7 @@ from tests.unit.journal.upcoming_date_doubles import (
     occurring,
     stored_date,
 )
+from tests.unit.tasks.task_doubles import TASK_LIST_ID, make_list_task
 
 # See the note in ``test_daily_summary_prompt_builder``: this suite was outside
 # CI's marker selection too.
@@ -563,6 +565,40 @@ def tasks_assembler(
 
 class TestTheUpcomingWindowIsAssembled:
     """The week's commitments travel with the current day's input."""
+
+    @pytest.mark.asyncio
+    async def test_leaves_out_a_task_on_a_list(
+        self,
+        tasks_assembler: DailySummaryInputAssembler,
+        mock_task_read_service: AsyncMock,
+    ) -> None:
+        """The briefing describes a task by its due journal, which a list task
+        may not have, so only the journal-only tasks reach it.
+        """
+        journal_only = _read_model(1, due_date=date(2026, 4, 28))
+        on_a_list = build_task_read_model(
+            task=make_list_task(task_id=2, due_date=date(2026, 4, 29)),
+            creating_journal=None,
+            due_journal=None,
+            intermediate_journals=[],
+            contacts=[],
+            task_list=TaskListRef(
+                id=TASK_LIST_ID, name="Packing", icon=None, archived=False
+            ),
+            today=date(2026, 4, 27),
+        )
+        mock_task_read_service.read_models_for_upcoming_window.return_value = _upcoming(
+            journal_only, on_a_list
+        )
+        now = datetime(2026, 4, 27, 3, 0, tzinfo=UTC)
+
+        result = await tasks_assembler.assemble(
+            "user123", date(2026, 4, 27), "UTC", now=now
+        )
+
+        assert result.upcoming_tasks is not None
+        assert [model.task.id for model in result.upcoming_tasks.tasks] == [1]
+        assert result.upcoming_tasks.window.first_day == date(2026, 4, 27)
 
     @pytest.mark.asyncio
     async def test_assembles_the_upcoming_window(

@@ -28,6 +28,7 @@ import pytest
 from core_shared.models.tasks import TaskValidationError
 
 from app.core.tasks.services.task_read_service import TaskReadService
+from app.core.tasks.services.upcoming_bounds import upcoming_task_bounds
 from tests.unit.tasks.read_service_doubles import (
     CREATED_IN_ID,
     journal_repo_knowing,
@@ -96,9 +97,9 @@ def service(read_service: TaskReadService) -> TaskReadService:
 
 
 def window_bounds(task_repo: AsyncMock) -> tuple[datetime.datetime, datetime.datetime]:
-    """The two instants the repository was asked for."""
-    kwargs = task_repo.find_upcoming_tasks.await_args.kwargs
-    return kwargs["window_start"], kwargs["window_end"]
+    """The window's two instants the repository was asked for."""
+    bounds = task_repo.find_upcoming_tasks.await_args.kwargs["bounds"]
+    return bounds.window.start, bounds.window.end
 
 
 def seed_many(task_repo: AsyncMock, count: int) -> None:
@@ -146,6 +147,17 @@ class TestWindowAnchoring:
         start, end = window_bounds(task_repo)
         assert start == datetime.datetime(2026, 8, 11, 0, 0, tzinfo=UTC)
         assert end == datetime.datetime(2026, 8, 18, 23, 59, 59, 999999, tzinfo=UTC)
+
+    async def test_the_repository_is_asked_with_the_windows_bounds(
+        self, service: TaskReadService, task_repo: AsyncMock
+    ) -> None:
+        """The overdue look back and the due dates too, from the one window."""
+        upcoming = await service.read_models_for_upcoming_window(
+            USER_ID, now=NOW, timezone=KIRITIMATI
+        )
+
+        bounds = task_repo.find_upcoming_tasks.await_args.kwargs["bounds"]
+        assert bounds == upcoming_task_bounds(upcoming.window, KIRITIMATI)
 
     async def test_a_non_utc_user_near_midnight_gets_their_own_day(
         self,

@@ -25,7 +25,6 @@ both inherit them.
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from datetime import datetime
 
 from core_shared.models.journals import BlockingTask
 from core_shared.models.tasks import (
@@ -39,6 +38,8 @@ from core_shared.models.tasks import (
     TaskListPage,
     TaskPage,
 )
+
+from .upcoming_bounds import UpcomingTaskBounds
 
 
 class TaskRepository(ABC):
@@ -384,8 +385,7 @@ class TaskRepository(ABC):
         self,
         user_id: str,
         *,
-        window_start: datetime,
-        window_end: datetime,
+        bounds: UpcomingTaskBounds,
     ) -> list[Task]:
         """The user's not-done journal-only tasks whose due journal overlaps a window.
 
@@ -408,8 +408,8 @@ class TaskRepository(ABC):
         and that conversion belongs to the caller who resolved the timezone —
         pushing it into SQL would put a second definition of "a journal's date"
         in the database, and one that could not be unit-tested. So the caller
-        sends local midnight on the first day and the last microsecond of the
-        last, and this compares timestamps to timestamps.
+        sends ``bounds.window`` as local midnight on the first day and the last
+        microsecond of the last, and this compares timestamps to timestamps.
 
         **Cancellation is not filtered here.** A not-done task whose due journal
         was cancelled is *lapsed* and must not reach the dashboard, but that
@@ -421,8 +421,8 @@ class TaskRepository(ABC):
         Args:
             user_id: The acting user; the statement filters on it, so another
                 user's task is unreachable even with its id
-            window_start: The first instant in the window
-            window_end: The last instant in the window, inclusive
+            bounds: The window's instants, both inclusive, and the overdue
+                look back, built by ``upcoming_task_bounds``
 
         Returns:
             The matching tasks, ordered by due-journal start then task id. The
