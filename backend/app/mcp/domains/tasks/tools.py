@@ -1135,8 +1135,7 @@ async def list_upcoming_tasks(
     **first**, oldest first, for seven days after that date passed — its due
     date, or its due journal's last day — then it leaves this listing while
     staying open on its list. An undated list task, and every task on an
-    archived list, is absent. The user's dashboard card does not show list
-    tasks yet, so a list task listed here is not on their screen.
+    archived list, is absent. This is exactly what the user's dashboard shows.
 
     Each task carries ``flagged`` and ``icon``, and the same ``task_list`` and
     ``overdue`` fields ``get_task`` answers with: ``task_list`` names the list a
