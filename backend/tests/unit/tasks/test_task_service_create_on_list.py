@@ -33,6 +33,7 @@ from core_shared.models.tasks import (
     TaskAnchorJournalNotFoundError,
     TaskDueDateInPastError,
     TaskDueJournalNotFutureError,
+    TaskIcon,
     TaskList,
     TaskListArchivedError,
     TaskListNotFoundError,
@@ -117,6 +118,8 @@ def mock_task_repo() -> AsyncMock:
             task_list_id=task.task_list_id,
             position=3,
             due_date=task.due_date,
+            flagged=task.flagged,
+            icon=task.icon,
             creating_journal_id=task.creating_journal_id,
             due_journal_id=task.due_journal_id,
             status=task.status,
@@ -213,6 +216,8 @@ async def create_on_list(
     due_date: datetime.date | None = None,
     due_journal_id: int | None = None,
     contact_ids: list[int] | None = None,
+    flagged: bool = False,
+    icon: TaskIcon | None = None,
     source: Provenance = Provenance.SYSTEM,
     changed_by: str = "system",
 ) -> Task:
@@ -224,6 +229,8 @@ async def create_on_list(
         due_date=due_date,
         due_journal_id=due_journal_id,
         contact_ids=contact_ids,
+        flagged=flagged,
+        icon=icon,
         transaction=transaction,
         now=NOW,
         source=source,
@@ -318,6 +325,52 @@ class TestCreatingAnUndatedTask:
         await create_on_list(service, mock_transaction)
 
         assert mock_journal_repo.mock_calls == []
+
+
+class TestCreatingFlaggedWithAnIcon:
+    """The flag and icon are set by the create itself: one write, one event."""
+
+    async def test_saves_the_flag_and_icon_on_the_new_task(
+        self,
+        service: TaskService,
+        mock_task_repo: AsyncMock,
+        mock_transaction: AsyncMock,
+    ) -> None:
+        await create_on_list(
+            service, mock_transaction, flagged=True, icon=TaskIcon.STAR
+        )
+
+        saved: Task = mock_task_repo.save.await_args.args[0]
+        assert saved.flagged is True
+        assert saved.icon is TaskIcon.STAR
+
+    async def test_the_created_event_carries_the_persisted_flag_and_icon(
+        self,
+        service: TaskService,
+        mock_event_publisher: AsyncMock,
+        mock_transaction: AsyncMock,
+    ) -> None:
+        await create_on_list(
+            service, mock_transaction, flagged=True, icon=TaskIcon.STAR
+        )
+
+        [event] = published_events(mock_event_publisher)
+        assert event.event_data["flagged"] is True
+        assert event.event_data["icon"] == "star"
+
+    async def test_an_ordinary_create_is_unflagged_with_no_icon(
+        self,
+        service: TaskService,
+        mock_event_publisher: AsyncMock,
+        mock_transaction: AsyncMock,
+    ) -> None:
+        created = await create_on_list(service, mock_transaction)
+
+        assert created.flagged is False
+        assert created.icon is None
+        [event] = published_events(mock_event_publisher)
+        assert event.event_data["flagged"] is False
+        assert event.event_data["icon"] is None
 
 
 class TestCreatingWithADueDate:

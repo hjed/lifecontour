@@ -31,6 +31,7 @@ from unittest.mock import AsyncMock
 import pytest
 from core_shared.models.history import Provenance
 from core_shared.models.tasks import (
+    TaskIcon,
     TaskJournalDetachment,
     TaskJournalRepointing,
     TaskStatus,
@@ -101,6 +102,8 @@ def make_created(
         status=status,
         task_list_id=None,
         due_date=None,
+        flagged=False,
+        icon=None,
         creating_journal_id=CREATING_JOURNAL_ID,
         due_journal_id=DUE_JOURNAL_ID,
         contact_ids=[] if contact_ids is None else contact_ids,
@@ -340,6 +343,8 @@ class TestTaskCreated:
             "status": TaskStatus.NOT_DONE.value,
             "task_list_id": None,
             "due_date": None,
+            "flagged": False,
+            "icon": None,
             "creating_journal_id": CREATING_JOURNAL_ID,
             "due_journal_id": DUE_JOURNAL_ID,
             "contact_ids": [],
@@ -363,6 +368,8 @@ class TestTaskCreated:
             status=TaskStatus.NOT_DONE,
             task_list_id=TASK_LIST_ID,
             due_date=date(2026, 11, 30),
+            flagged=False,
+            icon=None,
             creating_journal_id=None,
             due_journal_id=None,
             contact_ids=[],
@@ -388,6 +395,43 @@ class TestTaskCreated:
                 user_id=USER_ID,
                 text=ORIGINAL_TEXT,
                 status=TaskStatus.NOT_DONE,
+                creating_journal_id=CREATING_JOURNAL_ID,
+                due_journal_id=DUE_JOURNAL_ID,
+                contact_ids=[],
+            )
+
+    def test_a_task_created_flagged_with_an_icon_carries_both(self) -> None:
+        """The icon travels as its key, the form a Redis reader sees."""
+        event = TaskCreated(
+            task_id=TASK_ID,
+            user_id=USER_ID,
+            text=ORIGINAL_TEXT,
+            status=TaskStatus.NOT_DONE,
+            task_list_id=TASK_LIST_ID,
+            due_date=None,
+            flagged=True,
+            icon=TaskIcon.STAR,
+            creating_journal_id=None,
+            due_journal_id=None,
+            contact_ids=[],
+        )
+
+        assert event.event_data["flagged"] is True
+        assert event.event_data["icon"] == "star"
+        assert json.loads(json.dumps(event.event_data))["icon"] == "star"
+
+    def test_the_flag_and_icon_must_be_stated_rather_than_defaulted(
+        self,
+    ) -> None:
+        """No default: ``False``/``None`` would be a lie for a flagged create."""
+        with pytest.raises(TypeError):
+            TaskCreated(  # type: ignore[call-arg]
+                task_id=TASK_ID,
+                user_id=USER_ID,
+                text=ORIGINAL_TEXT,
+                status=TaskStatus.NOT_DONE,
+                task_list_id=None,
+                due_date=None,
                 creating_journal_id=CREATING_JOURNAL_ID,
                 due_journal_id=DUE_JOURNAL_ID,
                 contact_ids=[],
@@ -442,6 +486,8 @@ class TestTaskCreated:
                 status=TaskStatus.NOT_DONE,
                 task_list_id=None,
                 due_date=None,
+                flagged=False,
+                icon=None,
                 creating_journal_id=CREATING_JOURNAL_ID,
                 due_journal_id=DUE_JOURNAL_ID,
             )
@@ -454,6 +500,8 @@ class TestTaskCreated:
             status=TaskStatus.NOT_DONE,
             task_list_id=None,
             due_date=None,
+            flagged=False,
+            icon=None,
             creating_journal_id=CREATING_JOURNAL_ID,
             due_journal_id=DUE_JOURNAL_ID,
             contact_ids=[],

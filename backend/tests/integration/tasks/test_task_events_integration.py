@@ -52,6 +52,7 @@ from tests.integration.tasks.task_seeding import (
     intermediate_journal_ids,
     linked_contact_ids,
     stored_anchors,
+    stored_marks,
     stored_status,
     stored_text,
     task_events,
@@ -273,6 +274,7 @@ class TestCreationLeavesAnOutboxRow:
         """
         creating_id, due_id = task_anchors
         task_id = await _create(service, async_connection, task_anchors)
+        flagged, icon = await stored_marks(async_connection, task_id)
 
         (event,) = await task_events(async_connection)
         assert event.payload == {
@@ -282,6 +284,8 @@ class TestCreationLeavesAnOutboxRow:
             "status": TaskStatus.NOT_DONE.value,
             "task_list_id": None,
             "due_date": None,
+            "flagged": flagged,
+            "icon": icon,
             "creating_journal_id": creating_id,
             "due_journal_id": due_id,
             "contact_ids": await linked_contact_ids(async_connection, task_id),

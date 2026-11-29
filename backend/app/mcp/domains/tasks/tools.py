@@ -198,6 +198,24 @@ async def create_task(
             )
         ),
     ] = None,
+    flagged: Annotated[
+        JsonBool,
+        Field(
+            description=(
+                "true to create the task flagged as one that matters. A JSON "
+                "boolean. Either placement. Omit for an unflagged task."
+            )
+        ),
+    ] = False,
+    icon: Annotated[
+        TaskIcon | None,
+        Field(
+            description=(
+                "An icon from the fixed set of keys. Either placement. Omit for "
+                "a task with no icon."
+            )
+        ),
+    ] = None,
     db_connection: AsyncConnection = mcp_depends(get_async_connection),
     task_service: TaskService = mcp_depends(get_task_service),
 ) -> TaskMCP:
@@ -216,6 +234,9 @@ async def create_task(
       (the future journal it is due in), with no list and no due_date. To make
       such a task due on a particular day, that day's journal must already
       exist. The creating and due journal may be the same one.
+
+    Either way it can start flagged and with an icon, so set them here rather
+    than with a follow-up update_task.
 
     Any other mix is refused, naming the argument to change, before anything is
     written. Other rejections are actionable rather than generic: a list or
@@ -247,6 +268,8 @@ async def create_task(
                 due_date=placement.due_date,
                 due_journal_id=placement.due_journal_id,
                 contact_ids=contact_ids,
+                flagged=flagged,
+                icon=icon,
                 source=Provenance.MCP,
                 changed_by="mcp",
             )
@@ -258,6 +281,8 @@ async def create_task(
                 text=text,
                 transaction=db_connection,
                 contact_ids=contact_ids,
+                flagged=flagged,
+                icon=icon,
                 source=Provenance.MCP,
                 changed_by="mcp",
             )

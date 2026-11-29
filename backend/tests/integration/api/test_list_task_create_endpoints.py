@@ -27,6 +27,7 @@ from tests.integration.tasks.task_seeding import (
     create_list_task,
     linked_contact_ids,
     seed_task_list_id,
+    stored_marks,
     task_events,
 )
 
@@ -134,6 +135,39 @@ class TestCreatingATaskOnAList:
         assert event.payload["changed_by"] == "ui"
 
 
+class TestCreatingFlaggedWithAnIcon:
+    async def test_the_create_sets_and_announces_the_flag_and_icon(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        list_id = await seed_task_list_id(async_connection)
+
+        response = await _create(
+            authenticated_client, list_id, flagged=True, icon="star"
+        )
+
+        assert response.status_code == 201
+        data = response.json()["data"]
+        assert (data["attributes"]["flagged"], data["attributes"]["icon"]) == (
+            True,
+            "star",
+        )
+        task_id = int(data["id"])
+        assert await stored_marks(async_connection, task_id) == (True, "star")
+        (event,) = await task_events(async_connection, task_id=task_id)
+        assert (event.payload["flagged"], event.payload["icon"]) == (True, "star")
+
+    async def test_a_create_naming_neither_is_unflagged_with_no_icon(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        list_id = await seed_task_list_id(async_connection)
+
+        response = await _create(authenticated_client, list_id)
+
+        assert response.status_code == 201
+        attributes = response.json()["data"]["attributes"]
+        assert (attributes["flagged"], attributes["icon"]) == (False, None)
+
+
 class TestRefusals:
     async def test_a_past_due_date_is_refused_naming_both_days(
         self, authenticated_client: AsyncClient, async_connection: AsyncConnection
@@ -158,6 +192,10 @@ class TestRefusals:
             pytest.param({"task_list_id": 1}, id="a list in the body"),
             pytest.param({"due_date": 20991231}, id="a numeric due date"),
             pytest.param({"due_date": "31/12/2099"}, id="a malformed due date"),
+            pytest.param({"icon": "not-an-icon"}, id="an icon outside the set"),
+            pytest.param({"flagged": "true"}, id="a string flag"),
+            pytest.param({"flagged": 1}, id="a numeric flag"),
+            pytest.param({"flagged": None}, id="a null flag"),
         ],
     )
     async def test_a_body_this_create_does_not_take_is_a_validation_error(

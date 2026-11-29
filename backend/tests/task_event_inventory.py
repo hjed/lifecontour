@@ -40,7 +40,9 @@ _SAMPLE_ARGUMENTS: dict[Any, Any] = {
     TaskStatus: TaskStatus.NOT_DONE,
     TaskJournalLinkOrigin: TaskJournalLinkOrigin.MANUAL,
     Provenance: Provenance.SYSTEM,
-    # A list's icon, optional on ``TaskListCreated``.
+    # A create's flag.
+    bool: False,
+    # A list's icon, optional on ``TaskListCreated``, and a task create's.
     TaskIcon | None: None,
     # A create's list, due date and journal anchors, each absent on one of the
     # two kinds of create.

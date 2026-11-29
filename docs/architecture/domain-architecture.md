@@ -355,7 +355,9 @@ the *creating* journal where it arose and the *due* journal where it matters.
   one `field_history` row per field, so a reader still gets a distinct line each.
   **Contact membership is a field of the task, so it uses that same vocabulary.** Linking a contact
   publishes `changed_fields = {"contact:{id}": (None, id)}` and unlinking publishes the pair the
-  other way round; a create announces the people it linked as `contact_ids` on `TaskCreated`. The
+  other way round; a create announces the people it linked as `contact_ids` on `TaskCreated`, and
+  the flag and icon it set as `flagged` and `icon` (no default on either, so a create cannot omit
+  them). The
   direction is positional and nothing else carries it, because `_rows_from_changed_fields` reads
   `change[0]` as the old value and never looks at the key. The key names the **contact**, following
   the collection prefixes `journal_write_service` uses for nested rows (`plan:doc`,

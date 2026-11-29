@@ -193,6 +193,17 @@ class TaskCreateAttributes(BaseModel):
         default=None,
         description="Optional contacts this task references; duplicates are ignored",
     )
+    flagged: StrictBool = Field(
+        default=False,
+        description=(
+            "true to create the task flagged as one that matters. A real "
+            "boolean; null is refused. Omit for an unflagged task."
+        ),
+    )
+    icon: TaskIcon | None = Field(
+        default=None,
+        description="Icon key from the fixed set. Omit for a task with no icon.",
+    )
 
 
 class TaskCreateData(BaseModel):
@@ -261,6 +272,17 @@ class ListTaskCreateAttributes(BaseModel):
     contact_ids: list[DatabaseId] | None = Field(
         default=None,
         description="Optional contacts this task references; duplicates are ignored",
+    )
+    flagged: StrictBool = Field(
+        default=False,
+        description=(
+            "true to create the task flagged as one that matters. A real "
+            "boolean; null is refused. Omit for an unflagged task."
+        ),
+    )
+    icon: TaskIcon | None = Field(
+        default=None,
+        description="Icon key from the fixed set. Omit for a task with no icon.",
     )
 
 

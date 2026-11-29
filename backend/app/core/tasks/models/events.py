@@ -67,6 +67,7 @@ from typing import Any
 from core_shared.models.history import Provenance
 from core_shared.models.tasks import (
     TaskContactRepointing,
+    TaskIcon,
     TaskJournalDetachment,
     TaskJournalRepointing,
     TaskStatus,
@@ -165,7 +166,10 @@ class TaskCreated(DomainEvent):
 
     ``task_list_id`` and ``due_date`` have **no default**, for the reason
     ``contact_ids`` below has none: ``None`` is right for a journal-only create
-    and a silent lie for a task made on a list.
+    and a silent lie for a task made on a list. ``flagged`` and ``icon`` have
+    none either, for the same reason: a create may set both, and a default of
+    unflagged with no icon would misreport the one that did. The icon travels
+    as its key, ``None`` for no icon.
 
     ``contact_ids`` answers the question the phase that wrote this class left
     open — whether a create naming contacts publishes one event or two. It
@@ -198,6 +202,8 @@ class TaskCreated(DomainEvent):
         status: TaskStatus,
         task_list_id: int | None,
         due_date: date | None,
+        flagged: bool,
+        icon: TaskIcon | None,
         creating_journal_id: int | None,
         due_journal_id: int | None,
         contact_ids: Sequence[int],
@@ -218,6 +224,8 @@ class TaskCreated(DomainEvent):
                 "status": status.value,
                 "task_list_id": task_list_id,
                 "due_date": None if due_date is None else due_date.isoformat(),
+                "flagged": flagged,
+                "icon": None if icon is None else icon.value,
                 "creating_journal_id": creating_journal_id,
                 "due_journal_id": due_journal_id,
                 # Copied into a ``list`` rather than stored as handed over: the

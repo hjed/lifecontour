@@ -97,6 +97,19 @@ class TestCreateTaskToolParameters:
         [integer] = [option for option in options if option.get("type") == "integer"]
         assert integer["minimum"] == 1
 
+    def test_a_flag_and_an_icon_are_offered_and_optional(
+        self, create_task_schema: dict[str, Any]
+    ) -> None:
+        properties = create_task_schema["input_schema"]["properties"]
+
+        assert properties["flagged"]["default"] is False
+        icon_options = properties["icon"]["anyOf"]
+        assert {"type": "null"} in icon_options
+        [keys] = [option for option in icon_options if "enum" in option]
+        assert "star" in keys["enum"]
+        assert "flagged" not in create_task_schema["input_schema"]["required"]
+        assert "icon" not in create_task_schema["input_schema"]["required"]
+
     def test_contacts_are_optional(self, create_task_schema: dict[str, Any]) -> None:
         properties = create_task_schema["input_schema"]["properties"]
 
