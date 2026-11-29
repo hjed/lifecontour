@@ -987,3 +987,23 @@ describe('useTaskListOpenTasks with the application retry defaults', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('useTaskListCompletedTasks with the application retry defaults', () => {
+  it('shows a refusal at once rather than retrying it', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: QUERY_CLIENT_DEFAULT_OPTIONS,
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+    mockFetch.mockResolvedValueOnce(
+      apiError(404, 'TASK_LIST_NOT_FOUND', 'Task list not found')
+    );
+
+    const { result } = renderHook(() => useTaskListCompletedTasks('9'), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+});

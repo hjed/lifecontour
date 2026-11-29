@@ -263,6 +263,7 @@ export function useTaskListCompletedTasks(
       meta.current_page < meta.page_count ? meta.current_page + 1 : undefined,
     enabled: !!listId,
     staleTime: 5 * 60 * 1000, // 5 minutes
+    retry: retryReadUnlessRefused,
   });
 }
 
