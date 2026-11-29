@@ -1116,11 +1116,15 @@ The pieces:
   `ON DELETE RESTRICT`, so that is broken data). The lists the tasks sit on are one more batched,
   owner-scoped read (`TaskListRepository.find_by_ids`), **skipped when no task is on a list**, so a
   journal-only page keeps its statement count; a task naming a list its owner cannot read is
-  `TaskListNotFoundError`, as a missing anchor is. The upcoming window and the past-day read
-  (`find_upcoming_tasks`, `find_tasks_due_in_journals`) are **journal-only** in SQL
-  (`task_list_id IS NULL`), so the dashboard, `list_upcoming_tasks` and the daily summary leave
-  list tasks out until they learn to show them; `select_upcoming_tasks` already holds the list-task
-  rule (see *The upcoming window*), so admitting them is the query's change alone.
+  `TaskListNotFoundError`, as a missing anchor is. The upcoming window (`find_upcoming_tasks`)
+  fetches **both kinds** of task — a list task by its due date, or by a due journal overlapping the
+  window reaching back `OVERDUE_DASHBOARD_DAYS` (an overdue list task stays that long), a
+  journal-only task by its due journal overlapping the window alone — against an
+  `UpcomingTaskBounds` built by `upcoming_task_bounds`, so `GET /api/tasks/upcoming` and
+  `list_upcoming_tasks` list them. The dashboard card and today's briefing still narrow the answer
+  to journal-only tasks through `journal_only_upcoming`, since they describe a task by its due
+  journal. The past-day read (`find_tasks_due_in_journals`) is **journal-only** in SQL
+  (`task_list_id IS NULL`).
   The journal list's due-task count does include list tasks. It is **read-only** — no `@transactional`, no lock, no domain event — because
   a read that opened a unit of work would hold a transaction for the length of a page render.
 
@@ -1514,8 +1518,8 @@ when that has gone by while its due journal is still under way, on **today**, an
 is in the window. Overdue first, oldest first, then everything else by placed day; task id breaks
 ties across both kinds. The overlap query can over-fetch a journal that ended on an edge, and the
 lapse verdict answers it. The **cancelled due journal** remains the fixture that makes the lapse
-check non-vacuous at every test level. The SQL is still journal-only; the list-task half of the rule
-is proven in unit tests and reaches a surface when the query admits list tasks. The excluded task is not lost — it stays
+check non-vacuous at every test level. The query admits list tasks too, bounded below by the overdue
+look back so it fetches no list task the selection could not keep. The excluded task is not lost — it stays
 on every journal it is linked to, marked and retargetable, which is the pair the specification promises.
 
 **The batched reads are the journal listing's, reused whole.** `find_upcoming_tasks` is one statement —

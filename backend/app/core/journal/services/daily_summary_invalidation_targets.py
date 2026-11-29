@@ -14,9 +14,11 @@ four defects ITER18-004 Phase 4f recorded against it: the multi-day case and the
 zone.
 
 **A task's days follow its due journal, and the two halves are different
-questions.** The current day's prompt lists the not-done tasks whose due journal
-*overlaps* ``[today, today + 7]`` and has not ended (``find_upcoming_tasks``
-matches on overlap, and a task lapses only once its journal's last day is over);
+questions.** The current day's prompt lists the not-done journal-only tasks
+whose due journal *overlaps* ``[today, today + 7]`` and has not ended (the
+listing matches on overlap, the briefing keeps its journal-only tasks through
+``journal_only_upcoming``, and such a task lapses only once its journal's last
+day is over);
 a past day's prompt lists what was due in *that day's* journals, which is the
 overlap set again. So a due span behind the user invalidates the days it covers,
 one ahead of the user invalidates **today**, and one under way invalidates both.
@@ -163,7 +165,7 @@ def targets_for_task_due_span(
         At most one target. The past half is the span clipped to the days behind
         the user; the forward half is today itself, whenever the due journal
         has not ended and starts no later than the window's last day — the
-        overlap ``find_upcoming_tasks`` applies, since a task due in a journal
+        overlap the upcoming listing applies, since a task due in a journal
         under way is on today's briefing until the journal ends. A journal
         under way has both halves, and they are one run of days, so they are
         one range.

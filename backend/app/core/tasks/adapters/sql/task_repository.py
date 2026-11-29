@@ -753,51 +753,60 @@ class SqlTaskRepository(TaskRepository):
         *,
         bounds: UpcomingTaskBounds,
     ) -> list[Task]:
-        """Find the user's not-done journal-only tasks due inside a window.
+        """Find the user's not-done tasks that may be on the dashboard.
 
-        **Journal-only** (``task_list_id IS NULL``): the dashboard, the
-        ``list_upcoming_tasks`` tool and the daily summary leave list tasks out
-        until they learn to show them, even a list task due in a journal inside
-        the window.
+        Both kinds of task. A task is fetched when it is dated where the
+        dashboard could show it:
 
-        One of two joins to ``journals`` in this repository, and an inner one on
-        the due anchor. A journal-only task always has its due journal — a
-        ``CHECK`` requires both anchors without a list — and the foreign key is
-        ``ON DELETE RESTRICT``, so every row selected has exactly one journal to
-        match and the join can neither drop a task nor duplicate one.
+        - a **due date** (only a list task has one) from the overdue look back
+          to the window's last day;
+        - a **due journal** overlapping the window — or, for a list task, the
+          window reaching back over the overdue look back, since a list task
+          whose journal has ended stays on the dashboard as overdue. A
+          journal-only task whose journal has ended has lapsed, so the look
+          back is not applied to it.
 
-        The journal is not owner-scoped, matching ``find_tasks_for_journal``'s
-        reasoning: the task already is, and a task of the caller's cannot be
-        anchored to somebody else's journal — the service refuses to write one.
-        Adding the predicate would suggest it were load-bearing.
+        The due journal is a ``LEFT JOIN``: a list task may have none. The
+        foreign key is ``ON DELETE RESTRICT``, so the join can neither drop a
+        task that has one nor duplicate any. It is not owner-scoped, matching
+        ``find_tasks_for_journal``'s reasoning: the task already is, and a task
+        of the caller's cannot be anchored to somebody else's journal.
 
         The journal is matched by **overlap** — it starts no later than the
-        window's end and ends no earlier than its start — so a trip under way
-        is included: its tasks are due today until it ends. Both comparisons
-        are inclusive, which is what makes a journal at any hour of the last
-        day part of the window (the caller supplies that day's final
+        window's end and ends no earlier than the bound's start — so a trip
+        under way is included: its tasks are due today until it ends. Both
+        comparisons are inclusive, which is what makes a journal at any hour of
+        the last day part of the window (the caller supplies that day's final
         microsecond for exactly that reason) and a journal ending at local
         midnight of today — an all-day journal's stored, inclusive end — still
-        under way. The predicate is the one the daily summary selects a day's
-        journals by. The read model decides lapse, so an edge row this admits
-        is answered correctly above.
+        under way.
 
-        The order is the due journal's start, then the task id. The second term
-        is what makes it **total**: a day's journal commonly holds several
-        tasks, all sharing one start, and without a tie-break the same request
-        could come back in a different order between runs.
+        Cancellation, archived lists, lapse and the overdue allowance's exact
+        day are the pure selection's, which reads the assembled models; an edge
+        row this admits is answered correctly there.
+
+        Ordered by task id, so the answer is deterministic; the selection
+        orders it for display.
         """
         query = text(
             f"""
             SELECT {_TASK_COLUMNS_PREFIXED}
             FROM tasks t
-            JOIN journals j ON j.id = t.due_journal_id
+            LEFT JOIN journals j ON j.id = t.due_journal_id
             WHERE t.user_id = :user_id
               AND t.status = :status
-              AND t.task_list_id IS NULL
-              AND j.event_date_range_start <= :window_end
-              AND j.event_date_range_end >= :window_start
-            ORDER BY j.event_date_range_start, t.id
+              AND (
+                    t.due_date BETWEEN :first_due_date AND :last_due_date
+                 OR (
+                        j.event_date_range_start <= :window_end
+                    AND j.event_date_range_end >= CASE
+                            WHEN t.task_list_id IS NULL
+                                THEN CAST(:window_start AS TIMESTAMPTZ)
+                            ELSE CAST(:overdue_window_start AS TIMESTAMPTZ)
+                        END
+                    )
+              )
+            ORDER BY t.id
             """
         )
         result = await self.conn.execute(
@@ -807,6 +816,9 @@ class SqlTaskRepository(TaskRepository):
                 "status": TaskStatus.NOT_DONE.value,
                 "window_start": bounds.window.start,
                 "window_end": bounds.window.end,
+                "overdue_window_start": bounds.overdue_window.start,
+                "first_due_date": bounds.first_due_date,
+                "last_due_date": bounds.last_due_date,
             },
         )
         return [_row_to_task(row) for row in result.fetchall()]
@@ -816,12 +828,11 @@ class SqlTaskRepository(TaskRepository):
     ) -> list[Task]:
         """The user's journal-only tasks due in any of these journals, in every status.
 
-        **Journal-only** (``task_list_id IS NULL``), as :meth:`find_upcoming_tasks`
-        is: the daily summary reads this and leaves list tasks out.
+        **Journal-only** (``task_list_id IS NULL``): the daily summary reads
+        this and leaves list tasks out.
 
-        The second join to ``journals`` in this repository and, like
-        :meth:`find_upcoming_tasks`'s, an inner one on the due anchor, which
-        every row it selects has (the ids name it). Here it earns its place for the
+        The second join to ``journals`` in this repository, and an inner one on
+        the due anchor, which every row it selects has (the ids name it). Here it earns its place for the
         **order** rather than for the filter — the ids alone already select the
         rows — so that a day's tasks come back in the day's own sequence.
 

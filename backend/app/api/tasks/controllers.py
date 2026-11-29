@@ -152,7 +152,7 @@ async def list_upcoming_tasks(
         ),
     ] = DEFAULT_UPCOMING_DAYS_AHEAD,
 ) -> UpcomingTasksResponse:
-    """What is coming up: tasks due between today and `days_ahead` days ahead.
+    """What is coming up: tasks due between today and `days_ahead` days ahead, and overdue list tasks.
 
     The home dashboard's tasks section. The window defaults to **seven days**
     and both ends are **inclusive**, so a task due today is in it and so is one
@@ -180,8 +180,13 @@ async def list_upcoming_tasks(
     lists it with its lapse marker and the user can **retarget** it onto a new
     future journal.
 
-    **Tasks on a list are absent too**, even one due in a journal inside the
-    window: this listing is journal-only for now.
+    **Tasks on a list are listed by their own date.** One due on a date or
+    in a journal inside the window is listed like any other, its `task_list`
+    naming the list. One past its date is listed **first**, oldest first, with
+    `overdue: true`, for seven days after that date passed — its due date, or
+    its due journal's last day — and then leaves this listing while staying
+    open on its list. An undated list task, and every task on an archived list,
+    is absent.
 
     **The whole window is returned and it is not paginated.** The window bounds
     the collection, so a caller showing the first few can name the full count

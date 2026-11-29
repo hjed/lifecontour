@@ -4096,14 +4096,14 @@ class TestListTasksThroughTheTools:
         assert task["due_journal"] is None
         assert payload["groups"]["due"] == []
 
-    async def test_list_upcoming_tasks_leaves_out_a_list_task(
+    async def test_list_upcoming_tasks_lists_a_list_task_with_its_list(
         self,
         authenticated_lifespan_client: Any,
         clean_database: AsyncConnection,
         journal_repository: SqlJournalRepository,
         task_anchors: tuple[int, int],
     ) -> None:
-        """Only the journal-only task due in the same journal is listed."""
+        """Both tasks due in the same journal are listed, the list task named."""
         creating_id, _ = task_anchors
         due_id = await create_journal(
             journal_repository, title="Permit Meeting", days_offset=2
@@ -4111,17 +4111,62 @@ class TestListTasksThroughTheTools:
         journal_only = await create_task(
             clean_database, creating_journal_id=creating_id, due_journal_id=due_id
         )
-        await create_list_task(
-            clean_database,
-            task_list_id=await _seededseed_task_list_id(clean_database),
-            due_journal_id=due_id,
+        list_id = await _seededseed_task_list_id(clean_database)
+        list_task = await create_list_task(
+            clean_database, task_list_id=list_id, due_journal_id=due_id
         )
 
         async with authenticated_lifespan_client() as client:
             payload = await _list_upcoming_tasks(client)
 
-        assert payload["total"] == 1
-        assert [task["id"] for task in payload["tasks"]] == [journal_only]
+        tasks = {task["id"]: task for task in payload["tasks"]}
+        assert set(tasks) == {journal_only, list_task}
+        assert tasks[list_task]["task_list"]["id"] == list_id
+        assert tasks[list_task]["overdue"] is False
+        assert tasks[journal_only]["task_list"] is None
+
+    async def test_list_upcoming_tasks_leads_with_an_overdue_list_task(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        """Past its due date it is listed first, marked overdue."""
+        list_id = await _seededseed_task_list_id(clean_database)
+        today = datetime.now(UTC).date()
+        overdue = await create_list_task(
+            clean_database, task_list_id=list_id, due_date=today - timedelta(days=2)
+        )
+        soon = await create_list_task(
+            clean_database,
+            task_list_id=list_id,
+            position=1,
+            due_date=today + timedelta(days=1),
+        )
+
+        async with authenticated_lifespan_client() as client:
+            payload = await _list_upcoming_tasks(client)
+
+        assert [task["id"] for task in payload["tasks"]] == [overdue, soon]
+        assert [task["overdue"] for task in payload["tasks"]] == [True, False]
+        assert payload["total"] == 2
+
+    async def test_list_upcoming_tasks_never_lists_another_users_list_task(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        """Dated in the window and overdue alike, theirs stays theirs."""
+        theirs = await _seededseed_task_list_id(clean_database, user_id=OTHER_USER_ID)
+        today = datetime.now(UTC).date()
+        for position, offset in enumerate((1, -1)):
+            await create_list_task(
+                clean_database,
+                task_list_id=theirs,
+                position=position,
+                due_date=today + timedelta(days=offset),
+                user_id=OTHER_USER_ID,
+            )
+
+        async with authenticated_lifespan_client() as client:
+            payload = await _list_upcoming_tasks(client)
+
+        assert payload["tasks"] == []
 
     async def test_set_task_status_on_a_list_task_answers_with_null_anchors(
         self, authenticated_lifespan_client: Any, clean_database: AsyncConnection

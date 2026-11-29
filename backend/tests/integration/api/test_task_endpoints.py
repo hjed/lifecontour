@@ -4787,14 +4787,14 @@ class TestListTasksOnTheRestSurface:
         assert resource["attributes"]["due_journal"] is None
         assert resource["attributes"]["link_roles"] == ["created"]
 
-    async def test_upcoming_leaves_out_a_list_task_due_in_the_window(
+    async def test_upcoming_lists_a_list_task_due_in_the_window_with_its_list(
         self,
         authenticated_client: AsyncClient,
         async_connection: AsyncConnection,
         journal_repository: SqlJournalRepository,
         task_anchors: tuple[int, int],
     ) -> None:
-        """Only the journal-only task due in the same journal is listed."""
+        """Both tasks due in the same journal are listed, the list task named."""
         creating_id, _ = task_anchors
         due_id = await create_journal(
             journal_repository, title="Permit Meeting", days_offset=2
@@ -4802,18 +4802,69 @@ class TestListTasksOnTheRestSurface:
         journal_only = await create_task(
             async_connection, creating_journal_id=creating_id, due_journal_id=due_id
         )
-        await create_list_task(
-            async_connection,
-            task_list_id=await _seeded_list_id(async_connection),
-            due_journal_id=due_id,
+        list_id = await _seeded_list_id(async_connection)
+        list_task = await create_list_task(
+            async_connection, task_list_id=list_id, due_journal_id=due_id
         )
 
         response = await authenticated_client.get("/api/tasks/upcoming")
 
         assert response.status_code == 200
-        assert [resource["id"] for resource in response.json()["data"]] == [
-            str(journal_only)
+        resources = {
+            resource["id"]: resource["attributes"]
+            for resource in response.json()["data"]
+        }
+        assert set(resources) == {str(journal_only), str(list_task)}
+        assert resources[str(list_task)]["task_list"]["id"] == list_id
+        assert resources[str(list_task)]["overdue"] is False
+        assert resources[str(journal_only)]["task_list"] is None
+
+    async def test_upcoming_leads_with_an_overdue_list_task_marked_overdue(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        """Past its due date it is listed first, and says so."""
+        list_id = await _seeded_list_id(async_connection)
+        overdue = await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            due_date=_utc_today() - timedelta(days=2),
+        )
+        soon = await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            position=1,
+            due_date=_utc_today() + timedelta(days=1),
+        )
+
+        response = await authenticated_client.get("/api/tasks/upcoming")
+
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert [resource["id"] for resource in data] == [str(overdue), str(soon)]
+        assert [resource["attributes"]["overdue"] for resource in data] == [
+            True,
+            False,
         ]
+        assert response.json()["meta"]["total"] == 2
+
+    async def test_upcoming_never_lists_another_users_list_task(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        """Dated in the window and overdue alike, theirs stays theirs."""
+        theirs = await _seeded_list_id(async_connection, user_id=OTHER_USER_ID)
+        for position, offset in enumerate((1, -1)):
+            await create_list_task(
+                async_connection,
+                task_list_id=theirs,
+                position=position,
+                due_date=_utc_today() + timedelta(days=offset),
+                user_id=OTHER_USER_ID,
+            )
+
+        response = await authenticated_client.get("/api/tasks/upcoming")
+
+        assert response.status_code == 200
+        assert response.json()["data"] == []
 
     async def test_patching_a_list_tasks_text_answers_with_null_anchors(
         self, authenticated_client: AsyncClient, async_connection: AsyncConnection

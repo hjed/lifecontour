@@ -1107,7 +1107,8 @@ async def list_upcoming_tasks(
     task_read_service: TaskReadService = mcp_depends(get_task_read_service),
 ) -> UpcomingTasksResponse:
     """
-    List what the user has coming up: tasks due in the next few days.
+    List what the user has coming up: tasks due in the next few days, and
+    overdue list tasks.
 
     The window runs from **today** to ``days_ahead`` days ahead, **inclusive at
     both ends**, and defaults to **seven days** — the same window the user's own
@@ -1127,13 +1128,19 @@ async def list_upcoming_tasks(
     a commitment was pinned to was called off. A task due in a multi-day journal
     that is **under way** is listed as due today, among today's tasks, though
     its due journal's date is the day the journal started: it is not late
-    until the journal has ended. **Tasks on a list are absent
-    too**, even one due in a journal inside the window: this lists journal-only
-    commitments, the ones the user's dashboard shows.
+    until the journal has ended.
+
+    **Tasks on a list are listed too**, by their own due date or due journal.
+    A list task never lapses: past its date it is **overdue**, and it is listed
+    **first**, oldest first, for seven days after that date passed — its due
+    date, or its due journal's last day — then it leaves this listing while
+    staying open on its list. An undated list task, and every task on an
+    archived list, is absent. This is exactly what the user's dashboard shows.
 
     Each task carries ``flagged`` and ``icon``, and the same ``task_list`` and
-    ``overdue`` fields ``get_task`` answers with; since only journal-only tasks
-    are listed here, ``task_list`` is null and ``overdue`` false.
+    ``overdue`` fields ``get_task`` answers with: ``task_list`` names the list a
+    task is on (null for a journal-only task), and ``overdue`` is true for a
+    list task past its date.
 
     **An absent task has not been deleted.** If the user asks after something
     they expected to see, use ``list_journal_tasks`` on the journal it is linked

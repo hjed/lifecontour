@@ -387,16 +387,17 @@ class TaskRepository(ABC):
         *,
         bounds: UpcomingTaskBounds,
     ) -> list[Task]:
-        """The user's not-done journal-only tasks whose due journal overlaps a window.
+        """The user's not-done tasks dated where the dashboard could show them.
+
+        Both kinds of task: a due date from the overdue look back to the
+        window's last day, or a due journal overlapping the window — reaching
+        back over the look back for a list task, which stays on the dashboard
+        as overdue once its journal has ended, where a journal-only task has
+        lapsed.
 
         **Overlap**, not "starts in": a task due in a journal that is under way —
-        started before the window, ends inside or after it — is due today, and
-        lapses only once that journal has ended. A journal that ended before
-        the window is out.
-
-        **Journal-only**: a task on a list is left out even when it is due in
-        a journal inside the window. The dashboard, ``list_upcoming_tasks`` and
-        the daily summary all read this, and none of them shows list tasks yet.
+        started before the window, ends inside or after it — is due today. A
+        journal-only task's journal that ended before the window is out.
 
         The query behind the dashboard's tasks section. It is the **only**
         listing that reaches across journals, and it is bounded by the window
@@ -411,12 +412,12 @@ class TaskRepository(ABC):
         sends ``bounds.window`` as local midnight on the first day and the last
         microsecond of the last, and this compares timestamps to timestamps.
 
-        **Cancellation is not filtered here.** A not-done task whose due journal
-        was cancelled is *lapsed* and must not reach the dashboard, but that
-        verdict is the read model's and depends on a batched lookup the caller
-        already makes. Filtering it here would be a second definition of lapsed
-        sitting in SQL, so the status and the window are all this statement
-        knows about.
+        **Cancellation and archiving are not filtered here.** A task whose due
+        journal was cancelled, or which sits on an archived list, must not reach
+        the dashboard, but those verdicts are the read model's and depend on
+        batched lookups the caller already makes. Filtering them here would be a
+        second definition sitting in SQL, so the status and the dates are all
+        this statement knows about.
 
         Args:
             user_id: The acting user; the statement filters on it, so another
@@ -425,10 +426,8 @@ class TaskRepository(ABC):
                 look back, built by ``upcoming_task_bounds``
 
         Returns:
-            The matching tasks, ordered by due-journal start then task id. The
-            caller re-orders by the resolved date before showing them, so this
-            order exists to make the query deterministic rather than to be the
-            display order.
+            The matching tasks, ordered by task id. The caller orders them for
+            display, so this order exists only to make the query deterministic.
         """
 
     @abstractmethod
@@ -437,8 +436,8 @@ class TaskRepository(ABC):
     ) -> list[Task]:
         """The user's journal-only tasks due in any of these journals, in **every** status.
 
-        **Journal-only**, as :meth:`find_upcoming_tasks` is: a list task due in
-        one of these journals is left out of the summary that reads this.
+        **Journal-only**: a list task due in one of these journals is left out
+        of the summary that reads this.
 
         The daily summary's past-day read: *what was due on this day, and what
         became of it*. Its subject is a journal rather than a task, like
