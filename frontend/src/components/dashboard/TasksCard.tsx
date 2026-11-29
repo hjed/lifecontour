@@ -1,5 +1,5 @@
 /**
- * TasksCard — what is due in the coming week (**W21**–**W27**).
+ * TasksCard — what is overdue or due in the coming week (**W21**–**W27**).
  *
  * Read from the dashboard payload the page already fetched: the card calls
  * `useHomeDashboard()` itself, the arrangement the summary, agenda and
@@ -28,10 +28,10 @@
  * same way.
  *
  * Three things the list can hold nothing for, kept apart on purpose: **nothing
- * due this week** is a real answer and gets the single **W29** line the
+ * overdue or due this week** is a real answer and gets the single **W29** line the
  * wireframe does draw for this section; the query still being **in flight**
  * gets the pulsing row skeleton and the section coming back **unavailable**
- * its own centred line, because "nothing due in the next seven days" would be
+ * its own centred line, because "nothing overdue or due in the next seven days" would be
  * a false claim about either. Both are `DashboardSectionPlaceholder`'s; this
  * card supplies only their wording.
  *
@@ -67,10 +67,11 @@ export const TASKS_SECTION = {
   icon: ClipboardList,
   iconChipClassName: 'bg-chart-2 text-white',
   title: 'Tasks',
-  description: 'Due in the next seven days, soonest first. Tick them off here.',
-  listLabel: 'Tasks due in the next seven days',
+  description:
+    'Overdue and due in the next seven days, soonest first. Tick them off here.',
+  listLabel: 'Tasks overdue or due in the next seven days',
   emptyIcon: CheckCircle2,
-  emptyMessage: 'Nothing due in the next seven days.',
+  emptyMessage: 'Nothing overdue or due in the next seven days.',
 } as const;
 
 /** What the card says while it has no list to draw. Not shell props. */

@@ -1525,7 +1525,7 @@ test.describe('Home Dashboard — the agenda card', () => {
  * rule.
  */
 
-const TASKS_LIST_NAME = 'Tasks due in the next seven days';
+const TASKS_LIST_NAME = 'Tasks overdue or due in the next seven days';
 
 /** The tasks card's list, by the accessible name the card gives it (W4). */
 function tasksList(page: Page) {
@@ -1924,7 +1924,7 @@ test.describe('Home Dashboard — the tasks card', () => {
         0
       );
       const showMore = card.getByRole('button', {
-        name: 'Show all 7 due this week',
+        name: 'Show all 7 tasks',
       });
       await expect(showMore).toBeVisible();
 
@@ -2005,7 +2005,7 @@ test.describe('Home Dashboard — the tasks card', () => {
 
       const card = page.getByTestId('tasks-card');
       await expect(
-        card.getByText('Nothing due in the next seven days.')
+        card.getByText('Nothing overdue or due in the next seven days.')
       ).toBeVisible();
       // The labelled list stays in place (W4); it is simply empty.
       await expect(tasksList(page)).toBeAttached();

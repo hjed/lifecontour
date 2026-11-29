@@ -200,11 +200,12 @@ export function dueChipLabel(
 }
 
 /**
- * The show-more's text (**W28**): *"Show all 7 due this week"*.
+ * The show-more's text (**W28**): *"Show all 7 tasks"*.
  *
- * Names the **whole window** rather than the number hidden behind the cap,
+ * Names the **whole list** rather than the number hidden behind the cap,
  * which is how the wireframe writes it — the useful question is how much there
- * is, not how much is missing.
+ * is, not how much is missing. Not *"due this week"*, as the wireframe drew it
+ * before overdue tasks joined the card: an overdue task was due before it.
  *
  * Its own function rather than `upcoming-dates-display`'s `showAllLabel`
  * parameterised: **W28** and **W32** are two sentences, not one sentence with
@@ -212,5 +213,5 @@ export function dueChipLabel(
  * serving two sections' wording.
  */
 export function showAllDueLabel(count: number): string {
-  return `Show all ${count} due this week`;
+  return `Show all ${count} tasks`;
 }
