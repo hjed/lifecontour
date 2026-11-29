@@ -211,6 +211,23 @@ describe('TaskIconPicker', () => {
     });
   });
 
+  it('does not submit the form around it when Enter is pressed in the search', async () => {
+    const onSubmit = jest.fn((event: { preventDefault: () => void }) =>
+      event.preventDefault()
+    );
+    const user = userEvent.setup();
+    render(
+      <form onSubmit={onSubmit}>
+        <Harness initial={null} onChange={jest.fn()} />
+      </form>
+    );
+
+    await user.type(searchField(), 'tent{Enter}');
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(within(group()).getAllByRole('radio')).toHaveLength(2);
+  });
+
   it('can be disabled as a whole', () => {
     renderPicker('tent', { disabled: true });
 

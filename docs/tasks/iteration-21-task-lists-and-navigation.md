@@ -3367,8 +3367,9 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 
 #### Phase 6: List form: create, rename, icon
 
+**Status:** 🚧 IN PROGRESS — a native stack of four PRs: (1) the form and create mode, (2) edit mode, (3) the header's List actions menu and E2E, (4) the icon-picker harness retired.
 **Prerequisites:** Phase 2, Phase 4.
-**Estimated diff:** ~130 production → **~650 tracked**
+**Estimated diff:** ~130 production → **~650 tracked** · re-estimated in planning at ~2,100 tracked (layers ~730, ~310, ~610, ~440), priced per test case at the ~30 lines an RTL case has measured here
 
 **Acceptance Criteria:**
 

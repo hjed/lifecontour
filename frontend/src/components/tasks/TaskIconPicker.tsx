@@ -12,6 +12,8 @@
  *
  * Each arrow key moves the choice and calls `onChange`, as radios do, so a
  * caller commits the value on its form's submit rather than on every change.
+ * Enter in the search field does not submit that form: a user who searches
+ * and presses Enter has not chosen yet.
  */
 
 import { useId, useState } from 'react';
@@ -60,6 +62,9 @@ export function TaskIconPicker({
             placeholder='Search icons'
             value={query}
             onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter') event.preventDefault();
+            }}
             disabled={disabled}
             className='h-11 min-w-0 flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent'
           />
