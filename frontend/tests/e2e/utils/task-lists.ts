@@ -137,3 +137,67 @@ export async function openListForm(
   await expect(form).toBeVisible();
   return form;
 }
+
+/**
+ * The *Completed* group's toggle. Its name carries the count once the first
+ * page has answered ("Completed tasks, 3"), so it is matched by its prefix.
+ */
+export function completedToggle(page: Page): Locator {
+  return page.getByRole('button', { name: /^Completed tasks/ });
+}
+
+/** The *Completed* group's panel, present only while it is open. */
+export function completedRegion(page: Page): Locator {
+  return page.getByRole('region', { name: /^Completed tasks/ });
+}
+
+export function completedTaskTexts(page: Page): Locator {
+  return completedRegion(page).getByTestId('task-row-text');
+}
+
+export function completedTaskCheckbox(page: Page, text: string): Locator {
+  return completedRegion(page).getByRole('checkbox', {
+    name: `Done: ${text}`,
+  });
+}
+
+/**
+ * Open the *Completed* group once it has counted `count` closed tasks.
+ *
+ * Gated on `aria-expanded`, not on the panel's visibility, so a click lost to
+ * a re-render is repeated and a landed one is never undone by a second.
+ */
+export async function expandCompleted(
+  page: Page,
+  count: number
+): Promise<void> {
+  const toggle = page.getByRole('button', {
+    name: `Completed tasks, ${count}`,
+  });
+  await expect(toggle).toBeVisible();
+  await expect(async () => {
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') {
+      await toggle.click({ timeout: 2_000 });
+    }
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true', {
+      timeout: 2_000,
+    });
+  }).toPass({ timeout: 10_000 });
+}
+
+/**
+ * Untick a task in the *Completed* group and wait for it to leave the group.
+ *
+ * As with {@link completeTask}, the click is repeated only while the box is
+ * still ticked.
+ */
+export async function reopenTask(page: Page, text: string): Promise<void> {
+  const checkbox = completedTaskCheckbox(page, text);
+  await expect(async () => {
+    const stillClosed =
+      (await checkbox.count()) > 0 &&
+      (await checkbox.getAttribute('aria-checked')) === 'true';
+    if (stillClosed) await checkbox.click({ timeout: 2_000 });
+    await expect(checkbox).toBeHidden({ timeout: 3_000 });
+  }).toPass({ timeout: 15_000 });
+}

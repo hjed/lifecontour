@@ -3445,15 +3445,54 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 
 - [ ] Drag and keyboard on the list page.
 
-#### Phase 11: Completed group
+#### Phase 11: Completed group ✅ DONE
 
+**Status:** ✅ DONE — a native stack of two PRs: (1) the group component and the shared focus hand-off, (2) the page mount, E2E and docs.
 **Prerequisites:** Phase 4.
-**Estimated diff:** ~130 production → **~650 tracked**
+**Estimated diff:** ~130 production → **~650 tracked** · re-estimated in planning at ~890 tracked (layers ~495, ~396) · **Actual:** layer 1 932 tracked (858 added, 74 removed, about 70 of them the moved hand-off); layer 2 about 485 tracked including this document (about 135 of docs). Total about 1,420, about 300 of it production: ×1.6 on the planning estimate, ×2.2 on the doc's. Layer 1 ran over on the component's tests (21 cases: two added by the implementation review, five by PR review).
 
 **Acceptance Criteria:**
 
-- [ ] Collapsed, paged, cancelled marked; reopen.
-- [ ] E2E: find under Completed.
+- [x] Collapsed, paged, cancelled marked; reopen.
+- [x] E2E: find under Completed.
+
+**What landed:**
+- **`components/tasks/TaskListCompletedTasks.tsx`** — under the open tasks, a Radix `Collapsible` after `TomorrowDisclosure`:
+  - the trigger is a button in an `h2` reading *Completed · 12*, with one accessible name built in code (*Completed tasks, 12*) that also names the panel (`role="region"`, `aria-labelledby`); Radix owns `aria-expanded` and `aria-controls`;
+  - collapsed on every visit, and drawn with nothing closed too (*Completed · 0*, opening onto *No completed tasks yet.*);
+  - closed tasks as `TaskRow`s in the server's order (most recently closed first), *Cancelled* marked, unticked to reopen directly; text stays editable;
+  - *Show N more* (`min(page size, remaining)`), `aria-disabled`/`aria-busy` while **any** read of the group is out; a failed page keeps the rows and says *Couldn't load more completed tasks.*; rows de-duplicated by id;
+  - before page 1 answers, or if it fails, the toggle reads *Completed*; opened, a `role="status"` skeleton or an alert with *Try again*;
+  - focus: a reopened row leaving hands focus to the next row, the last, or the toggle; the last page loading moves it to the first task it brought.
+- **`hooks/useRowFocusHandOff.ts`** — `TaskListOpenTasks`' focus hand-off moved out unchanged (fallback ref widened to `HTMLElement`) and shared by both sections.
+- **`useTaskListCompletedTasks`** — `retry: retryReadUnlessRefused`, like the page's other reads.
+- **`TaskListPage`** — mounts the group under the open tasks and starts its read beside the list and open-task reads.
+- **E2E support:** `utils/task-lists.ts` gained `completedToggle`, `completedRegion`, `completedTaskTexts`, `completedTaskCheckbox`, `expandCompleted` and `reopenTask` (both retry a click only while its state has not changed).
+- **Docs:** `frontend-design.md` *The List Page* (the *Completed group* bullet, the shared hand-off).
+
+**Tests:**
+- **Unit:**
+  - `TaskListCompletedTasks.test.tsx` (16): collapsed with its count and name; opened in read order with a cancelled row marked, and closed again; empty; the last page moving focus to its first task; a middle page keeping focus on the button; busy, with no second request; a failed page; a page read cancelled by a status write; Show more waiting for a refetch in flight (the refetch's page 1 wins); no late focus move from a middle page; first-page loading and failure with *Try again*; reopen of a done and a cancelled task (`PATCH {status: not_done}`) with focus to the next row, the last row and the toggle.
+  - `list-tasks.test.ts`: the completed read's 404 fetches once under the application defaults.
+  - `TaskListOpenTasks.test.tsx` passes unchanged (the extracted hand-off's regression test).
+- **Frontend integration** (`TaskListPage.test.tsx`): the group under the open tasks on a list with only closed tasks; a tick moves the task into the group; a reopen moves it back and the header's count rises.
+- **E2E** (`task-lists.spec.ts`, Firefox and Mobile Chrome, 37 passing, the new tests also at `--repeat-each 3`): add → complete → find under Completed, opened from the keyboard and kept after reload; three tasks closed out of creation order read most recently closed first, only the cancelled one marked; a reopened task returns between its old neighbours, kept after reload; 21 closed tasks load as 20 then 21; 390px: no sideways scroll, 44px toggle and *Show more*.
+- **No backend test:** nothing in Python or `core_shared` changed; the read's REST/MCP tests are ITER21-001 Phase 21's.
+- **Gates run locally, on each layer:** `pnpm quality:check` (0 errors), the full Jest suite (283 suites, 3,808 tests), pre-commit.
+
+**Decisions:**
+- **User decisions in plan review:**
+  - the group reads page 1 on page load, so the collapsed toggle shows the canvas's count (reverses ITER21-001 Phase 21's "fetches Completed only when it is opened");
+  - the canvas's closed date ("Done 12 Nov") is left out: no task read carries `closed_at`.
+- **Always drawn, even empty** (the `TomorrowDisclosure` precedent), which also keeps the hand-off's last target.
+- **The reopened row stays, unticked, until the refetch,** which puts the task back at its old position.
+- **Text stays editable in the group** (Phase 5's question); read-only rows are Phase 13's.
+- **Independent review after implementation.** Applied: Show more and *Try again* wait for any read in flight (a page fetched mid-refetch cancelled the refetch and landed on stale pages); the last-page focus request is remembered by task id and forgotten as soon as its read settles; the page starts the read beside its own; reopen tests assert the request and cover a cancelled task; the E2E *Show more* click is retried while its page has not arrived; the phone test's status writes run together. Not applied: *Completed tasks, 12* as the name rather than one matching the visible *Completed · 12* exactly — it follows `TomorrowDisclosure`, still starts with the visible word for voice control, and says what the region holds.
+- **PR review.** Applied: the focus request is forgotten once a pointer or focus goes anywhere but its button, so clicking away while a page loads leaves focus where it was put; *Try again* hands focus on like *Show more* does (first task, else the toggle); a last page that brings nothing keeps focus on the last task; counts come from the latest page, so a total that grows between pages shows, and *Show more* drops its number when the total no longer adds up.
+
+**Notes for later phases:**
+- *Phase 13:* an archived list's closed rows need the same read-only treatment as its open rows (`TaskRow` is shared).
+- *ITER21-006 Phase 10:* the recurrence marker and the "did not recur" note render through `TaskRow`, so they appear in this group unchanged.
 
 #### Phase 12: Archived listing: paging and name filter ✅ DONE
 
