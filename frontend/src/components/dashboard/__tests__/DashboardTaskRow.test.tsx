@@ -12,6 +12,7 @@
  * `DashboardTaskRow.timezone.test.tsx`, which needs a pinned process zone.
  */
 
+import type { ComponentProps } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import { DashboardTaskRow } from '../DashboardTaskRow';
 import type { HomeDashboardTask } from '@/lib/api/home-dashboard';
@@ -21,6 +22,25 @@ import {
   dueChipClassName,
   taskTextId,
 } from '@/lib/dashboard-tasks-display';
+import { OVERDUE_MARKER } from '@/lib/task-display';
+import type { TaskListRef } from '@/types/task-lists';
+
+/** The window's first day — a Wednesday — that `days_away` counts from. */
+const WINDOW_START = '2026-07-29';
+
+/** The row, in a window starting on {@link WINDOW_START}. */
+function Row(
+  props: Omit<ComponentProps<typeof DashboardTaskRow>, 'windowStart'>
+) {
+  return <DashboardTaskRow windowStart={WINDOW_START} {...props} />;
+}
+
+const HOUSE: TaskListRef = {
+  id: 5,
+  name: 'House',
+  icon: 'house',
+  archived: false,
+};
 
 function dashboardTask(
   overrides: Partial<HomeDashboardTask> = {}
@@ -28,11 +48,13 @@ function dashboardTask(
   return {
     task_id: 12,
     text: 'Send Priya the deposit receipt',
-    due_journal: { id: 44, title: 'Friday planning', date: '2026-08-01' },
+    due_journal: { id: 44, title: 'Friday planning', date: '2026-07-31' },
     days_away: 2,
     contacts: [],
     flagged: false,
     icon: null,
+    task_list: null,
+    overdue: false,
     ...overrides,
   };
 }
@@ -40,7 +62,7 @@ function dashboardTask(
 describe('DashboardTaskRow', () => {
   describe('icon and flag', () => {
     it('draws the task’s icon, named for assistive technology', () => {
-      render(<DashboardTaskRow task={dashboardTask({ icon: 'tent' })} />);
+      render(<Row task={dashboardTask({ icon: 'tent' })} />);
 
       const icon = screen.getByTestId('dashboard-task-icon');
       expect(icon.querySelector('svg.lucide-tent')).toBeInTheDocument();
@@ -48,26 +70,26 @@ describe('DashboardTaskRow', () => {
     });
 
     it('draws no icon when the task has none', () => {
-      render(<DashboardTaskRow task={dashboardTask({ icon: null })} />);
+      render(<Row task={dashboardTask({ icon: null })} />);
 
       expect(screen.queryByTestId('dashboard-task-icon')).toBeNull();
     });
 
     it('marks a flagged task', () => {
-      render(<DashboardTaskRow task={dashboardTask({ flagged: true })} />);
+      render(<Row task={dashboardTask({ flagged: true })} />);
 
       expect(screen.getByRole('img', { name: 'Flagged' })).toBeInTheDocument();
     });
 
     it('does not mark a task that is not flagged', () => {
-      render(<DashboardTaskRow task={dashboardTask({ flagged: false })} />);
+      render(<Row task={dashboardTask({ flagged: false })} />);
 
       expect(screen.queryByRole('img', { name: 'Flagged' })).toBeNull();
     });
 
     it('keeps the icon and flag out of the text the actions are described by', () => {
       const { container } = render(
-        <DashboardTaskRow
+        <Row
           task={dashboardTask({ task_id: 12, icon: 'tent', flagged: true })}
         />
       );
@@ -79,7 +101,7 @@ describe('DashboardTaskRow', () => {
   });
 
   it('draws the commitment as a prominent line that is not a link (W23)', () => {
-    render(<DashboardTaskRow task={dashboardTask()} />);
+    render(<Row task={dashboardTask()} />);
 
     const text = screen.getByText('Send Priya the deposit receipt');
     expect(text).toBeInTheDocument();
@@ -90,7 +112,7 @@ describe('DashboardTaskRow', () => {
   });
 
   it('gives the text the id the row’s actions are described by', () => {
-    render(<DashboardTaskRow task={dashboardTask({ task_id: 12 })} />);
+    render(<Row task={dashboardTask({ task_id: 12 })} />);
 
     expect(screen.getByText('Send Priya the deposit receipt')).toHaveAttribute(
       'id',
@@ -99,21 +121,14 @@ describe('DashboardTaskRow', () => {
   });
 
   it.each([
-    [0, '2026-07-29', 'Today'],
-    [1, '2026-07-30', 'Tomorrow'],
-    [2, '2026-08-01', 'Sat 1 Aug'],
-    [7, '2026-08-05', 'Wed 5 Aug'],
+    [0, 'Today'],
+    [1, 'Tomorrow'],
+    [3, 'Sat 1 Aug'],
+    [7, 'Wed 5 Aug'],
   ])(
     'writes the due chip relatively first at %i days away (W25)',
-    (days_away, date, expected) => {
-      render(
-        <DashboardTaskRow
-          task={dashboardTask({
-            days_away,
-            due_journal: { id: 44, title: 'Friday planning', date },
-          })}
-        />
-      );
+    (days_away, expected) => {
+      render(<Row task={dashboardTask({ days_away })} />);
 
       expect(screen.getByTestId('dashboard-task-chip')).toHaveTextContent(
         expected
@@ -128,16 +143,14 @@ describe('DashboardTaskRow', () => {
    * not — which is the pair of assertions a proximity scale would fail.
    */
   it('colours the chip by the due journal, not by proximity (W25)', () => {
-    const { rerender } = render(
-      <DashboardTaskRow task={dashboardTask({ days_away: 0 })} />
-    );
+    const { rerender } = render(<Row task={dashboardTask({ days_away: 0 })} />);
     const near = screen.getByTestId('dashboard-task-chip').className;
 
-    rerender(<DashboardTaskRow task={dashboardTask({ days_away: 7 })} />);
+    rerender(<Row task={dashboardTask({ days_away: 7 })} />);
     expect(screen.getByTestId('dashboard-task-chip').className).toBe(near);
 
     rerender(
-      <DashboardTaskRow
+      <Row
         task={dashboardTask({
           days_away: 0,
           due_journal: { id: 45, title: 'Saturday', date: '2026-08-02' },
@@ -149,9 +162,9 @@ describe('DashboardTaskRow', () => {
 
   it('keys the accent bar to the same journal as the chip (W22)', () => {
     const { container } = render(
-      <DashboardTaskRow
+      <Row
         task={dashboardTask({
-          due_journal: { id: 44, title: 'Friday planning', date: '2026-08-01' },
+          due_journal: { id: 44, title: 'Friday planning', date: '2026-07-31' },
         })}
       />
     );
@@ -166,17 +179,18 @@ describe('DashboardTaskRow', () => {
   });
 
   /**
-   * The specification asks a row to show *"the due journal's title and date"*,
-   * and **W25** makes the visible label relative for the first two days. Both
-   * are satisfied: the words follow the wireframe and the date is carried in
-   * the markup, so a row reading `Today` still says which day it means.
+   * **W25** makes the visible label relative for the first two days, so the
+   * day is carried in the markup: a row reading `Today` still says which day
+   * it means. That day is the one the server **placed** the task on — the
+   * window's first day plus `days_away` — so a task due in a journal that is
+   * already under way says today, not the day the journal started.
    */
-  it('carries the due date in the markup even when the words are relative', () => {
+  it('carries the placed day in the markup even when the words are relative', () => {
     render(
-      <DashboardTaskRow
+      <Row
         task={dashboardTask({
           days_away: 0,
-          due_journal: { id: 44, title: 'Friday planning', date: '2026-07-29' },
+          due_journal: { id: 44, title: 'Hut trip', date: '2026-07-27' },
         })}
       />
     );
@@ -184,11 +198,11 @@ describe('DashboardTaskRow', () => {
     const chip = screen.getByTestId('dashboard-task-chip');
     expect(chip).toHaveTextContent('Today');
     expect(chip.tagName).toBe('TIME');
-    expect(chip).toHaveAttribute('datetime', '2026-07-29');
+    expect(chip).toHaveAttribute('datetime', WINDOW_START);
   });
 
   it('links to the due journal under muted "Due in" text (W26)', () => {
-    render(<DashboardTaskRow task={dashboardTask()} />);
+    render(<Row task={dashboardTask()} />);
 
     const link = screen.getByRole('link', { name: 'Friday planning' });
     expect(link).toHaveAttribute('href', '/journals/44');
@@ -199,7 +213,7 @@ describe('DashboardTaskRow', () => {
 
   it('names each linked contact beside an avatar (W27)', () => {
     render(
-      <DashboardTaskRow
+      <Row
         task={dashboardTask({
           contacts: [
             { contact_id: 3, name: 'Priya Raman', photo_url: null },
@@ -228,7 +242,7 @@ describe('DashboardTaskRow', () => {
    */
   it('announces each contact once, not once per avatar (W27)', () => {
     render(
-      <DashboardTaskRow
+      <Row
         task={dashboardTask({
           contacts: [{ contact_id: 3, name: 'Priya Raman', photo_url: null }],
         })}
@@ -244,7 +258,7 @@ describe('DashboardTaskRow', () => {
   });
 
   it('renders nothing at all where a task names nobody (W27)', () => {
-    render(<DashboardTaskRow task={dashboardTask({ contacts: [] })} />);
+    render(<Row task={dashboardTask({ contacts: [] })} />);
 
     expect(
       screen.queryByTestId('dashboard-task-contacts')
@@ -253,7 +267,7 @@ describe('DashboardTaskRow', () => {
 
   it('mounts the action it is handed, top-right of the text row (W24)', () => {
     render(
-      <DashboardTaskRow
+      <Row
         task={dashboardTask()}
         actions={<button type='button'>Done</button>}
       />
@@ -263,68 +277,133 @@ describe('DashboardTaskRow', () => {
   });
 
   /**
-   * **AC5**: no overdue section, counter or badge appears anywhere on the
-   * page, and a lapsed task never renders here.
-   *
-   * The row *cannot* draw either — the payload carries no `status`, no
-   * `lapsed` and no `lapse_reason`, which is Phase 13's deliberate choice —
-   * and these assertions are what keeps a later phase from reintroducing one
-   * by copying the journal row, which draws all three.
+   * A journal-only task lapses rather than going overdue, and a lapsed task is
+   * never on the card, so its row carries no status, lapse or overdue marker.
+   * These assertions keep a later change from reintroducing one by copying
+   * the journal row, which draws them.
    */
-  it('carries no status badge, no lapsed marker and no overdue language (AC5)', () => {
-    render(<DashboardTaskRow task={dashboardTask({ days_away: 0 })} />);
+  it('marks a task that is not overdue with no status, lapse or overdue language', () => {
+    render(<Row task={dashboardTask({ days_away: 0 })} />);
 
     expect(screen.queryByText(/overdue/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/lapsed/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/not done/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId('journal-task-lapsed')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-task-list')).not.toBeInTheDocument();
   });
 
-  /**
-   * A task on a list may have no due journal. Today's dashboard selection
-   * never sends one, but the row type allows it so the card cannot crash on
-   * the first such row: it keeps the commitment, its people and its action,
-   * and draws no chip or "Due in" line it has nothing to fill with.
-   */
-  describe('a task with no due journal', () => {
-    it('draws the commitment, contacts and action, and no chip or due line', () => {
+  describe('a task on a list', () => {
+    it('names its list and links to the list’s page', () => {
+      render(<Row task={dashboardTask({ task_list: HOUSE })} />);
+
+      expect(screen.getByTestId('dashboard-task-list')).toHaveTextContent(
+        'On House'
+      );
+      expect(screen.getByRole('link', { name: 'House' })).toHaveAttribute(
+        'href',
+        '/tasks/5'
+      );
+    });
+
+    it('still links its due journal when it is due in one', () => {
+      render(<Row task={dashboardTask({ task_list: HOUSE })} />);
+
+      expect(
+        screen.getByRole('link', { name: 'Friday planning' })
+      ).toHaveAttribute('href', '/journals/44');
+    });
+
+    /**
+     * A list task with a due date and no due journal still has a day, so it
+     * has a chip; it has no journal to name or to key a colour to.
+     */
+    it('with a due date: draws a neutral chip for its day and no due line', () => {
       render(
-        <DashboardTaskRow
+        <Row
           task={dashboardTask({
             due_journal: null,
+            task_list: HOUSE,
+            days_away: 3,
             contacts: [{ contact_id: 3, name: 'Priya Patel', photo_url: null }],
           })}
           actions={<button type='button'>Done</button>}
         />
       );
 
+      const chip = screen.getByTestId('dashboard-task-chip');
+      expect(chip).toHaveTextContent('Sat 1 Aug');
+      expect(chip).toHaveAttribute('datetime', '2026-08-01');
+      expect(chip).toHaveClass('border-border', 'text-muted-foreground');
+      expect(screen.getByTestId('dashboard-task-accent')).toHaveClass(
+        'bg-muted-foreground/40'
+      );
       expect(
-        screen.getByText('Send Priya the deposit receipt')
-      ).toBeInTheDocument();
+        screen.queryByTestId('dashboard-task-due')
+      ).not.toBeInTheDocument();
       expect(screen.getByTestId('dashboard-task-contacts')).toHaveTextContent(
         'Priya Patel'
       );
       expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-      expect(
-        screen.queryByTestId('dashboard-task-chip')
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByTestId('dashboard-task-due')
-      ).not.toBeInTheDocument();
-      expect(screen.queryByRole('link')).not.toBeInTheDocument();
     });
 
-    it('draws a neutral accent bar rather than a journal colour', () => {
-      render(<DashboardTaskRow task={dashboardTask({ due_journal: null })} />);
+    it('lets a long list name break', () => {
+      const UNBROKEN = 'Supercalifragilistic' + 'x'.repeat(120);
+      render(
+        <Row
+          task={dashboardTask({ task_list: { ...HOUSE, name: UNBROKEN } })}
+        />
+      );
+
+      expectWrapsLongWords(screen.getByText(UNBROKEN));
+    });
+  });
+
+  describe('an overdue task', () => {
+    const OVERDUE = dashboardTask({
+      task_list: HOUSE,
+      due_journal: null,
+      overdue: true,
+      days_away: -4,
+    });
+
+    it('is marked overdue, with the reason as its description', () => {
+      render(<Row task={OVERDUE} />);
+
+      const marker = screen.getByTestId('dashboard-task-overdue');
+      expect(marker).toHaveTextContent(OVERDUE_MARKER.label);
+      expect(marker).toHaveAttribute('title', OVERDUE_MARKER.description);
+    });
+
+    it('names the day it was due rather than a relative one', () => {
+      render(<Row task={OVERDUE} />);
+
+      const chip = screen.getByTestId('dashboard-task-chip');
+      expect(chip).toHaveTextContent('Sat 25 Jul');
+      expect(chip).toHaveAttribute('datetime', '2026-07-25');
+    });
+
+    it('draws its bar and chip as destructive, even when due in a journal', () => {
+      render(
+        <Row
+          task={{
+            ...OVERDUE,
+            due_journal: { id: 44, title: 'Offsite', date: '2026-07-25' },
+          }}
+        />
+      );
 
       expect(screen.getByTestId('dashboard-task-accent')).toHaveClass(
-        'bg-muted-foreground/40'
+        'bg-destructive'
+      );
+      expect(screen.getByTestId('dashboard-task-chip')).toHaveClass(
+        'border-destructive',
+        'text-destructive'
       );
     });
   });
 
   it('marks its decorative icons as hidden from assistive tech', () => {
-    const { container } = render(<DashboardTaskRow task={dashboardTask()} />);
+    const { container } = render(<Row task={dashboardTask()} />);
 
     const icons = container.querySelectorAll('svg');
     expect(icons.length).toBeGreaterThan(0);
@@ -336,7 +415,7 @@ describe('DashboardTaskRow', () => {
   it('is a list item, so the card’s labelled list holds real entries (W4)', () => {
     render(
       <ul>
-        <DashboardTaskRow task={dashboardTask()} />
+        <Row task={dashboardTask()} />
       </ul>
     );
 
@@ -351,16 +430,16 @@ describe('DashboardTaskRow', () => {
     const UNBROKEN = 'Supercalifragilistic' + 'x'.repeat(120);
 
     it('lets a long commitment break rather than widen the column', () => {
-      render(<DashboardTaskRow task={dashboardTask({ text: UNBROKEN })} />);
+      render(<Row task={dashboardTask({ text: UNBROKEN })} />);
 
       expectWrapsLongWords(screen.getByText(UNBROKEN));
     });
 
     it('lets a long due-journal title break', () => {
       render(
-        <DashboardTaskRow
+        <Row
           task={dashboardTask({
-            due_journal: { id: 44, title: UNBROKEN, date: '2026-08-01' },
+            due_journal: { id: 44, title: UNBROKEN, date: '2026-07-31' },
           })}
         />
       );
@@ -370,7 +449,7 @@ describe('DashboardTaskRow', () => {
 
     it('lets a long contact name break', () => {
       render(
-        <DashboardTaskRow
+        <Row
           task={dashboardTask({
             contacts: [{ contact_id: 7, name: UNBROKEN, photo_url: null }],
           })}

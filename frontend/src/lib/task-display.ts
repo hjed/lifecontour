@@ -58,6 +58,18 @@ export function lapseWording(
 }
 
 /**
+ * A list task's overdue marker where its date is already beside it.
+ *
+ * The dashboard row's chip names the day, so its marker says only that the
+ * day has passed; {@link overdueWording} words the list page's, which has no
+ * chip to lean on.
+ */
+export const OVERDUE_MARKER: LapseMarker = {
+  label: 'Overdue',
+  description: 'Overdue: its date has passed and it is still not done.',
+};
+
+/**
  * Word a list task's overdue marker, naming the date that passed.
  *
  * The list's counterpart of {@link lapseWording}, and deliberately worded apart
@@ -71,8 +83,10 @@ export function overdueWording(
 ): LapseMarker {
   const date = task.due_date ?? task.due_journal?.date ?? null;
   return {
-    label: date ? `Overdue · ${formatIsoDayMonth(date)}` : 'Overdue',
-    description: 'Overdue: its date has passed and it is still not done.',
+    label: date
+      ? `${OVERDUE_MARKER.label} · ${formatIsoDayMonth(date)}`
+      : OVERDUE_MARKER.label,
+    description: OVERDUE_MARKER.description,
   };
 }
 

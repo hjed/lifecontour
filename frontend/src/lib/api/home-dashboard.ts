@@ -27,6 +27,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { JsonApiErrorResponse } from '@/types/api';
 import { ImportantDateTypeEnum } from '@/types/contacts';
 import type { TaskIcon } from '@/types/task-icons';
+import type { TaskListRef } from '@/types/task-lists';
 import { API_ENDPOINTS, ERROR_MESSAGES } from '@/lib/constants';
 import { msUntilNextAnchorDay } from '@/lib/dashboard-anchor';
 
@@ -185,44 +186,45 @@ export interface HomeDashboardTaskJournal {
 }
 
 /**
- * One task due this week, as a row renders it (W22–W27).
+ * One task on the card, as a row renders it (W22–W27).
  *
  * **Less than the task resource `GET /api/tasks/{id}` returns, deliberately.**
- * Every task here is not done, has not lapsed and is due in a journal that was
- * not cancelled — those are the section's entry conditions — so there is no
- * `status`, no `lapsed` and no cancelled marker to branch on, and no creating
- * or intermediate journals, which no row draws.
+ * Every task here is not done, has not lapsed and is not on an archived list —
+ * those are the section's entry conditions — so there is no `status`, no
+ * `lapsed` and no cancelled marker to branch on, and no creating or
+ * intermediate journals, which no row draws.
  *
  * **`days_away` is authoritative and must not be re-derived**, the same trap
  * `HomeDashboardUpcomingDate` carries: it counts from the window's first day,
  * which is `meta.anchor.date` in the user's configured zone, so the chip and
- * the page header agree. Subtracting `due_journal.date` from the browser's
- * today can land a day out near midnight in any other zone.
+ * the page header agree. Subtracting a date from the browser's today can land
+ * a day out near midnight in any other zone.
  */
 export interface HomeDashboardTask {
   /** The task itself — what the inline done action patches. */
   task_id: number;
   text: string;
   /**
-   * The journal it is due in. `null` for a task on a list with no due
-   * journal. Today's selection is journal-only, so the server still sends one
-   * on every row; the type admits the list task so the row cannot crash on
-   * the first one the dashboard is given.
+   * The journal it is due in, or `null` for a task on a list with a due date
+   * or none. The row's *Due in* link; its chip reads the placed day instead.
    */
   due_journal: HomeDashboardTaskJournal | null;
-  /** Days from the window's first day; `0` is today. See the note above. */
+  /**
+   * Days from the window's first day to the day the server placed the task
+   * on: `0` is today, including a task due in a journal under way, and an
+   * overdue task is negative, placed on its own past date. See the note above.
+   */
   days_away: number;
   /** In link order. Empty is ordinary — most tasks name nobody. */
   contacts: HomeDashboardTaskContact[];
   flagged: boolean;
   /** `null` when the task has no icon. */
   icon: TaskIcon | null;
+  /** The list the task is on, which the row names and links; `null` if none. */
+  task_list: TaskListRef | null;
+  /** Whether a list task's date has passed while it is still not done. */
+  overdue: boolean;
 }
-
-/** A dashboard row that has a due journal — the only kind a due chip can label. */
-export type HomeDashboardDueTask = HomeDashboardTask & {
-  due_journal: HomeDashboardTaskJournal;
-};
 
 /** The span the tasks were read for, in the acting user's timezone. */
 export interface HomeDashboardTasksWindow {
@@ -235,7 +237,8 @@ export interface HomeDashboardTasksWindow {
 }
 
 /**
- * Not-done tasks due between today and seven days ahead, soonest first.
+ * Overdue tasks, oldest first, then not-done tasks due between today and seven
+ * days ahead, soonest first.
  *
  * **The whole window travels and `total` equals `tasks.length`**: the server
  * caps nothing, so the card's show-more reveals the remainder from data it
@@ -243,7 +246,8 @@ export interface HomeDashboardTasksWindow {
  * because it is the number the show-more displays.
  *
  * Done, cancelled and **lapsed** tasks are absent, and they stay on their own
- * journals — there is no overdue list, counter or badge on this page. An
+ * journals. An overdue list task is present for seven days after its date,
+ * marked by its `overdue` flag, and stays on its list after that. An
  * **empty list is a real answer** and reads as a good outcome, not an error.
  */
 export interface HomeDashboardTasks {

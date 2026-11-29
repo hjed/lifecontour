@@ -26,6 +26,10 @@ import {
   SUMMARY_INVALIDATION_GROUP,
   waitForDomainEventsSettled,
 } from './utils/domain-events';
+import {
+  expectNoHorizontalScroll,
+  expectTouchTarget,
+} from './utils/phone-layout';
 import { expectInsideRow, expectTextNotClipped } from './utils/task-row-layout';
 
 /**
@@ -1613,6 +1617,8 @@ function mockTask(taskId: number, daysAway: number): HomeDashboardTask {
     ],
     flagged: false,
     icon: null,
+    task_list: null,
+    overdue: false,
   };
 }
 
@@ -1669,6 +1675,73 @@ test.describe('Home Dashboard — the tasks card', () => {
       clientWidth: document.documentElement.clientWidth,
     }));
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+  });
+
+  /**
+   * The list-task row, before the selection sends one (ITER21-004 Phase 2).
+   *
+   * The card is built ahead of its data, so the row is injected into the real
+   * response: a pass-through route appends one typed row naming a **real**
+   * list, so the link it draws leads to a page that exists. The seeded task is
+   * **undated**, which the selection never admits, so once it does send list
+   * tasks this injected row cannot arrive twice. Done is not pressed — the
+   * route would put the row back on the refetch; RTL owns that.
+   */
+  test('draws a list task’s list link and overdue marker, overflowing nothing at phone width', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const list = await dataManager.createTaskList(
+      `Dashboard list ${crypto.randomUUID().slice(0, 8)}`
+    );
+    const task = await dataManager.createListTask({
+      taskListId: list.id,
+      text: `Book the plumber ${crypto.randomUUID().slice(0, 8)}`,
+    });
+
+    const injected: HomeDashboardTask = {
+      task_id: Number(task.id),
+      text: task.text,
+      due_journal: null,
+      days_away: -2,
+      contacts: [],
+      flagged: false,
+      icon: null,
+      task_list: {
+        id: Number(list.id),
+        name: list.name,
+        icon: null,
+        archived: false,
+      },
+      overdue: true,
+    };
+    await page.route('**/api/home-dashboard', async route => {
+      const response = await route.fetch();
+      const body = (await response.json()) as HomeDashboardResponse;
+      body.data.attributes.tasks.data?.tasks.unshift(injected);
+      await route.fulfill({ response, json: body });
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openDashboard(page);
+
+    const row = tasksList(page).getByTestId(`dashboard-task-${task.id}`);
+    await expect(row.getByTestId('dashboard-task-overdue')).toBeVisible();
+    const listLink = row.getByRole('link', { name: list.name });
+    await expectTouchTarget(listLink);
+    await expectNoHorizontalScroll(page);
+
+    await listLink.click();
+    await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
+    await expect(
+      page.getByRole('heading', { level: 1, name: list.name })
+    ).toBeVisible();
+
+    // The pass-through route awaits a real response; one still in flight when
+    // the context closes must not fail the test after its assertions passed.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
   test('ticks a task off in place, without leaving the page (W24)', async ({

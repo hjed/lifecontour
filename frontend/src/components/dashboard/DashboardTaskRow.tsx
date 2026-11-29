@@ -1,20 +1,21 @@
 /**
- * DashboardTaskRow — one task due this week as the dashboard draws it
+ * DashboardTaskRow — one task on the dashboard's Tasks card
  * (**W22**–**W27**).
  *
  * A bordered rounded row with a left accent bar and a hover shadow (**W22**),
  * holding the commitment as a prominent non-link line (**W23**), a
- * colour-coded due chip (**W25**), the *"Due in ‹journal›"* link (**W26**) and
- * each linked contact as an avatar beside their name (**W27**). The same row
- * idiom `AgendaEntryRow` and `JournalTaskRow` already use, so the three read
- * alike.
+ * colour-coded due chip (**W25**), the *"On ‹list›"* and *"Due in ‹journal›"*
+ * links (**W26**) and each linked contact as an avatar beside their name
+ * (**W27**). The same row idiom `AgendaEntryRow` and `JournalTaskRow` already
+ * use, so the three read alike.
  *
- * **A pure function of the payload row, with no query and no clock.** That is
- * load-bearing rather than convenient: `days_away` counts from the window's
- * first day and `due_journal.date` is a calendar day, both resolved by the
- * server in the user's configured zone, so both are rendered as given. Working
- * either out here would consult the *browser's* zone, which near midnight can
- * answer a day out — pinned in `DashboardTaskRow.timezone.test.tsx`.
+ * **A pure function of the payload row and its window, with no query and no
+ * clock.** That is load-bearing rather than convenient: `days_away` counts
+ * from the window's first day, both resolved by the server in the user's
+ * configured zone, so the chip's day is that first day moved on by it.
+ * Working it out from the browser's today would consult the *browser's* zone,
+ * which near midnight can answer a day out — pinned in
+ * `DashboardTaskRow.timezone.test.tsx`.
  *
  * **The action arrives as a slot** rather than being mounted here. It is the
  * one thing on this row that writes, so keeping it outside is what lets the
@@ -26,10 +27,12 @@
  * specification gives a task no detail route, because the dashboard is where a
  * commitment is *reminded of* and a journal is where it is worked with.
  *
- * **A row may have no due journal** — a task on a list. It keeps its text, its
- * people and its action, draws no chip or *"Due in"* line it has nothing to
- * fill with, and takes a neutral accent bar, since the bar's colour is keyed
- * to the journal.
+ * **A task on a list** names its list and links to the list's page. It may
+ * have a due date and no due journal: it still has a day, so it still has a
+ * chip, but no *"Due in"* line, and a neutral colour since the colour is keyed
+ * to the journal. An **overdue** one carries the overdue marker and is drawn
+ * destructive whatever it is due in, because lateness is the one thing on the
+ * card a reader must not miss.
  */
 
 import type { ReactNode } from 'react';
@@ -37,24 +40,28 @@ import Link from 'next/link';
 import type { Route } from 'next';
 import { CalendarClock } from 'lucide-react';
 import { ContactAvatar } from '@/components/contacts/ContactAvatar';
+import { Badge } from '@/components/ui/badge';
 import { TaskFlagMarker } from '@/components/tasks/TaskFlagMarker';
 import { TaskIconMarker } from '@/components/tasks/TaskIconMarker';
-import type {
-  HomeDashboardDueTask,
-  HomeDashboardTask,
-} from '@/lib/api/home-dashboard';
+import type { HomeDashboardTask } from '@/lib/api/home-dashboard';
 import { nameParts } from '@/lib/contact-names';
 import {
-  dueAccentClassName,
-  dueChipClassName,
   dueChipLabel,
+  placedDay,
+  rowTone,
   taskTextId,
 } from '@/lib/dashboard-tasks-display';
+import { OVERDUE_MARKER } from '@/lib/task-display';
 import { cn } from '@/lib/utils';
 
 interface DashboardTaskRowProps {
   /** The task, as the dashboard payload sent it. */
   readonly task: HomeDashboardTask;
+  /**
+   * The window's first day, `YYYY-MM-DD` in the user's zone — the day
+   * `days_away` counts from, and so what the chip's day is read from.
+   */
+  readonly windowStart: string;
   /**
    * The inline action group (**W24**), mounted top-right of the text row.
    *
@@ -64,17 +71,22 @@ interface DashboardTaskRowProps {
   readonly actions?: ReactNode;
 }
 
-/** The bar of a row with no due journal to key a colour to. */
-const NEUTRAL_ACCENT = 'bg-muted-foreground/40';
-
-/** Narrows a row to one with a due journal, which the chip and link need. */
-function hasDueJournal(task: HomeDashboardTask): task is HomeDashboardDueTask {
-  return task.due_journal !== null;
-}
-
-export function DashboardTaskRow({ task, actions }: DashboardTaskRowProps) {
-  const { task_id, text, contacts, flagged, icon } = task;
-  const dueTask = hasDueJournal(task) ? task : null;
+export function DashboardTaskRow({
+  task,
+  windowStart,
+  actions,
+}: DashboardTaskRowProps) {
+  const {
+    task_id,
+    text,
+    contacts,
+    flagged,
+    icon,
+    due_journal,
+    task_list,
+    overdue,
+  } = task;
+  const tone = rowTone(task);
 
   return (
     <li
@@ -84,10 +96,7 @@ export function DashboardTaskRow({ task, actions }: DashboardTaskRowProps) {
       <span
         aria-hidden='true'
         data-testid='dashboard-task-accent'
-        className={cn(
-          'absolute inset-y-0 left-0 w-1',
-          dueTask ? dueAccentClassName(dueTask.due_journal.id) : NEUTRAL_ACCENT
-        )}
+        className={cn('absolute inset-y-0 left-0 w-1', tone.accent)}
       />
 
       {/* W24 puts the action top-right of the text row and lets it wrap under
@@ -111,40 +120,61 @@ export function DashboardTaskRow({ task, actions }: DashboardTaskRowProps) {
 
         <div className='flex flex-wrap items-center justify-end gap-x-2 gap-y-1'>
           {flagged && <TaskFlagMarker />}
-          {/* A `<time>`, and the `dateTime` is the point rather than tidiness.
-              The specification asks a row to show "the due journal's title and
-              date", while W25 makes the visible label **relative** for the
-              first two days — so on those rows the date is in the markup even
-              though the words are `Today`. The two are not in conflict for a
-              reader either: the page header (W2) names today in full. */}
-          {dueTask && (
-            <time
-              dateTime={dueTask.due_journal.date}
-              data-testid='dashboard-task-chip'
-              className={cn(
-                'flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs',
-                dueChipClassName(dueTask.due_journal.id)
-              )}
+          {overdue && (
+            <Badge
+              data-testid='dashboard-task-overdue'
+              variant='destructive'
+              title={OVERDUE_MARKER.description}
             >
-              <CalendarClock className='h-3 w-3' aria-hidden='true' />
-              {dueChipLabel(dueTask)}
-            </time>
+              {OVERDUE_MARKER.label}
+            </Badge>
           )}
+          {/* A `<time>`, and the `dateTime` is the point rather than tidiness:
+              W25 makes the visible label **relative** for the first two days,
+              so on those rows the day is in the markup even though the words
+              are `Today`. It is the day the server placed the task on, which
+              for a task due in a journal under way is today. */}
+          <time
+            dateTime={placedDay(task, windowStart)}
+            data-testid='dashboard-task-chip'
+            className={cn(
+              'flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs',
+              tone.chip
+            )}
+          >
+            <CalendarClock className='h-3 w-3' aria-hidden='true' />
+            {dueChipLabel(task, windowStart)}
+          </time>
           {actions}
         </div>
       </div>
 
-      {dueTask && (
+      {task_list && (
+        <p
+          data-testid='dashboard-task-list'
+          className='text-muted-foreground mt-1 text-sm break-words'
+        >
+          On{' '}
+          <Link
+            href={`/tasks/${task_list.id}` as Route}
+            className='text-foreground inline-flex max-w-full min-w-0 items-center underline-offset-4 hover:underline max-sm:min-h-11 max-sm:min-w-11'
+          >
+            <span className='min-w-0 wrap-anywhere'>{task_list.name}</span>
+          </Link>
+        </p>
+      )}
+
+      {due_journal && (
         <p
           data-testid='dashboard-task-due'
           className='text-muted-foreground mt-1 text-sm break-words'
         >
           Due in{' '}
           <Link
-            href={`/journals/${dueTask.due_journal.id}` as Route}
+            href={`/journals/${due_journal.id}` as Route}
             className='underline-offset-4 hover:underline'
           >
-            {dueTask.due_journal.title}
+            {due_journal.title}
           </Link>
         </p>
       )}

@@ -71,8 +71,8 @@ wireframe and the specification disagree, the specification wins and the diverge
 | **W22** | Task rows | At most five rows, ordered by due-journal date soonest first, each a bordered rounded row with a left accent bar and hover shadow (same row idiom as W17). |
 | **W23** | Task text | The task text as a prominent non-link line (`font-medium`). The task itself has no detail route — see the specification's *Where tasks appear*. A task's icon sits before the text and its flag first in the right-hand cluster, as on the list page's task row (ITER21-002 Phase 18; not drawn in the original wireframe). |
 | **W24** | Inline done action | An `outline` `size="sm"` **"Done"** button with a check icon on every row, top-right of the text row, wrapping under the text when the column is narrow. Acting on it must not navigate away. |
-| **W25** | Due chip | A bordered colour-coded chip carrying a **relative** due label — `Today`, `Tomorrow`, then an absolute short form (`Sat 1 Aug`, `Wed 5 Aug`). The chip colour tracks the row's left accent bar (W22), i.e. the due journal — **not** a proximity scale: in the sample, `Tomorrow` and `Wed 5 Aug` share a colour while the nearer `Sat 1 Aug` differs. Row 5's chip diverges even from its own accent bar, which is sample noise rather than a rule. |
-| **W26** | Due-journal link | Muted text *"Due in "* followed by the due journal's title as an underline-on-hover link to that journal. |
+| **W25** | Due chip | A bordered colour-coded chip carrying a **relative** due label — `Today`, `Tomorrow`, then an absolute short form (`Sat 1 Aug`, `Wed 5 Aug`). The chip colour tracks the row's left accent bar (W22), i.e. the due journal — **not** a proximity scale: in the sample, `Tomorrow` and `Wed 5 Aug` share a colour while the nearer `Sat 1 Aug` differs. Row 5's chip diverges even from its own accent bar, which is sample noise rather than a rule. Every dated row has one, list tasks included; an **overdue** row's chip names its own past day (never "Yesterday") beside a destructive **Overdue** badge, and that row's bar and chip are destructive (ITER21-004 Phase 2, gap 24). |
+| **W26** | Due-journal link | Muted text *"Due in "* followed by the due journal's title as an underline-on-hover link to that journal. A task on a list adds, above it, *"On "* followed by the list's name as a link to the list's page (`/tasks/{id}`); a list task with a due date has the *On* line only (ITER21-004 Phase 2). |
 | **W27** | Linked contacts | For each linked contact, an avatar plus the contact's full name in muted text. Zero contacts renders nothing (rows 3 and 5 in the wireframe). |
 | **W28** | Show more | A centred muted `link`-variant button naming the full count of the window — *"Show all 7 due this week"* — revealing the remainder of the seven-day window in place. |
 | **W29** | Empty state | Centred in the card body: a check icon and one muted line *"Nothing due in the next seven days."* Reads as a good outcome, not an error. |
@@ -256,3 +256,13 @@ Recorded so implementation does not have to guess. Each is resolved in the itera
     for the reason that phase recorded: the optimistic update rewrites the row before the request settles,
     so the pressed control does not survive its own click.
 
+24. **The chip names the day the task was *placed* on, and list tasks are coloured for what they are.**
+    The wireframe draws only journal-only tasks, so its chip could read the due journal's date. A list
+    task with a due date has no due journal, and a task due in a journal already under way is due
+    *today* though the journal started earlier. ITER21-004 Phase 2 therefore keys the chip to the day
+    the server placed the task on — the window's first day (`meta.anchor.date`) moved on by `days_away`
+    — so one rule covers every row and no clock is consulted. An overdue task, placed on its own past
+    date, has a negative `days_away` and an absolute label. The row's colour follows **W25**'s rule
+    where there is a due journal to key it to, is neutral where there is none, and is destructive for
+    an overdue row whatever it is due in, as the design canvas's *Dashboard* artboard draws it; the
+    **Overdue** badge says only *"Overdue"* because the chip beside it already names the day.

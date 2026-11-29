@@ -28,12 +28,15 @@ import {
   dashboardRequestCount,
   dashboardTaskFixture,
   emptyUpcomingDatesFixture,
+  FIXTURE_WINDOW,
   homeDashboardDocument,
   tasksSectionFixture,
 } from '@/test-utils/home-dashboard';
 import { TasksCard, VISIBLE_TASKS } from '../TasksCard';
 import { DashboardSectionStatus } from '@/lib/api/home-dashboard';
+import { addDaysToIsoDate } from '@/lib/future-journals';
 import { TaskStatus } from '@/types/tasks';
+import type { TaskListRef } from '@/types/task-lists';
 import type {
   DashboardSection,
   HomeDashboardResponse,
@@ -67,6 +70,13 @@ const AUTHENTICATED_SESSION = {
 };
 
 const dashboardTask = dashboardTaskFixture;
+
+const HOUSE: TaskListRef = {
+  id: 5,
+  name: 'House',
+  icon: null,
+  archived: false,
+};
 
 /** `count` tasks, in the order the server settled on: soonest first. */
 function dashboardTasks(count: number): HomeDashboardTask[] {
@@ -262,10 +272,20 @@ describe('TasksCard', () => {
       ]);
     });
 
-    it('draws a row with no due journal beside a dated one', async () => {
+    /**
+     * The chip's day is the window's first day moved on by `days_away`, so
+     * the card has to hand the row its window: a list task with only a due
+     * date has no journal date to read instead.
+     */
+    it('dates a list task with no due journal from the window it was read for', async () => {
       serveReady([
         dashboardTask({ task_id: 1, days_away: 0 }),
-        dashboardTask({ task_id: 2, days_away: 1, due_journal: null }),
+        dashboardTask({
+          task_id: 2,
+          days_away: 1,
+          due_journal: null,
+          task_list: HOUSE,
+        }),
       ]);
 
       renderWithProviders(<TasksCard />);
@@ -274,11 +294,14 @@ describe('TasksCard', () => {
         await within(tasksList()).findAllByTestId(/^dashboard-task-\d+$/);
       expect(rows).toHaveLength(2);
       expect(
-        within(rows[1]!).queryByTestId('dashboard-task-chip')
-      ).not.toBeInTheDocument();
+        within(rows[1]!).getByTestId('dashboard-task-chip')
+      ).toHaveAttribute(
+        'datetime',
+        addDaysToIsoDate(FIXTURE_WINDOW.start_date, 1)
+      );
       expect(
-        within(rows[1]!).getByTestId('dashboard-task-action-done')
-      ).toBeInTheDocument();
+        within(rows[1]!).getByRole('link', { name: HOUSE.name })
+      ).toHaveAttribute('href', `/tasks/${HOUSE.id}`);
     });
 
     it('draws no empty line while it holds rows', async () => {
@@ -323,18 +346,34 @@ describe('TasksCard', () => {
     });
 
     /**
-     * **AC5**, at the level where a section could grow one: no overdue
-     * section, counter or badge anywhere. The payload cannot express one —
-     * lapsed tasks are excluded server-side and no row carries a status — and
-     * this is what keeps a later phase from adding a count beside the header.
+     * Only a row the server marked overdue says so. The card adds no overdue
+     * count or section of its own: overdue tasks are ordinary rows, ordered
+     * first by the server, and lapsed tasks are excluded server-side.
      */
-    it('shows no overdue count, badge or section (AC5)', async () => {
-      serveReady(SIX_TASKS);
+    it('marks only the overdue row as overdue, and adds no count of its own', async () => {
+      serveReady([
+        dashboardTask({
+          task_id: 1,
+          days_away: -2,
+          due_journal: null,
+          task_list: HOUSE,
+          overdue: true,
+        }),
+        ...dashboardTasks(3).map(task => ({
+          ...task,
+          task_id: task.task_id + 1,
+        })),
+      ]);
 
       renderWithProviders(<TasksCard />);
 
-      await within(tasksList()).findAllByTestId(/^dashboard-task-\d+$/);
-      expect(screen.queryByText(/overdue/i)).not.toBeInTheDocument();
+      const rows =
+        await within(tasksList()).findAllByTestId(/^dashboard-task-\d+$/);
+      expect(screen.getAllByTestId('dashboard-task-overdue')).toHaveLength(1);
+      expect(
+        within(rows[0]!).getByTestId('dashboard-task-overdue')
+      ).toBeInTheDocument();
+      expect(screen.getAllByText(/overdue/i)).toHaveLength(1);
       expect(screen.queryByText(/lapsed/i)).not.toBeInTheDocument();
     });
   });
@@ -553,6 +592,28 @@ describe('TasksCard', () => {
    * the way the server would rather than putting the row back.
    */
   describe('when a row is ticked off beneath it', () => {
+    it('ticks a list task off the card like any other', async () => {
+      serveTickableTasks([
+        dashboardTask({
+          task_id: 1,
+          days_away: -1,
+          due_journal: null,
+          task_list: HOUSE,
+          overdue: true,
+        }),
+        dashboardTask({ task_id: 2, days_away: 0 }),
+      ]);
+      const user = userEvent.setup();
+
+      renderWithProviders(<TasksCard />);
+      await within(tasksList()).findAllByTestId(/^dashboard-task-\d+$/);
+      await tickOff(user, 0);
+
+      await waitFor(() => expect(taskRows()).toHaveLength(1));
+      expect(screen.queryByText('Commitment 1')).not.toBeInTheDocument();
+      expect(screen.getByText('Commitment 2')).toBeInTheDocument();
+    });
+
     it('withdraws the show-more once the list fits again', async () => {
       serveTickableTasks(SIX_TASKS);
       const user = userEvent.setup();

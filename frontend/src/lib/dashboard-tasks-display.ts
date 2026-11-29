@@ -1,5 +1,5 @@
 /**
- * The tasks section's wording and colour rules (**W22**, **W25**).
+ * The tasks section's wording, day and colour rules (**W22**, **W25**).
  *
  * A module rather than the component, beside `upcoming-dates-display` and
  * `agenda-display`: both of these are product rules rather than formatting —
@@ -13,8 +13,9 @@
  * midnight in any other zone.
  */
 
-import type { HomeDashboardDueTask } from '@/lib/api/home-dashboard';
+import type { HomeDashboardTask } from '@/lib/api/home-dashboard';
 import { formatIsoShortWeekdayDate } from '@/lib/date-utils';
+import { addDaysToIsoDate } from '@/lib/future-journals';
 
 /**
  * The palette a row's accent bar and due chip are drawn from.
@@ -112,25 +113,90 @@ export function taskTextId(taskId: number): string {
 }
 
 /**
- * What the due chip says (**W25**): `Today`, `Tomorrow`, then a short
- * absolute form.
+ * The bar and chip of a row with no due journal to key a colour to.
  *
- * The two halves come from two fields and **neither is worked out here**.
- * `days_away` counts from the window's first day — which *is* `meta.anchor
- * .date`, so the chip and the page header cannot disagree — and the absolute
- * form is `due_journal.date`, a calendar day the server resolved in the same
- * zone. Subtracting one from the browser's today would be right most of the
- * time and wrong in the hours where the answer matters most.
+ * A list task with a due date: the row still has a day, so it has a chip, but
+ * nothing to share a colour with.
+ */
+const NEUTRAL_TONE = {
+  accent: 'bg-muted-foreground/40',
+  chip: 'border-border text-muted-foreground',
+} as const;
+
+/** An overdue row, drawn as the canvas's overdue row is: destructive. */
+const OVERDUE_TONE = {
+  accent: 'bg-destructive',
+  chip: 'border-destructive text-destructive',
+} as const;
+
+/**
+ * A row's accent bar and the chip that tracks it (**W22**, **W25**).
+ *
+ * Every member is a literal, for the Tailwind reason {@link CHART_ACCENTS}
+ * records, so no class name here can have been composed.
+ */
+export interface DashboardRowTone {
+  readonly accent:
+    ChartAccentClass | typeof NEUTRAL_TONE.accent | typeof OVERDUE_TONE.accent;
+  readonly chip:
+    ChartChipClass | typeof NEUTRAL_TONE.chip | typeof OVERDUE_TONE.chip;
+}
+
+/**
+ * Which colour a row is drawn in.
+ *
+ * Being overdue wins over everything, because it is the one thing on the card
+ * a reader must not miss. Otherwise the colour is keyed to the due journal, as
+ * **W25** asks, and a row with none is neutral.
+ */
+export function rowTone(
+  task: Pick<HomeDashboardTask, 'overdue' | 'due_journal'>
+): DashboardRowTone {
+  if (task.overdue) return OVERDUE_TONE;
+  if (task.due_journal === null) return NEUTRAL_TONE;
+  return {
+    accent: dueAccentClassName(task.due_journal.id),
+    chip: dueChipClassName(task.due_journal.id),
+  };
+}
+
+/**
+ * The day the server placed the task on, as an ISO calendar day.
+ *
+ * `days_away` counts from the window's first day (`windowStart`, which is
+ * `meta.anchor.date`) to that day, so moving the first day on by it gives the
+ * day back without consulting any clock. It is **not** the due journal's date:
+ * a task due in a journal under way is placed on today, and a list task with
+ * only a due date has no journal at all.
+ */
+export function placedDay(
+  task: Pick<HomeDashboardTask, 'days_away'>,
+  windowStart: string
+): string {
+  return addDaysToIsoDate(windowStart, task.days_away);
+}
+
+/**
+ * What the due chip says (**W25**): `Today`, `Tomorrow`, then a short
+ * absolute form of the placed day.
+ *
+ * The relative form is decided by `days_away` alone and the absolute one is
+ * {@link placedDay}; **neither consults the browser's clock**, which would be
+ * right most of the time and wrong in the hours where the answer matters most.
  *
  * The relative form stops at tomorrow rather than continuing into "in 3 days".
  * The upcoming-dates chip beside it does count on, because a birthday is only
- * ever *how far off* it is; a task is due on a day the user has a journal for,
- * and past tomorrow the day itself is the more useful thing to be told.
+ * ever *how far off* it is; past tomorrow the day itself is the more useful
+ * thing to be told. An overdue task is never "Yesterday": the marker beside
+ * the chip says it is late, and the chip says since when.
  */
-export function dueChipLabel(task: HomeDashboardDueTask): string {
+export function dueChipLabel(
+  task: Pick<HomeDashboardTask, 'days_away'>,
+  windowStart: string
+): string {
   if (task.days_away === 0) return 'Today';
   if (task.days_away === 1) return 'Tomorrow';
-  return formatIsoShortWeekdayDate(task.due_journal.date);
+  return formatIsoShortWeekdayDate(placedDay(task, windowStart));
 }
 
 /**

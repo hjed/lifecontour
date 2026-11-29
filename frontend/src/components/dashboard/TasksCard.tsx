@@ -7,9 +7,11 @@
  * renderings and still costs the page nothing — every caller shares one query
  * key and dedupes into a single request.
  *
- * **The card draws the list it is given and does not re-sort it.** Due-journal
- * date ascending, ties broken by task id, is the server's rule (ITER18-001
- * Phase 14's listing, reused whole by Phase 13) and is pinned there.
+ * **The card draws the list it is given and does not re-sort it.** Overdue
+ * tasks first, oldest first, then soonest first, ties broken by task id, is
+ * the server's rule (`select_upcoming_tasks`) and is pinned there. The card
+ * hands each row the window's first day, which is what a row's `days_away`
+ * counts from.
  *
  * **The cap lives here, and only here** (**W22**): the server sends the *whole*
  * seven-day window with its `total` — it caps nothing — so five rows are drawn
@@ -140,6 +142,7 @@ function TasksCardBody() {
   const tasks: HomeDashboardTask[] | null = Array.isArray(ready?.tasks)
     ? ready.tasks
     : null;
+  const windowStart = ready?.window.start_date;
 
   const shown = expanded ? tasks : tasks?.slice(0, VISIBLE_TASKS);
 
@@ -182,21 +185,23 @@ function TasksCardBody() {
         ) : undefined
       }
     >
-      {shown?.map(task => (
-        <DashboardTaskRow
-          key={task.task_id}
-          task={task}
-          // Mounted by the card rather than by the row so the row stays a pure
-          // rendering of the payload; `taskTextId` is how the two ends agree
-          // on the id the action group is described by.
-          actions={
-            <DashboardTaskActions
-              taskId={task.task_id}
-              describedById={taskTextId(task.task_id)}
-            />
-          }
-        />
-      ))}
+      {windowStart &&
+        shown?.map(task => (
+          <DashboardTaskRow
+            key={task.task_id}
+            task={task}
+            windowStart={windowStart}
+            // Mounted by the card rather than by the row so the row stays a pure
+            // rendering of the payload; `taskTextId` is how the two ends agree
+            // on the id the action group is described by.
+            actions={
+              <DashboardTaskActions
+                taskId={task.task_id}
+                describedById={taskTextId(task.task_id)}
+              />
+            }
+          />
+        ))}
     </DashboardSectionCard>
   );
 }
