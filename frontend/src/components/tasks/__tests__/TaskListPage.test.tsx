@@ -183,6 +183,43 @@ describe('TaskListPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows a rename from its header in the heading and the breadcrumb', async () => {
+    const fetchMock = answerWith({
+      list: () => mockApiResponse(HOUSE),
+      openTasks: () => mockApiResponse(openTasks()),
+      patch: () =>
+        Promise.resolve(
+          mockApiResponse({
+            data: {
+              ...HOUSE.data,
+              attributes: { ...HOUSE.data.attributes, name: 'Our house' },
+            },
+          })
+        ),
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('heading', { level: 1, name: 'House' });
+
+    await user.click(screen.getByRole('button', { name: 'List actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'Our house{Enter}');
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Our house' })
+    ).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(nav).getByText('Our house')).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')
+    ).toHaveLength(1);
+  });
+
   it('says the list is not found once it is deleted while open', async () => {
     let gone = false;
     answerWith({

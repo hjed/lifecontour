@@ -96,3 +96,44 @@ export async function completeTask(page: Page, text: string): Promise<void> {
     await expect(checkbox).toBeHidden({ timeout: 3_000 });
   }).toPass({ timeout: 15_000 });
 }
+
+export function listActionsTrigger(page: Page): Locator {
+  return page.getByRole('button', { name: 'List actions' });
+}
+
+/**
+ * Open the header's List actions menu.
+ *
+ * The click is repeated only while the menu is still shut, so a click lost to
+ * a re-render is retried and a landed one never closes the menu again.
+ */
+export async function openListActions(page: Page): Promise<Locator> {
+  const trigger = listActionsTrigger(page);
+  const menu = page.getByRole('menu');
+  await expect(async () => {
+    if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+      await trigger.click({ timeout: 2_000 });
+    }
+    await expect(menu).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+  return menu;
+}
+
+/**
+ * Open the list form from the header and wait for the menu to have left the
+ * page, so its focus hand-back — which runs as its content unmounts, after the
+ * exit animation — has had its chance before the test looks at where focus
+ * is. A role locator cannot wait for that: the open dialog hides the menu
+ * from the accessibility tree at once, so the menu is located by CSS.
+ */
+export async function openListForm(
+  page: Page,
+  action: 'Rename' | 'Change icon'
+): Promise<Locator> {
+  const menu = await openListActions(page);
+  await menu.getByRole('menuitem', { name: action }).click();
+  await expect(page.locator('[role="menu"]')).toHaveCount(0);
+  const form = page.getByRole('dialog', { name: 'Edit list' });
+  await expect(form).toBeVisible();
+  return form;
+}

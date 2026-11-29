@@ -915,7 +915,9 @@ Tasks and lists carry an optional icon from a fixed set (`TASK_ICONS`,
   when a search hides it) and the arrows move the choice one tile at a time in
   reading order (ArrowDown is the next tile, not the one below, as in any radio
   group); Home and End move focus without choosing. Each arrow calls
-  `onChange`, so a form commits the icon on submit, never on change. Focus is
+  `onChange`, so a form commits the icon on submit, never on change, and Enter
+  in the search field is stopped (`preventDefault`), so a user who searches
+  and presses Enter has not submitted the form around the picker. Focus is
   an outline, because the chosen tile already wears a ring: in Tailwind 4 an
   `outline-none` base also needs `focus-visible:outline-solid`. The tiles
   are `RadioGroupPrimitive.Item`s, because `ui/RadioGroupItem` is a fixed 16px
@@ -924,7 +926,7 @@ Tasks and lists carry an optional icon from a fixed set (`TASK_ICONS`,
   (`filterTaskIcons`), in published order, and never hides **No icon**.
 - **Browser coverage** runs against `/e2e-harness/task-icon-picker` (see
   *E2E harness routes* in [`testing-strategy.md`](./testing-strategy.md)), until
-  the list form and the task details panel embed the picker.
+  the list form's own E2E takes it over.
 
 #### Creating a task
 
@@ -1406,6 +1408,13 @@ to it.
   page's `h1`, and `openTasksSummary`'s "7 open · 1 overdue". The counts are
   taken from rows with `status === not_done` rather than the row count,
   because an optimistic tick leaves the row, marked done, until the refetch.
+  `TaskListHeader` stays presentational: its `actions` slot, right of the
+  name, holds what `TaskListPage` composes into it.
+- **Header actions.** `TaskListActions` is a ghost `…` button named *List
+  actions* (44px on phones, as are its items) opening a menu of *Rename* and
+  *Change icon*; archive, delete and history join it in their own phases. Both
+  items open the list form (below), on the name or on the chosen icon. The
+  trigger is not named for actions that do not exist yet.
 - **Open tasks.** A section named by a visually hidden `h2`, holding a `<ul>`
   of `TaskRow`s in the list's own order. An empty list reads *No open tasks on
   this list* and offers *Add the first task*, a button that puts the cursor in
@@ -1453,6 +1462,67 @@ to it.
   focus. Focus the user has moved elsewhere is left alone, including a click
   on blank space: a blur from a row still on the page forgets the row, while
   the blur of a row being removed (already detached) does not.
+
+### The List Form
+
+`TaskListFormDialog` (`components/tasks/`) is one dialog for a list's name and
+icon (ITER21-002 Phase 6). Its `subject` is `{ kind: 'create', onCreated }` —
+for the `/tasks` overview's and the sidebar's *New list* — or `{ kind: 'edit',
+list }`, which the header's actions open. The dialog runs its own mutation
+(`useCreateTaskList`, `useUpdateTaskList`); lists have one domain, so there is
+no adapter as there is for the two tag domains' `TagFormDialog`.
+
+- **The name rule lives in `lib/task-list-form.ts`.** The name is trimmed,
+  required, and at most `MAX_TASK_LIST_NAME_LENGTH` (200) **code points**,
+  counted with `[...name].length`. The backend's `len()` counts code points, so
+  UTF-16 length would refuse an emoji-heavy name the API accepts and leave a
+  list named over MCP uneditable here. The client's rule matches the
+  backend's (bar a few exotic characters JavaScript's `trim()` strips and
+  Python's `strip()` keeps, such as `\uFEFF`), so the backend's name refusals
+  cannot be reached from the form, and nothing maps them onto the field; any refusal that does arrive (an archived
+  list's 409, a 404, a 5xx) is the hook's toast, and the dialog stays open with
+  what was typed.
+- **An edit sends only what moved since the form opened.** The form keeps the
+  name and icon it opened on, so a refetch of the list while it is open does
+  not turn an untouched field into a change that undoes an edit made
+  elsewhere. `listChanges` returns the
+  `TaskListUpdateInput` naming the name, the icon (`null` to clear) or both,
+  or `null` when nothing moved, and then the dialog closes without a request.
+  The stored name is compared trimmed, so a name created with spaces over the
+  API is not rewritten by an unchanged save.
+- **The task dialogs' rules.** Each opening starts fresh: the dialog's
+  content is keyed per opening, so a reopen during the exit animation mounts
+  a new form and a new focus scope, which takes focus again. Keying only the
+  form would keep the old scope, whose open focus has already run, and leave
+  focus on the body. jsdom has no CSS animations, so the test gives the
+  content an exit animation through `getComputedStyle` to keep Radix's
+  Presence mounted. While a save is in flight Cancel and Close are disabled and Escape
+  is refused: the form reports saving through `onSavingChange` before the
+  request leaves, and the dialog's guard reads a ref. Each opening clears that
+  ref, because a host that closes the form mid-save never hears its callbacks. `onCreated` is a per-call mutation callback, so
+  it does not fire once the form has unmounted, and a host that navigates from
+  it never does so after the user left.
+- **The icon field** passes `value` and `onChange` only: no `FormControl`,
+  which would clone `id` and `aria-*` onto the picker's root `<div>`, and no
+  `FormLabel`, since the picker labels its own group *Icon*.
+- **Focus.** `initialFocus` is `'name'` (focused and selected) or `'icon'` (the
+  checked radio, *No icon* included). `onOpenAutoFocus` is prevented and the
+  target focused directly. The dialog has no `DialogTrigger`, so Radix has
+  nothing to return focus to on close and would leave it on the body: by
+  default it returns focus to the element that was focused as it opened (a
+  `/tasks` or sidebar *New list* button). A host passes `onCloseAutoFocus` to
+  send it elsewhere. `TaskListActions` renders the form as the menu's
+  sibling and passes it an `onCloseAutoFocus` that returns focus to *List
+  actions*: the item that opened it is gone by then. The closing menu does not
+  take focus back from the form — the modal dialog's focus scope sits above
+  the menu's, so its hand-back never fires (measured in Firefox and Chrome
+  with a focus listener on the trigger) — so the menu needs no guard. The E2E
+  waits for the menu to leave the DOM, not for `getByRole('menu')` to be
+  hidden: the open dialog hides the menu from the accessibility tree at once,
+  before its exit animation ends.
+- **Phones.** The Name field, Save, Cancel and the dialog's own close button
+  (`showCloseButton={false}` and a `size-11 md:size-8` close, as in the New
+  dialog) are 44px below `sm`; the content scrolls within `max-h-[90dvh]`.
 
 ### TypeScript Integration
 

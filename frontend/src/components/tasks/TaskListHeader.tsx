@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { openTasksSummary } from '@/lib/task-display';
 import type { TaskListAttributes } from '@/types/task-lists';
 import type { ListTaskReadResource } from '@/types/tasks';
@@ -8,9 +10,16 @@ interface TaskListHeaderProps extends Pick<
   'name' | 'icon'
 > {
   readonly tasks: readonly ListTaskReadResource[];
+  /** The list's actions, to the right of its name. */
+  readonly actions?: ReactNode;
 }
 
-export function TaskListHeader({ name, icon, tasks }: TaskListHeaderProps) {
+export function TaskListHeader({
+  name,
+  icon,
+  tasks,
+  actions,
+}: TaskListHeaderProps) {
   return (
     <div className='flex items-center gap-4'>
       {icon && (
@@ -30,6 +39,7 @@ export function TaskListHeader({ name, icon, tasks }: TaskListHeaderProps) {
           {openTasksSummary(tasks)}
         </p>
       </div>
+      {actions}
     </div>
   );
 }

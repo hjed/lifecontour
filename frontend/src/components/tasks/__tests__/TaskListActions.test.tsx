@@ -1,0 +1,110 @@
+/**
+ * @jest-environment jsdom
+ */
+
+/**
+ * The list page header's actions menu: Rename and Change icon open the one
+ * list form, each with focus where its action starts.
+ */
+
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClientProvider } from '@tanstack/react-query';
+
+import { createTestQueryClient } from '@/components/journals/test-helpers';
+import { mockApiResponse } from '@/test-utils';
+import { createMockTaskList } from '@/test-utils/tasks';
+import { TaskListActions } from '../TaskListActions';
+
+jest.mock('@/lib/constants', () => jest.requireActual('@/lib/constants'));
+
+const PACKING = createMockTaskList({ name: 'Packing', icon: 'luggage' });
+
+function renderActions() {
+  const fetchMock = jest.fn(() =>
+    Promise.resolve(
+      mockApiResponse({ data: createMockTaskList({ name: 'Camping' }) })
+    )
+  );
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <TaskListActions list={PACKING} />
+    </QueryClientProvider>
+  );
+  return { user, fetchMock };
+}
+
+const trigger = () => screen.getByRole('button', { name: 'List actions' });
+
+async function choose(
+  user: ReturnType<typeof userEvent.setup>,
+  item: 'Rename' | 'Change icon'
+) {
+  await user.click(trigger());
+  await user.click(await screen.findByRole('menuitem', { name: item }));
+  await screen.findByRole('dialog', { name: 'Edit list' });
+}
+
+describe('TaskListActions', () => {
+  it('offers Rename and Change icon from a menu named List actions', async () => {
+    const { user } = renderActions();
+
+    expect(trigger()).toHaveAttribute('aria-haspopup', 'menu');
+    await user.click(trigger());
+
+    expect(
+      screen.getAllByRole('menuitem').map(item => item.textContent?.trim())
+    ).toEqual(['Rename', 'Change icon']);
+  });
+
+  it('opens the list form on the name to rename', async () => {
+    const { user } = renderActions();
+
+    await choose(user, 'Rename');
+
+    const name = screen.getByRole('textbox', { name: 'Name' });
+    expect(name).toHaveValue('Packing');
+    await waitFor(() => expect(name).toHaveFocus());
+  });
+
+  it('opens the same form on the chosen icon to change it', async () => {
+    const { user } = renderActions();
+
+    await choose(user, 'Change icon');
+
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue(
+      'Packing'
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'Luggage' })).toHaveFocus()
+    );
+  });
+
+  it('gives focus back to List actions when the form is dismissed', async () => {
+    const { user } = renderActions();
+
+    await choose(user, 'Rename');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(trigger()).toHaveFocus();
+  });
+
+  it('gives focus back to List actions after a save', async () => {
+    const { user, fetchMock } = renderActions();
+
+    await choose(user, 'Change icon');
+    await user.click(screen.getByRole('radio', { name: 'Tent' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(trigger()).toHaveFocus();
+  });
+});

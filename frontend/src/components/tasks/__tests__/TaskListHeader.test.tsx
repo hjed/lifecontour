@@ -40,4 +40,19 @@ describe('TaskListHeader', () => {
 
     expect(screen.queryByTestId('task-list-icon')).not.toBeInTheDocument();
   });
+
+  it('places the actions it is given beside the name', () => {
+    render(
+      <TaskListHeader
+        name='House'
+        icon={null}
+        tasks={[]}
+        actions={<button type='button'>List actions</button>}
+      />
+    );
+
+    expect(
+      screen.getByRole('button', { name: 'List actions' })
+    ).toBeInTheDocument();
+  });
 });

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { TestDataManager } from './data-management';
 import { test, expect } from './fixtures';
@@ -13,6 +13,9 @@ import {
   completeTask,
   editTaskText,
   gotoTaskList,
+  listActionsTrigger,
+  openListActions,
+  openListForm,
   openTaskTexts,
   openTasksRegion,
   taskCheckbox,
@@ -404,6 +407,146 @@ test.describe('Task list page', () => {
         })
       );
       await expectTouchTarget(addTaskRow(page));
+    });
+  });
+});
+
+test.describe('List form', () => {
+  const nameField = (form: Locator) =>
+    form.getByRole('textbox', { name: 'Name' });
+  const iconTile = (form: Locator, name: string) =>
+    form
+      .getByRole('radiogroup', { name: 'Icon' })
+      .getByRole('radio', { name, exact: true });
+  const listHeading = (page: Page, name: string) =>
+    page.getByRole('heading', { level: 1, name });
+
+  test('renames the list from its header', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('House'));
+    const renamed = unique('Our house');
+    await gotoTaskList(page, list.id);
+
+    const form = await openListForm(page, 'Rename');
+    await expect(nameField(form)).toBeFocused();
+    await expect(nameField(form)).toHaveValue(list.name);
+    await nameField(form).fill(renamed);
+    await form.getByRole('button', { name: 'Save' }).click();
+
+    await expect(form).toBeHidden();
+    await expect(listHeading(page, renamed)).toBeVisible();
+    await expect(listBreadcrumb(page).getByText(renamed)).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+    await page.reload();
+    await expect(listHeading(page, renamed)).toBeVisible();
+  });
+
+  test("sets and clears the list's icon", async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Camping'));
+    await gotoTaskList(page, list.id);
+    await expect(page.getByTestId('task-list-icon')).toHaveCount(0);
+
+    let form = await openListForm(page, 'Change icon');
+    await expect(iconTile(form, 'No icon')).toBeFocused();
+    await form.getByRole('searchbox', { name: 'Search icons' }).fill('tent');
+    await expect(form.getByText('1 icon', { exact: true })).toBeVisible();
+    await iconTile(form, 'Tent').click();
+    await form.getByRole('button', { name: 'Save' }).click();
+
+    await expect(form).toBeHidden();
+    await expect(page.getByTestId('task-list-icon')).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('task-list-icon')).toBeVisible();
+
+    form = await openListForm(page, 'Change icon');
+    await expect(iconTile(form, 'Tent')).toBeFocused();
+    await iconTile(form, 'No icon').click();
+    await form.getByRole('button', { name: 'Save' }).click();
+
+    await expect(form).toBeHidden();
+    await expect(page.getByTestId('task-list-icon')).toHaveCount(0);
+    await page.reload();
+    await expect(listHeading(page, list.name)).toBeVisible();
+    await expect(page.getByTestId('task-list-icon')).toHaveCount(0);
+  });
+
+  test('discards an edit on Cancel or Escape and gives focus back', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Garden'));
+    await gotoTaskList(page, list.id);
+
+    let form = await openListForm(page, 'Rename');
+    await nameField(form).fill(unique('Not this'));
+    await form.getByRole('button', { name: 'Cancel' }).click();
+    await expect(form).toBeHidden();
+    await expect(listActionsTrigger(page)).toBeFocused();
+
+    form = await openListForm(page, 'Rename');
+    await expect(nameField(form)).toHaveValue(list.name);
+    await nameField(form).fill(unique('Nor this'));
+    await page.keyboard.press('Escape');
+    await expect(form).toBeHidden();
+    await expect(listActionsTrigger(page)).toBeFocused();
+
+    await expect(listHeading(page, list.name)).toBeVisible();
+    await openListActions(page);
+    await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('fits the menu and the form without sideways scroll, at 44px', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Groceries'));
+      await gotoTaskList(page, list.id);
+
+      await expectTouchTarget(listActionsTrigger(page));
+      const menu = await openListActions(page);
+      for (const item of await menu.getByRole('menuitem').all()) {
+        await expectTouchTarget(item, { retry: true });
+      }
+      await expectNoHorizontalScroll(page);
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+
+      const form = await openListForm(page, 'Change icon');
+      await expectNoHorizontalScroll(page);
+      await expectTouchTarget(form.getByRole('button', { name: 'Close' }), {
+        retry: true,
+      });
+      await expectTouchTarget(nameField(form));
+      await expectTouchTarget(
+        form.getByRole('searchbox', { name: 'Search icons' })
+      );
+      const tiles = form
+        .getByRole('radiogroup', { name: 'Icon' })
+        .getByRole('radio');
+      await expect(tiles).toHaveCount(41);
+      for (const tile of await tiles.all()) {
+        await expectTouchTarget(tile);
+      }
+      await expectTouchTarget(form.getByRole('button', { name: 'Cancel' }));
+      await expectTouchTarget(form.getByRole('button', { name: 'Save' }));
     });
   });
 });
