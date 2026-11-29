@@ -3840,15 +3840,36 @@ No E2E: no UI.
 - *ITER21-002 Phase 16 (task details: move and remove):* the remove-from-list warning ("if its due journal is already past it is immediately lapsed") must use the journal's **last** day. Take it from the read model or a backend answer, not the journal's date.
 - `TaskReadService._lapses_its_tasks` (the journal list's badge) now keeps a multi-day journal lit until it ends. Phase 15's open note stands: after that, a journal holding an overdue list task shows no badge.
 
-#### Phase 2: Tasks card renders list-task rows
+#### Phase 2: Tasks card renders list-task rows ✅ DONE
 
+**Status:** ✅ DONE
 **Prerequisites:** ITER21-002 Phase 4.
-**Estimated diff:** ~170 production → **~850 tracked**
+**Estimated diff:** ~170 production → **~850 tracked** · planned as a two-PR stack (row ≈ 645, copy and docs ≈ 210) · **Actual:** row PR 688 insertions, 252 deletions (about 230 production, 425 tests incl. 73 E2E, 27 docs); copy PR 71 insertions, 45 deletions (about 10 production, 25 test assertions, the rest docs including this record). Production landed ×1.4 on the estimate, tracked inside the ×6 band.
 
 **Acceptance Criteria:**
 
-- [ ] Row with list link, overdue marker and Done; description and empty-state copy; wireframe doc updated.
-- [ ] Lands before the data, so the card is ready when it arrives.
+- [x] Row with list link, overdue marker and Done; description and empty-state copy; wireframe doc updated.
+- [x] Lands before the data, so the card is ready when it arrives.
+
+**Delivered:**
+- **The row** (`DashboardTaskRow`): a list task draws *"On ‹list›"* linking `/tasks/{id}` (44px on phones) above any *"Due in ‹journal›"* line; an overdue one a destructive **Overdue** badge (`OVERDUE_MARKER`, shared with `overdueWording`). Done is the existing action, unchanged.
+- **The chip names the placed day**: `placedDay` = `window.start_date` + `days_away` (`dashboard-tasks-display.ts`), handed to the row by the card. One rule dates journal, due-date, under-way and overdue rows (overdue: negative `days_away`, absolute label), and a task in a journal under way now carries today in its `dateTime` — Phase 1's note closed. Phase 12's "give `dueChipLabel` the due-date half" is closed by the same rule; `HomeDashboardDueTask` is gone.
+- **`rowTone`** picks bar and chip together: destructive when overdue, journal-keyed `CHART_*` when due in a journal, neutral otherwise — literal classes only (`DashboardRowTone`).
+- **The type**: `HomeDashboardTask` declares `task_list: TaskListRef | null` and `overdue: boolean`, which the wire has sent since ITER21-001 Phase 15. No backend change.
+- **Copy** (`TASKS_SECTION`): *"Overdue and due in the next seven days, soonest first. Tick them off here."*, list label *"Tasks overdue or due in the next seven days"*, empty *"Nothing overdue or due in the next seven days."*, show-more *"Show all ‹n› tasks"*. Wireframe W21, W22, W25, W26, W28, W29 and gap 24; `frontend-design.md` *Tasks card*.
+
+**Tests:**
+- **Unit:** `dashboard-tasks-display.test.ts` (`placedDay`, `dueChipLabel` incl. negative days, `rowTone`, show-all wording); `DashboardTaskRow.test.tsx` (list link, both lines, due-date chip and neutral tone, overdue badge/chip/tone, placed-day `dateTime`; the Phase 12 "no chip" tests inverted); `DashboardTaskRow.timezone.test.tsx` (placed-day `dateTime`); `TasksCard.test.tsx` (window start passed through, Done on a list task, only the overdue row marked, copy).
+- **E2E:** `home-dashboard.spec.ts` › *draws a list task's list link and overdue marker, overflowing nothing at phone width*, at 390px on Firefox and Mobile Chrome (`--repeat-each 3`): a real list and **undated** list task, with one typed row injected into the real response.
+- **Gates run locally:** `pnpm quality:check`; jest (3,731); the tasks-card E2E on both projects.
+
+**Decisions:**
+- Chip from the placed day rather than a new `due_date` wire field.
+- Overdue wins the row's colour; the badge reads plain *"Overdue"* because the chip names the day.
+- The canvas's header *"All lists"* link is not built until `/tasks` exists (ITER21-002 Phase 7); the one-row-per-list disclosure is ITER21-005 Phase 8.
+
+**Notes for later phases:**
+- *Phase 3:* no frontend change is needed to show list tasks — the row and card are ready, and **no `due_date` wire field** is needed for the chip. `days_away` is negative for overdue rows and `restoredRowIndex` already orders them. Retire the E2E's injected row (*draws a list task's list link…*) in favour of real data once the selection sends list tasks; its seeded task is undated so the two cannot collide meanwhile.
 
 #### Phase 3: Dashboard payload and upcoming tasks
 

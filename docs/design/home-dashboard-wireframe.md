@@ -67,15 +67,15 @@ wireframe and the specification disagree, the specification wins and the diverge
 
 | Id | Element | Detail |
 |---|---|---|
-| **W21** | Card header | Clipboard icon in a filled `bg-chart-2` chip, title **"Tasks"**, description *"Due in the next seven days, soonest first. Tick them off here."* |
-| **W22** | Task rows | At most five rows, ordered by due-journal date soonest first, each a bordered rounded row with a left accent bar and hover shadow (same row idiom as W17). |
+| **W21** | Card header | Clipboard icon in a filled `bg-chart-2` chip, title **"Tasks"**, description *"Overdue and due in the next seven days, soonest first. Tick them off here."* (ITER21-004 Phase 2; the wireframe drew *"Due in the next seven days, …"* before overdue list tasks joined the card). |
+| **W22** | Task rows | At most five rows — overdue tasks first, oldest first, then everything else by its day, soonest first — each a bordered rounded row with a left accent bar and hover shadow (same row idiom as W17). |
 | **W23** | Task text | The task text as a prominent non-link line (`font-medium`). The task itself has no detail route — see the specification's *Where tasks appear*. A task's icon sits before the text and its flag first in the right-hand cluster, as on the list page's task row (ITER21-002 Phase 18; not drawn in the original wireframe). |
 | **W24** | Inline done action | An `outline` `size="sm"` **"Done"** button with a check icon on every row, top-right of the text row, wrapping under the text when the column is narrow. Acting on it must not navigate away. |
 | **W25** | Due chip | A bordered colour-coded chip carrying a **relative** due label — `Today`, `Tomorrow`, then an absolute short form (`Sat 1 Aug`, `Wed 5 Aug`). The chip colour tracks the row's left accent bar (W22), i.e. the due journal — **not** a proximity scale: in the sample, `Tomorrow` and `Wed 5 Aug` share a colour while the nearer `Sat 1 Aug` differs. Row 5's chip diverges even from its own accent bar, which is sample noise rather than a rule. Every dated row has one, list tasks included; an **overdue** row's chip names its own past day (never "Yesterday") beside a destructive **Overdue** badge, and that row's bar and chip are destructive (ITER21-004 Phase 2, gap 24). |
 | **W26** | Due-journal link | Muted text *"Due in "* followed by the due journal's title as an underline-on-hover link to that journal. A task on a list adds, above it, *"On "* followed by the list's name as a link to the list's page (`/tasks/{id}`); a list task with a due date has the *On* line only (ITER21-004 Phase 2). |
 | **W27** | Linked contacts | For each linked contact, an avatar plus the contact's full name in muted text. Zero contacts renders nothing (rows 3 and 5 in the wireframe). |
-| **W28** | Show more | A centred muted `link`-variant button naming the full count of the window — *"Show all 7 due this week"* — revealing the remainder of the seven-day window in place. |
-| **W29** | Empty state | Centred in the card body: a check icon and one muted line *"Nothing due in the next seven days."* Reads as a good outcome, not an error. |
+| **W28** | Show more | A centred muted `link`-variant button naming the full count — *"Show all 7 tasks"* — revealing the remainder in place. The wireframe wrote *"Show all 7 due this week"*, which an overdue task makes false (ITER21-004 Phase 2). |
+| **W29** | Empty state | Centred in the card body: a check icon and one muted line *"Nothing overdue or due in the next seven days."* (ITER21-004 Phase 2; was *"Nothing due in the next seven days."*). Reads as a good outcome, not an error. |
 
 ## Upcoming dates
 
@@ -265,4 +265,9 @@ Recorded so implementation does not have to guess. Each is resolved in the itera
     date, has a negative `days_away` and an absolute label. The row's colour follows **W25**'s rule
     where there is a due journal to key it to, is neutral where there is none, and is destructive for
     an overdue row whatever it is due in, as the design canvas's *Dashboard* artboard draws it; the
-    **Overdue** badge says only *"Overdue"* because the chip beside it already names the day.
+    **Overdue** badge says only *"Overdue"* because the chip beside it already names the day. The
+    card's words change with it: **W21**'s description and the list's accessible name take the
+    canvas's *"Overdue and due in the next seven days"* / *"Tasks overdue or due in the next seven
+    days"*, **W29** reads *"Nothing overdue or due in the next seven days."*, and **W28** names
+    *"Show all ‹n› tasks"* rather than the canvas's *"Show 2 more"*, keeping W28's whole-count rule.
+    The canvas's header *"All lists"* link waits for the `/tasks` overview (ITER21-002 Phase 7).

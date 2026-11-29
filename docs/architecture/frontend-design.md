@@ -1945,9 +1945,9 @@ elements are numbered **W1**–**W33**.
     than a formatter differing from it by one comma.
 - **Tasks card**: `TasksCard` (**W21**–**W27**) reads `useHomeDashboard()`
   itself and maps `tasks.data.tasks` to one `DashboardTaskRow` each, **in the
-  server's order** — due-journal date ascending, ties broken by task id, is the
-  backend's rule (ITER18-001 Phase 14's listing, reused whole by ITER18-004
-  Phase 13), so the card does not re-sort. **The cap of five lives here and
+  server's order** — overdue tasks first, oldest first, then by placed day
+  soonest first, ties broken by task id, is the backend's rule
+  (`select_upcoming_tasks`), so the card does not re-sort. **The cap of five lives here and
   nowhere else**: the server sends the whole seven-day window with its `total`
   and caps nothing, so the centred `link`-variant show-more (**W28**,
   ITER18-004 Phase 15) reveals the remainder **in place** from data already
@@ -2047,7 +2047,8 @@ elements are numbered **W1**–**W33**.
     processed it, and puts the row that write removed back on screen.
   - **The wording and colour rules live in `src/lib/dashboard-tasks-display.ts`**,
     beside `agenda-display` and `upcoming-dates-display`. `showAllDueLabel`
-    writes the show-more out as **W28** does (*"Show all 7 due this week"*) and
+    writes the show-more out as *"Show all 7 tasks"* (**W28**, reworded in
+    ITER21-004 Phase 2 because an overdue task is not due this week) and
     is its own function rather than `showAllLabel` parameterised, because
     **W28** and **W32** are two sentences rather than one with a slot.
     `dueChipLabel` reads `Today`, `Tomorrow`, then

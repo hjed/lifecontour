@@ -276,7 +276,7 @@ describe('taskTextId', () => {
 
 describe('showAllDueLabel', () => {
   /**
-   * **W28** writes the button out in full — *"Show all 7 due this week"* —
+   * **W28** writes the button out in full — *"Show all 7 tasks"* —
    * and it is a different sentence from the upcoming-dates section's
    * *"Show all 5 this week"* (**W32**). Two sections, two wordings, asserted
    * separately so neither can be quietly rewritten into the other's.
@@ -286,6 +286,6 @@ describe('showAllDueLabel', () => {
    * missing.
    */
   it('names the whole window in W28’s own words', () => {
-    expect(showAllDueLabel(7)).toBe('Show all 7 due this week');
+    expect(showAllDueLabel(7)).toBe('Show all 7 tasks');
   });
 });

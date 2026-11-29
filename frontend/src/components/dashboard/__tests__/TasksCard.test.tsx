@@ -57,9 +57,9 @@ jest.mock('sonner', () => ({
 
 const TITLE = 'Tasks';
 const DESCRIPTION =
-  'Due in the next seven days, soonest first. Tick them off here.';
-const LIST_NAME = 'Tasks due in the next seven days';
-const EMPTY_LINE = 'Nothing due in the next seven days.';
+  'Overdue and due in the next seven days, soonest first. Tick them off here.';
+const LIST_NAME = 'Tasks overdue or due in the next seven days';
+const EMPTY_LINE = 'Nothing overdue or due in the next seven days.';
 
 globalThis.fetch = jest.fn();
 const mockFetch = fetch as jest.MockedFunction<typeof fetch>;
@@ -373,7 +373,7 @@ describe('TasksCard', () => {
       expect(
         within(rows[0]!).getByTestId('dashboard-task-overdue')
       ).toBeInTheDocument();
-      expect(screen.getAllByText(/overdue/i)).toHaveLength(1);
+      expect(within(tasksList()).getAllByText(/overdue/i)).toHaveLength(1);
       expect(screen.queryByText(/lapsed/i)).not.toBeInTheDocument();
     });
   });
@@ -394,7 +394,7 @@ describe('TasksCard', () => {
 
       expect(
         await screen.findByRole('button', { name: /show all/i })
-      ).toHaveTextContent('Show all 7 due this week');
+      ).toHaveTextContent('Show all 7 tasks');
     });
 
     /**
@@ -418,7 +418,7 @@ describe('TasksCard', () => {
 
         expect(
           await screen.findByRole('button', { name: /show all/i })
-        ).toHaveTextContent('Show all 7 due this week');
+        ).toHaveTextContent('Show all 7 tasks');
       }
     );
 

@@ -17,6 +17,7 @@ import { renderWithProviders } from '@/test-utils';
 import { QUERY_CLIENT_DEFAULT_OPTIONS } from '@/lib/query-client-options';
 import { AuthProvider } from '@/lib/auth/AuthProvider';
 import HomePage from '@/app/page';
+import { TASKS_SECTION } from '@/components/dashboard/TasksCard';
 import { ImportantDateTypeEnum } from '@/types/contacts';
 import {
   DashboardSectionStatus,
@@ -362,7 +363,7 @@ describe('HomePage — the dashboard shell', () => {
 
       for (const name of [
         "Today's agenda",
-        'Tasks due in the next seven days',
+        TASKS_SECTION.listLabel,
         'Upcoming contact dates',
       ]) {
         expect(screen.getByRole('list', { name })).toBeInTheDocument();
@@ -507,7 +508,7 @@ describe('HomePage — the dashboard shell', () => {
         screen.queryByText('Nothing scheduled today.')
       ).not.toBeInTheDocument();
       expect(
-        screen.queryByText('Nothing due in the next seven days.')
+        screen.queryByText(TASKS_SECTION.emptyMessage)
       ).not.toBeInTheDocument();
     });
 
@@ -766,7 +767,7 @@ describe('HomePage — the dashboard shell', () => {
 
       expect(await screen.findByTestId('tasks-unavailable')).toBeVisible();
       expect(
-        screen.queryByText('Nothing due in the next seven days.')
+        screen.queryByText(TASKS_SECTION.emptyMessage)
       ).not.toBeInTheDocument();
       expect(screen.getByTestId('dashboard-summary-text')).toHaveTextContent(
         'A quiet Wednesday.'
@@ -813,9 +814,7 @@ describe('HomePage — the dashboard shell', () => {
       expect(
         screen.getByRole('link', { name: 'Lunch with Sam' })
       ).toBeInTheDocument();
-      expect(
-        screen.getByText('Nothing due in the next seven days.')
-      ).toBeInTheDocument();
+      expect(screen.getByText(TASKS_SECTION.emptyMessage)).toBeInTheDocument();
     });
 
     /**
@@ -867,7 +866,7 @@ describe('HomePage — the dashboard shell', () => {
           'A quiet Wednesday.'
         );
         expect(
-          screen.getByText('Nothing due in the next seven days.')
+          screen.getByText(TASKS_SECTION.emptyMessage)
         ).toBeInTheDocument();
         expect(
           screen.getByText('No important dates in the next seven days.')
@@ -1052,7 +1051,7 @@ describe('HomePage — the dashboard shell', () => {
       expect(sectionNames()).toEqual(['Agenda', 'Tasks', 'Upcoming dates']);
       for (const name of [
         "Today's agenda",
-        'Tasks due in the next seven days',
+        TASKS_SECTION.listLabel,
         'Upcoming contact dates',
       ]) {
         expect(screen.getByRole('list', { name })).toBeInTheDocument();
@@ -1205,9 +1204,7 @@ describe('HomePage — the dashboard shell', () => {
         within(tasks).getByRole('heading', { level: 3, name: 'Tasks' })
       ).toBeInTheDocument();
       expect(
-        within(tasks).getByText(
-          'Due in the next seven days, soonest first. Tick them off here.'
-        )
+        within(tasks).getByText(TASKS_SECTION.description)
       ).toBeInTheDocument();
 
       expect(
