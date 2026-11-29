@@ -13,7 +13,10 @@ import type {
   HomeDashboardUpcomingDates,
 } from '../../src/lib/api/home-dashboard';
 import type { ImportantDateTypeEnum } from '../../src/types/contacts';
-import type { DailySummaryResponse } from '../../src/types/journals';
+import type {
+  DailySummaryResponse,
+  JournalResponse,
+} from '../../src/types/journals';
 import { TestDataManager } from './data-management';
 import {
   test,
@@ -1747,8 +1750,13 @@ test.describe('Home Dashboard — the tasks card', () => {
     });
     // A due journal must be in the future when it is set, so the journal
     // moves into the past instead: it ended two days ago, so the task is late.
+    // The move reads the clock itself, so the chip is expected on the day the
+    // journal was saved on rather than on one derived from `day`.
     const moved = await dataManager.moveJournalToPast(dueJournal.id, 2);
     expect(moved.status()).toBe(200);
+    const movedTo = (
+      (await moved.json()) as JournalResponse
+    ).data.attributes.event_date_range.start.slice(0, 10);
     // A task due in three days, which the overdue one is listed above.
     const { task: dueSoon } = await createDashboardTask(
       dataManager,
@@ -1769,7 +1777,7 @@ test.describe('Home Dashboard — the tasks card', () => {
     expect((await boxOf(row)).y).toBeLessThan((await boxOf(dueSoonRow)).y);
     await expect(row.getByTestId('dashboard-task-overdue')).toBeVisible();
     await expect(row.getByTestId('dashboard-task-chip')).toHaveText(
-      expectedShortDueLabel(daysAfter(day, -2))
+      expectedShortDueLabel(movedTo)
     );
     const listLink = row.getByRole('link', { name: list.name });
     await expectTouchTarget(listLink);
