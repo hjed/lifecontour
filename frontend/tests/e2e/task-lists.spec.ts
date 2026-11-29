@@ -8,6 +8,8 @@ import {
   expectTouchTarget,
 } from './utils/phone-layout';
 import {
+  addTask,
+  addTaskRow,
   completeTask,
   gotoTaskList,
   openTaskTexts,
@@ -129,6 +131,37 @@ test.describe('Task list page', () => {
     await expect(openTaskTexts(page)).toHaveText([mow.text, water.text]);
   });
 
+  test('adds tasks at the bottom from the add row, then completes one', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Shed'));
+    const existing = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Oil the hinges'),
+    });
+    const rake = unique('Hang the rake');
+    const shelf = unique('Fix the shelf');
+    await gotoTaskList(page, list.id);
+
+    await addTask(page, rake);
+    await expect(addTaskRow(page)).toBeFocused();
+    await addTask(page, shelf);
+
+    await expect(openTaskTexts(page)).toHaveText([existing.text, rake, shelf]);
+    await expect(page.getByTestId('task-list-summary')).toHaveText('3 open');
+    await page.reload();
+    await expect(openTaskTexts(page)).toHaveText([existing.text, rake, shelf]);
+
+    await completeTask(page, rake);
+
+    await expect(openTaskTexts(page)).toHaveText([existing.text, shelf]);
+    await page.reload();
+    await expect(openTaskTexts(page)).toHaveText([existing.text, shelf]);
+  });
+
   test('completes a task from the keyboard and keeps the place', async ({
     authenticatedPage: page,
     testCleanup,
@@ -201,7 +234,7 @@ test.describe('Task list page', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
-  test('says so when the list has no open tasks', async ({
+  test('says so when the list has no open tasks, and invites the first', async ({
     authenticatedPage: page,
     testCleanup,
   }) => {
@@ -213,11 +246,18 @@ test.describe('Task list page', () => {
 
     const region = openTasksRegion(page);
     await expect(region.getByText('No open tasks on this list')).toBeVisible();
-    await expect(
-      region.getByText('Tasks you add to this list will appear here.')
-    ).toBeVisible();
     await expect(region.getByRole('list')).toHaveCount(0);
     await expect(page.getByTestId('task-list-summary')).toHaveText('0 open');
+
+    await region.getByRole('button', { name: 'Add the first task' }).click();
+    await expect(addTaskRow(page)).toBeFocused();
+    const first = unique('Sort the recycling');
+    await page.keyboard.type(first);
+    await page.keyboard.press('Enter');
+
+    await expect(openTaskTexts(page)).toHaveText([first]);
+    await expect(region.getByText('No open tasks on this list')).toBeHidden();
+    await expect(page.getByTestId('task-list-summary')).toHaveText('1 open');
   });
 
   test('says a deleted list is not found, without waiting on retries', async ({
@@ -297,6 +337,29 @@ test.describe('Task list page', () => {
       await expectTouchTarget(
         openTasksRegion(page).getByTestId('task-row-due-journal')
       );
+      await expectTouchTarget(addTaskRow(page));
+    });
+
+    test('fits the empty state and keeps its invitation 44px', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Empty'));
+
+      await gotoTaskList(page, list.id);
+      await expect(
+        openTasksRegion(page).getByText('No open tasks on this list')
+      ).toBeVisible();
+
+      await expectNoHorizontalScroll(page);
+      await expectTouchTarget(
+        openTasksRegion(page).getByRole('button', {
+          name: 'Add the first task',
+        })
+      );
+      await expectTouchTarget(addTaskRow(page));
     });
   });
 });

@@ -7,10 +7,14 @@ import {
   type FocusEvent,
   type RefObject,
 } from 'react';
+import { Button } from '@/components/ui/button';
 import type { ListTaskReadResource } from '@/types/tasks';
+import { TaskListAddRow } from './TaskListAddRow';
 import { TaskRow } from './TaskRow';
 
 interface TaskListOpenTasksProps {
+  readonly listId: string;
+  readonly listName: string;
   readonly tasks: readonly ListTaskReadResource[];
 }
 
@@ -80,10 +84,15 @@ function useFocusHandOff(
   };
 }
 
-export function TaskListOpenTasks({ tasks }: TaskListOpenTasksProps) {
+export function TaskListOpenTasks({
+  listId,
+  listName,
+  tasks,
+}: TaskListOpenTasksProps) {
   const headingId = useId();
   const list = useRef<HTMLUListElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const addRowInput = useRef<HTMLInputElement>(null);
   const { onFocus, onBlur } = useFocusHandOff(tasks, list, heading);
 
   return (
@@ -115,9 +124,21 @@ export function TaskListOpenTasks({ tasks }: TaskListOpenTasksProps) {
           <p className='text-foreground text-base font-medium'>
             No open tasks on this list
           </p>
-          <p>Tasks you add to this list will appear here.</p>
+          <Button
+            type='button'
+            variant='link'
+            onClick={() => addRowInput.current?.focus()}
+            className='max-sm:min-h-11'
+          >
+            Add the first task
+          </Button>
         </div>
       )}
+      <TaskListAddRow
+        listId={listId}
+        listName={listName}
+        inputRef={addRowInput}
+      />
     </section>
   );
 }
