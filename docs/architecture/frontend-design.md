@@ -1372,8 +1372,9 @@ cannot be handed to it. Journal tasks keep `JournalTaskRow`.
 ### The List Page
 
 `/tasks/[id]` is one list: a breadcrumb, a header and its open tasks
-(ITER21-002 Phase 4). Later phases add the inline add row, the header's
-actions, reordering and the *Completed* group to it.
+(ITER21-002 Phase 4), an inline add row and inline text edit (Phase 5).
+Later phases add the header's actions, reordering and the *Completed* group
+to it.
 
 - **Server route, client view.** `app/tasks/[id]/page.tsx` is a server
   component holding the `metadata` and the `AuthGuard`. It hands the raw
@@ -1407,8 +1408,40 @@ actions, reordering and the *Completed* group to it.
   because an optimistic tick leaves the row, marked done, until the refetch.
 - **Open tasks.** A section named by a visually hidden `h2`, holding a `<ul>`
   of `TaskRow`s in the list's own order. An empty list reads *No open tasks on
-  this list — Tasks you add to this list will appear here*; the invitation
-  becomes an action with the add row (Phase 5).
+  this list* and offers *Add the first task*, a button that puts the cursor in
+  the add row.
+- **Add row.** `TaskListAddRow` always ends the section, drawn as the canvas
+  draws it: a `+`, *Add a task*, and *Enter to add* from `sm` up (no submit
+  button; a phone keyboard's Enter adds too). It is a react-hook-form form
+  with no validation messages: blank text sends nothing and says nothing,
+  since a stray Enter on an always-present row is not a mistake. Enter sends
+  the trimmed text through `useCreateListTask`; there is no optimistic row,
+  so the task appears at the bottom when the hook's refresh of
+  `taskKeys.onLists()` refetches the list, and the success toast announces it
+  meanwhile. Focus stays in the row for the next task. Once the add is
+  answered the row clears only if it still holds what was sent, so text typed
+  while the add was out, and the text of a failed add, survive. A second
+  Enter while an add is out is ignored (the mutation's `isPending`, which
+  RHF's `isSubmitting` does not cover), so a double press makes one task.
+- **Inline text edit.** `TaskRowText` makes a row's text a button named
+  *Edit: {text}* that opens an input with *Save* and *Cancel* (Enter and
+  Escape too), on the `useInlineEdit` hook every inline field uses, with its
+  own toast off so a failure raises one toast (from `useUpdateTask`) beside
+  the inline error. It does not use `InlineEditField`, whose 32px buttons
+  miss the phone's 44px rule and which leaves focus on the body. The text
+  shown is always the cached task's, which `useUpdateTask` patches
+  optimistically and puts back on failure. Text is trimmed, blank text is
+  refused (*Say what needs doing.*), and text unchanged once trimmed sends
+  nothing. Focus returns to the text after a save or a cancel, and to the
+  input when a failed save reopens it. While a write holds the task
+  (`useTaskWriteInFlight`) the button is `aria-disabled` and will not open,
+  but stays focusable, since the hook closes the editor before its own save
+  is answered and focus has to land on it. An editor already open will not
+  save meanwhile (*Save* is `aria-disabled`, Enter does nothing): the other
+  write's rollback restores the whole cached task and would put the old text
+  back over the edit. Enter and Escape while an input method is composing
+  belong to it (`useInlineEdit` ignores them, for every inline field). Tab order through a row is
+  checkbox, text, then any due-journal link.
 - **Complete in place.** Nothing new writes: `TaskStatusCheckbox` ticks
   optimistically, and its refresh of `taskKeys.onLists()` refetches the list,
   which no longer holds the task.

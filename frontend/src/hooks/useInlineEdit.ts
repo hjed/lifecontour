@@ -238,6 +238,9 @@ export function useInlineEdit(
 
   const handleKeyDown = useCallback(
     async (event: React.KeyboardEvent) => {
+      // Enter and Escape during IME composition confirm or dismiss a
+      // candidate; they are the input method's, not the field's.
+      if (event.nativeEvent.isComposing) return;
       if (event.key === 'Enter') {
         event.preventDefault();
         await saveEdit();

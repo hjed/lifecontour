@@ -6,7 +6,6 @@ import { ContactAvatarStack } from '@/components/contacts/ContactAvatarStack';
 import { Badge } from '@/components/ui/badge';
 import { formatIsoShortWeekdayDate } from '@/lib/date-utils';
 import { overdueWording } from '@/lib/task-display';
-import { cn } from '@/lib/utils';
 import {
   TaskStatus,
   type ListTaskReadResource,
@@ -14,6 +13,7 @@ import {
 } from '@/types/tasks';
 import { TaskFlagMarker } from './TaskFlagMarker';
 import { TaskIconMarker } from './TaskIconMarker';
+import { TaskRowText } from './TaskRowText';
 import { TaskStatusCheckbox } from './TaskStatusCheckbox';
 
 const CONTACT_NOUN = { one: 'contact', many: 'contacts' } as const;
@@ -45,18 +45,9 @@ function DueJournalLink({ journal }: { readonly journal: TaskJournalRef }) {
 }
 
 export function TaskRow({ task }: TaskRowProps) {
-  const {
-    text,
-    status,
-    icon,
-    flagged,
-    due_date,
-    due_journal,
-    overdue,
-    contacts,
-  } = task.attributes;
+  const { status, icon, flagged, due_date, due_journal, overdue, contacts } =
+    task.attributes;
   const cancelledId = useId();
-  const closed = status !== TaskStatus.NOT_DONE;
   const cancelled = status === TaskStatus.CANCELLED;
   const overdueMarker =
     overdue && status === TaskStatus.NOT_DONE
@@ -78,15 +69,7 @@ export function TaskRow({ task }: TaskRowProps) {
       </span>
       {icon && <TaskIconMarker icon={icon} testId='task-row-icon' />}
       <div className='min-w-0 flex-1'>
-        <p
-          data-testid='task-row-text'
-          className={cn(
-            'wrap-anywhere',
-            closed && 'text-muted-foreground line-through'
-          )}
-        >
-          {text}
-        </p>
+        <TaskRowText task={task} />
         <div className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs empty:hidden'>
           {overdueMarker && (
             <Badge

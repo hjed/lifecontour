@@ -41,6 +41,39 @@ export async function addTask(page: Page, text: string): Promise<void> {
   await expect(openTaskTexts(page).last()).toHaveText(text);
 }
 
+/** The button that opens a task's text for editing. */
+export function taskTextButton(page: Page, text: string): Locator {
+  return openTasksRegion(page).getByRole('button', { name: `Edit: ${text}` });
+}
+
+export function taskTextEditor(page: Page): Locator {
+  return openTasksRegion(page).getByRole('textbox', { name: 'Task text' });
+}
+
+/**
+ * Reword a task in place and wait for the save to be answered.
+ *
+ * The row shows the new text before the save is sent, so the wait is on the
+ * update's own response: a reload any sooner could read the old text.
+ */
+export async function editTaskText(
+  page: Page,
+  from: string,
+  to: string
+): Promise<void> {
+  await taskTextButton(page, from).click();
+  const editor = taskTextEditor(page);
+  await editor.fill(to);
+  const saved = page.waitForResponse(
+    response =>
+      response.request().method() === 'PATCH' &&
+      /\/api\/tasks\/\d+$/.test(new URL(response.url()).pathname)
+  );
+  await editor.press('Enter');
+  expect((await saved).ok()).toBe(true);
+  await expect(taskTextButton(page, to)).toBeVisible();
+}
+
 export function taskCheckbox(page: Page, text: string): Locator {
   return openTasksRegion(page).getByRole('checkbox', {
     name: `Done: ${text}`,
