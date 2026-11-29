@@ -7,6 +7,7 @@ import { TASK_LIST_NOT_FOUND, useTaskList } from '@/lib/api/task-lists';
 import { TaskApiError } from '@/lib/api/tasks';
 import { parseTaskListId } from '@/lib/task-list-id';
 import { isListTask } from '@/types/tasks';
+import { TaskListActions } from './TaskListActions';
 import { TaskListBreadcrumb } from './TaskListBreadcrumb';
 import { TaskListHeader } from './TaskListHeader';
 import { TaskListNotFound } from './TaskListNotFound';
@@ -86,7 +87,12 @@ export function TaskListPage({ rawId }: TaskListPageProps) {
   return (
     <div className='mx-auto max-w-3xl space-y-5'>
       <TaskListBreadcrumb name={name} />
-      <TaskListHeader name={name} icon={icon} tasks={tasks} />
+      <TaskListHeader
+        name={name}
+        icon={icon}
+        tasks={tasks}
+        actions={<TaskListActions list={list.data.data} />}
+      />
       <TaskListOpenTasks listId={listId} listName={name} tasks={tasks} />
     </div>
   );

@@ -75,6 +75,8 @@ interface TaskListFormDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly subject: TaskListFormSubject;
   readonly initialFocus?: TaskListFormFocus | undefined;
+  /** Where focus goes when the form closes; back to its opener otherwise. */
+  readonly onCloseAutoFocus?: ((event: Event) => void) | undefined;
 }
 
 const COPY = {
@@ -103,6 +105,7 @@ export function TaskListFormDialog({
   onOpenChange,
   subject,
   initialFocus = 'name',
+  onCloseAutoFocus,
 }: TaskListFormDialogProps) {
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -148,10 +151,13 @@ export function TaskListFormDialog({
               : null;
           focusOnOpen(contentRef.current, initialFocus);
         }}
-        onCloseAutoFocus={event => {
-          event.preventDefault();
-          if (openerRef.current?.isConnected) openerRef.current.focus();
-        }}
+        onCloseAutoFocus={
+          onCloseAutoFocus ??
+          (event => {
+            event.preventDefault();
+            if (openerRef.current?.isConnected) openerRef.current.focus();
+          })
+        }
         className='max-h-[90dvh] gap-4 overflow-y-auto'
       >
         <div className='flex items-start justify-between gap-2'>
