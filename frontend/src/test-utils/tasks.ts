@@ -5,7 +5,11 @@ import {
   type TaskReadAttributes,
   type TaskReadResource,
 } from '@/types/tasks';
-import type { TaskListRef } from '@/types/task-lists';
+import type {
+  TaskListAttributes,
+  TaskListRef,
+  TaskListResource,
+} from '@/types/task-lists';
 
 type ResourceOverrides<A> = Partial<A> & { id?: string };
 
@@ -63,5 +67,27 @@ export function createMockListTaskRead(
     type: 'tasks',
     id,
     attributes: { ...attributes, task_list, task_list_id },
+  };
+}
+
+/** List 7, "Packing", active, with no icon, as a read or a write answers it. */
+export function createMockTaskList(
+  partial?: ResourceOverrides<TaskListAttributes>
+): TaskListResource {
+  const { id = '7', ...attributes } = partial ?? {};
+
+  return {
+    type: 'task-lists',
+    id,
+    attributes: {
+      name: 'Packing',
+      icon: null,
+      position: 0,
+      archived: false,
+      archived_at: null,
+      created_at: '2026-11-20T00:00:00Z',
+      updated_at: '2026-11-20T00:00:00Z',
+      ...attributes,
+    },
   };
 }
