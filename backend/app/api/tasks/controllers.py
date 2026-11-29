@@ -186,7 +186,7 @@ async def list_upcoming_tasks(
     `overdue: true`, for seven days after that date passed — its due date, or
     its due journal's last day — and then leaves this listing while staying
     open on its list. An undated list task, and every task on an archived list,
-    is absent.
+    is absent. The home dashboard's card does not show list tasks yet.
 
     **The whole window is returned and it is not paginated.** The window bounds
     the collection, so a caller showing the first few can name the full count
