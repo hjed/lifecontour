@@ -391,19 +391,19 @@ class TestCreatingDueInAJournal:
 
         assert counts == {journal_id: 1}
 
-    async def test_stays_out_of_the_upcoming_window(
+    async def test_joins_the_upcoming_window(
         self,
         service: TaskService,
         task_repository: SqlTaskRepository,
         async_connection: AsyncConnection,
         journal_repository: SqlJournalRepository,
     ) -> None:
-        """Upcoming is journal-only until ITER21-004 teaches it list tasks."""
+        """Created due in a journal inside the window, it is fetched with it."""
         list_id = await seed_task_list_id(async_connection)
         journal_id = await create_journal(
             journal_repository, title="Beach weekend", start=STARTS_IN_TWO_DAYS
         )
-        await service.create_list_task(
+        created = await service.create_list_task(
             user_id=USER_ID,
             task_list_id=list_id,
             text="pack the tent",
@@ -419,7 +419,7 @@ class TestCreatingDueInAJournal:
             ),
         )
 
-        assert upcoming == []
+        assert [task.id for task in upcoming] == [created.id]
 
     async def test_another_users_journal_is_not_found_and_nothing_is_written(
         self,

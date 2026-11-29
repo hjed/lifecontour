@@ -37,6 +37,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from core_shared.models.journals.event_state import EventState
 from core_shared.models.tasks import (
+    OVERDUE_DASHBOARD_DAYS,
     LapseReason,
     TaskStatus,
     TaskValidationError,
@@ -744,6 +745,34 @@ class TestOneStatementPerCollection:
         assert upcoming.total == 6
         assert len(statements) == 7
 
+    @pytest.mark.parametrize("count", [2, 6])
+    async def test_list_tasks_add_one_list_lookup_whatever_their_count(
+        self,
+        read_service: TaskReadService,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+        count: int,
+    ) -> None:
+        """Eight: the seven above, plus the lists the tasks sit on, in one batch."""
+        await self.seed_tasks(async_connection, journal_repository, 1)
+        task_list = await seed_task_list(async_connection)
+        assert task_list.id is not None
+        for position in range(count):
+            await create_list_task(
+                async_connection,
+                task_list_id=task_list.id,
+                position=position,
+                due_date=TODAY + timedelta(days=1),
+            )
+
+        with recorded_statements(async_connection) as statements:
+            upcoming = await read_service.read_models_for_upcoming_window(
+                USER_ID, now=NOW
+            )
+
+        assert upcoming.total == count + 1
+        assert len(statements) == 8
+
     async def test_an_empty_window_costs_two(
         self, read_service: TaskReadService, async_connection: AsyncConnection
     ) -> None:
@@ -1058,78 +1087,196 @@ class TestAJournalUnderWay:
         assert listed_ids(upcoming) == []
 
 
-class TestListTasksAreLeftOut:
-    """The upcoming listing is journal-only until list tasks join it.
+class TestListTasksInTheListing:
+    """Which list tasks the statement fetches: dated in the window, or overdue.
 
-    A list task can be due in a journal inside the window, and the inner join
-    on the due anchor would otherwise admit it. Asked both of the statement and
-    of the service, so the exclusion is the SQL's own rather than only the pure
-    rule's on top.
+    The boundaries are the statement's own, asserted against the repository so
+    an off-by-one in SQL cannot hide behind the pure selection above it. The
+    selection's rules — archived, cancelled, the order — are its unit tests'.
     """
 
-    async def seed_both(
-        self,
-        async_connection: AsyncConnection,
-        journal_repository: SqlJournalRepository,
-    ) -> tuple[int, int]:
-        """A journal-only task and a list task due in the same in-window journal.
-
-        Returns:
-            ``(journal_only_task_id, list_task_id)``.
-        """
-        creating = await creating_journal(journal_repository)
-        due = await create_journal(
-            journal_repository,
-            title="Permit Meeting",
-            start=at(TODAY + timedelta(days=2)),
-        )
-        journal_only = await create_task(
-            async_connection, creating_journal_id=creating, due_journal_id=due
-        )
+    async def list_id(self, async_connection: AsyncConnection) -> int:
         task_list = await seed_task_list(async_connection)
         assert task_list.id is not None
-        list_task = await create_list_task(
-            async_connection, task_list_id=task_list.id, due_journal_id=due
-        )
-        return journal_only, list_task
+        return task_list.id
 
-    async def test_the_statement_leaves_out_a_list_task_due_in_the_window(
+    async def fetched_by_due_date(
+        self,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        due_date: date,
+    ) -> list[int | None]:
+        """The ids fetched with one list task due on ``due_date``."""
+        task_id = await create_list_task(
+            async_connection,
+            task_list_id=await self.list_id(async_connection),
+            due_date=due_date,
+        )
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
+        return [task.id for task in found if task.id == task_id]
+
+    @pytest.mark.parametrize("days_from_today", [0, 3, 7])
+    async def test_a_due_date_inside_the_window_is_fetched(
+        self,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        days_from_today: int,
+    ) -> None:
+        """Today, mid-week and the window's last day."""
+        fetched = await self.fetched_by_due_date(
+            task_repository, async_connection, TODAY + timedelta(days=days_from_today)
+        )
+
+        assert len(fetched) == 1
+
+    async def test_a_due_date_the_day_after_the_window_is_not_fetched(
+        self, task_repository: SqlTaskRepository, async_connection: AsyncConnection
+    ) -> None:
+        fetched = await self.fetched_by_due_date(
+            task_repository, async_connection, TODAY + timedelta(days=8)
+        )
+
+        assert fetched == []
+
+    async def test_a_due_date_seven_days_gone_is_fetched(
+        self, task_repository: SqlTaskRepository, async_connection: AsyncConnection
+    ) -> None:
+        """Still inside the overdue allowance."""
+        fetched = await self.fetched_by_due_date(
+            task_repository,
+            async_connection,
+            TODAY - timedelta(days=OVERDUE_DASHBOARD_DAYS),
+        )
+
+        assert len(fetched) == 1
+
+    async def test_a_due_date_eight_days_gone_is_not_fetched(
+        self, task_repository: SqlTaskRepository, async_connection: AsyncConnection
+    ) -> None:
+        fetched = await self.fetched_by_due_date(
+            task_repository,
+            async_connection,
+            TODAY - timedelta(days=OVERDUE_DASHBOARD_DAYS + 1),
+        )
+
+        assert fetched == []
+
+    @pytest.mark.parametrize(
+        ("ended_days_ago", "fetched"),
+        [(OVERDUE_DASHBOARD_DAYS, True), (OVERDUE_DASHBOARD_DAYS + 1, False)],
+    )
+    async def test_a_due_journal_is_looked_back_on_by_its_last_day(
+        self,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+        ended_days_ago: int,
+        fetched: bool,
+    ) -> None:
+        """A trip that started earlier still counts from the day it ended."""
+        last_day = TODAY - timedelta(days=ended_days_ago)
+        trip = await create_journal(
+            journal_repository,
+            title="Last month's trip",
+            start=at(last_day - timedelta(days=3)),
+            end=at(last_day, hour=17),
+        )
+        task_id = await create_list_task(
+            async_connection,
+            task_list_id=await self.list_id(async_connection),
+            due_journal_id=trip,
+        )
+
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
+
+        assert (task_id in [task.id for task in found]) is fetched
+
+    async def test_a_due_journal_in_the_window_is_fetched(
         self,
         task_repository: SqlTaskRepository,
         async_connection: AsyncConnection,
         journal_repository: SqlJournalRepository,
     ) -> None:
-        """The repository returns only the journal-only task."""
-        journal_only, _ = await self.seed_both(async_connection, journal_repository)
+        due = await create_journal(
+            journal_repository,
+            title="Permit Meeting",
+            start=at(TODAY + timedelta(days=2)),
+        )
+        task_id = await create_list_task(
+            async_connection,
+            task_list_id=await self.list_id(async_connection),
+            due_journal_id=due,
+        )
 
         found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
 
-        assert [task.id for task in found] == [journal_only]
+        assert [task.id for task in found] == [task_id]
 
-    async def test_the_service_lists_only_the_journal_only_task(
+    async def test_the_look_back_is_for_list_tasks_alone(
         self,
-        read_service: TaskReadService,
+        task_repository: SqlTaskRepository,
         async_connection: AsyncConnection,
         journal_repository: SqlJournalRepository,
     ) -> None:
-        """Read through the whole listing, the list task is absent."""
-        journal_only, _ = await self.seed_both(async_connection, journal_repository)
+        """Due in the same journal, ended yesterday: only the list task is late.
 
-        upcoming = await read_service.read_models_for_upcoming_window(USER_ID, now=NOW)
-
-        assert listed_ids(upcoming) == [journal_only]
-
-    async def test_due_date_list_tasks_are_left_out_too(
-        self,
-        read_service: TaskReadService,
-        async_connection: AsyncConnection,
-        journal_repository: SqlJournalRepository,
-    ) -> None:
-        """Due tomorrow, and overdue since yesterday, by their own dates.
-
-        The selection rule admits both; the statement does not fetch them yet,
-        so no surface shows a list task until the listing learns to.
+        The journal-only task has lapsed, so fetching it would only have it
+        assembled and dropped.
         """
+        creating = await creating_journal(journal_repository)
+        ended = await create_journal(
+            journal_repository,
+            title="Yesterday's trip",
+            start=at(TODAY - timedelta(days=2)),
+            end=at(TODAY - timedelta(days=1), hour=17),
+        )
+        await create_task(
+            async_connection, creating_journal_id=creating, due_journal_id=ended
+        )
+        list_task = await create_list_task(
+            async_connection,
+            task_list_id=await self.list_id(async_connection),
+            due_journal_id=ended,
+        )
+
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
+
+        assert [task.id for task in found] == [list_task]
+
+    async def test_an_undated_list_task_is_not_fetched(
+        self, task_repository: SqlTaskRepository, async_connection: AsyncConnection
+    ) -> None:
+        await create_list_task(
+            async_connection, task_list_id=await self.list_id(async_connection)
+        )
+
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
+
+        assert found == []
+
+    async def test_another_users_list_task_is_not_fetched(
+        self, task_repository: SqlTaskRepository, async_connection: AsyncConnection
+    ) -> None:
+        theirs = await seed_task_list(async_connection, user_id=OTHER_USER_ID)
+        assert theirs.id is not None
+        await create_list_task(
+            async_connection,
+            task_list_id=theirs.id,
+            due_date=TODAY + timedelta(days=1),
+            user_id=OTHER_USER_ID,
+        )
+
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
+
+        assert found == []
+
+    async def test_the_service_lists_both_kinds_with_the_list(
+        self,
+        read_service: TaskReadService,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """An overdue list task leads; each list task carries its list."""
         creating = await creating_journal(journal_repository)
         due = await create_journal(
             journal_repository,
@@ -1139,18 +1286,45 @@ class TestListTasksAreLeftOut:
         journal_only = await create_task(
             async_connection, creating_journal_id=creating, due_journal_id=due
         )
-        task_list = await seed_task_list(async_connection)
-        assert task_list.id is not None
-        for position, due_date in enumerate(
-            (TODAY + timedelta(days=1), TODAY - timedelta(days=1))
-        ):
-            await create_list_task(
-                async_connection,
-                task_list_id=task_list.id,
-                position=position,
-                due_date=due_date,
-            )
+        list_id = await self.list_id(async_connection)
+        overdue = await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            due_date=TODAY - timedelta(days=2),
+        )
+        tomorrow = await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            position=1,
+            due_date=TODAY + timedelta(days=1),
+        )
 
         upcoming = await read_service.read_models_for_upcoming_window(USER_ID, now=NOW)
 
-        assert listed_ids(upcoming) == [journal_only]
+        assert listed_ids(upcoming) == [overdue, tomorrow, journal_only]
+        first, second, third = upcoming.tasks
+        assert first.overdue is True
+        assert first.task_list is not None
+        assert first.task_list.id == list_id
+        assert second.overdue is False
+        assert third.task_list is None
+
+    async def test_the_service_drops_an_archived_lists_overdue_task(
+        self, read_service: TaskReadService, async_connection: AsyncConnection
+    ) -> None:
+        """Fetched by the statement, then left out by the selection.
+
+        The archived flag comes from the batched list lookup, so this is the one
+        case where real list data is what the selection reads.
+        """
+        archived = await seed_task_list(async_connection, archived_at=NOW)
+        assert archived.id is not None
+        await create_list_task(
+            async_connection,
+            task_list_id=archived.id,
+            due_date=TODAY - timedelta(days=1),
+        )
+
+        upcoming = await read_service.read_models_for_upcoming_window(USER_ID, now=NOW)
+
+        assert upcoming.tasks == ()

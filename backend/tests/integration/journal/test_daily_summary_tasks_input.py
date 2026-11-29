@@ -485,6 +485,45 @@ class TestTheWindowIsAnchoredOnTheUsersDay:
 class TestListTasksStayOutOfTheBriefing:
     """The summary's week is journal-only until it learns to describe list tasks."""
 
+    async def test_a_list_task_with_a_due_date_is_left_out(
+        self,
+        assembler: DailySummaryInputAssembler,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """Dated and overdue by their own dates, neither has a due journal.
+
+        The listing fetches both, and the briefing describes a task by the
+        journal it is due in.
+        """
+        creating = await creating_journal(journal_repository)
+        due = await create_journal(
+            journal_repository,
+            title="Permit Meeting",
+            start=at(TODAY + timedelta(days=2)),
+        )
+        await create_task(
+            async_connection,
+            creating_journal_id=creating,
+            due_journal_id=due,
+            text="print the permit",
+        )
+        task_list = await seed_task_list(async_connection)
+        assert task_list.id is not None
+        for position, due_date in enumerate(
+            (TODAY + timedelta(days=1), TODAY - timedelta(days=1))
+        ):
+            await create_list_task(
+                async_connection,
+                task_list_id=task_list.id,
+                position=position,
+                due_date=due_date,
+            )
+
+        assembled = await assembler.assemble(USER_ID, TODAY, "UTC", now=NOW)
+
+        assert gathered_texts(assembled) == ["print the permit"]
+
     async def test_a_list_task_due_this_week_is_left_out(
         self,
         assembler: DailySummaryInputAssembler,
