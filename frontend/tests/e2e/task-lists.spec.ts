@@ -28,12 +28,24 @@ import {
  *
  * Every test makes its own list and tasks through the API, with a unique
  * name, so nothing here can be satisfied by another test's data. No control
- * reaches a list page yet, so each test opens it by URL.
+ * reaches a list page yet, so each test opens it by URL. The icon picker's own
+ * browser behaviour (search, keyboard, scrolling, phone layout) is tested here,
+ * in the list form it ships in.
  */
 
 function unique(what: string): string {
   return `${what} ${crypto.randomUUID().slice(0, 8)}`;
 }
+
+/**
+ * Radix moves focus on a timeout after the keydown, and an arrow checks the
+ * radio it lands on only while the key is still down. A person's keypress
+ * outlasts that timeout; Playwright's default press does not.
+ */
+const ARROW_HOLD = { delay: 50 };
+
+/** The icon picker's `gap-2` between its search field and its status line. */
+const SEARCH_ROW_GAP = 8;
 
 function listBreadcrumb(page: Page) {
   return page.getByRole('navigation', { name: 'Breadcrumb' });
@@ -508,6 +520,70 @@ test.describe('List form', () => {
     await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
   });
 
+  test('chooses and saves an icon from the keyboard alone', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Hobbies'));
+    await gotoTaskList(page, list.id);
+
+    const form = await openListForm(page, 'Rename');
+    await expect(nameField(form)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(
+      form.getByRole('searchbox', { name: 'Search icons' })
+    ).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(iconTile(form, 'No icon')).toBeFocused();
+    await expect(iconTile(form, 'No icon')).toHaveCSS('outline-style', 'solid');
+
+    await page.keyboard.press('ArrowRight', ARROW_HOLD);
+    await expect(iconTile(form, 'List')).toBeChecked();
+
+    await page.keyboard.press('End');
+    await expect(iconTile(form, 'Camera')).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(iconTile(form, 'Camera')).toBeChecked();
+    await expect(
+      form.getByText('Chosen: Camera', { exact: true })
+    ).toBeVisible();
+
+    await page.keyboard.press('Tab');
+    await expect(form.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(form.getByRole('button', { name: 'Save' })).toBeFocused();
+    await page.keyboard.press('Enter');
+
+    await expect(form).toBeHidden();
+    await expect(page.getByTestId('task-list-icon')).toBeVisible();
+  });
+
+  test('scrolls the icon grid to reach the rest of the set', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Photos'));
+    await gotoTaskList(page, list.id);
+
+    const form = await openListForm(page, 'Change icon');
+    const grid = form.getByRole('radiogroup', { name: 'Icon' });
+    const before = await grid.evaluate(el => ({
+      scrollTop: el.scrollTop,
+      overflows: el.scrollHeight > el.clientHeight,
+    }));
+    expect(before).toEqual({ scrollTop: 0, overflows: true });
+    await expect(iconTile(form, 'Camera')).not.toBeInViewport();
+
+    await iconTile(form, 'Camera').scrollIntoViewIfNeeded();
+
+    await expect(iconTile(form, 'Camera')).toBeInViewport();
+    expect(await grid.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  });
+
   test.describe('on a phone', () => {
     test.use({ viewport: { width: 390, height: 844 } });
 
@@ -547,6 +623,42 @@ test.describe('List form', () => {
       }
       await expectTouchTarget(form.getByRole('button', { name: 'Cancel' }));
       await expectTouchTarget(form.getByRole('button', { name: 'Save' }));
+    });
+
+    test('keeps the icon search usable when a long search matches nothing', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Errands'));
+      await gotoTaskList(page, list.id);
+      const form = await openListForm(page, 'Change icon');
+      const search = form.getByRole('searchbox', { name: 'Search icons' });
+      const query = 'a-very-long-search-that-matches-no-icon-at-all';
+
+      await search.fill(query);
+
+      const message = form.getByText(`No icons match "${query}"`, {
+        exact: true,
+      });
+      await expect(message).toBeVisible();
+      // Every box here is read after the dialog has finished zooming in from
+      // 95% scale, which the retried touch-target check waits out.
+      await expectTouchTarget(search, { retry: true });
+      const field = await search.boundingBox();
+      const beside = await message.boundingBox();
+      expect(field).not.toBeNull();
+      expect(beside).not.toBeNull();
+      // The two share the row on fractional flex tracks, so compare whole pixels.
+      expect(Math.round(field!.width)).toBeGreaterThanOrEqual(
+        Math.round(beside!.width - SEARCH_ROW_GAP)
+      );
+      const overflow = await message.evaluate(el => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      }));
+      expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
     });
   });
 });

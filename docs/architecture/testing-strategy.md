@@ -423,25 +423,20 @@ clients keep working; don't add session handling to other tests.
 
 ### E2E Harness Routes
 
-A shared component that no product page renders yet is tested in the browser on
-a page of its own under `frontend/src/app/e2e-harness/` (first:
-`/e2e-harness/task-icon-picker`, which shows the picker beside an `<output>` of
-the value it last handed back).
+There are none today. The first, `/e2e-harness/task-icon-picker`, tested the
+icon picker in the browser before a product page embedded it, and was retired
+once the list form's E2E (`task-lists.spec.ts`, *List form*) covered the same
+behaviour in context (ITER21-002 Phase 6).
 
-- The page calls `await connection()` and then `notFound()` unless the server's
-  runtime env has `E2E_TEST_ROUTES=true`. Only `playwright.config.ts` sets it
-  (`webServer.env`), so a deployment answers 404. It is a server variable, not
-  `NEXT_PUBLIC_*`, so it is read per request even in CI's production build and
-  never reaches the client bundle. A unit test beside each page pins the gate.
-- The harness holds its own state, so its spec needs no seeded data. It marks
-  itself `data-hydrated="true"` once React owns the page, and the spec waits for
-  that before acting, since a click on server-rendered markup is lost.
-- `PLAYWRIGHT_REUSE_EXISTING_SERVER=true` against a server started without
-  `E2E_TEST_ROUTES=true` makes every harness test a 404; start that server with
-  the flag.
-- Once a product page embeds the component, that page's own E2E covers it in
-  context; keep the harness only while it tests something the product page does
-  not.
+To bring the pattern back for a shared component no product page renders yet,
+put its page under `frontend/src/app/e2e-harness/`, have it call
+`await connection()` and then `notFound()` unless the server's runtime env has
+`E2E_TEST_ROUTES=true`, set that variable only in `playwright.config.ts`'s
+`webServer.env` (a server variable, not `NEXT_PUBLIC_*`, so CI's production
+build reads it per request and deployments answer 404), and pin the gate with
+a unit test beside the page. Have the harness mark itself
+`data-hydrated="true"` and wait for it, since a click on server-rendered markup
+is lost. Retire it once a product page's own E2E covers what it tests.
 
 ### Phone Layout Assertions
 

@@ -3393,18 +3393,59 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 - *Phase 13:* on an archived list, leave out `TaskListAddRow` and render the text without `TaskRowText`'s button (read-only).
 - *Phase 15:* the details affordance joins the row beside the text button; keep both 44px on phones.
 
-#### Phase 6: List form: create, rename, icon
+#### Phase 6: List form: create, rename, icon ✅ DONE
 
-**Status:** 🚧 IN PROGRESS — a native stack of four PRs: (1) the form and create mode, (2) edit mode, (3) the header's List actions menu and E2E, (4) the icon-picker harness retired.
+**Status:** ✅ DONE — a native stack of four PRs: (1) the form and create mode, (2) edit mode, (3) the header's List actions menu and its E2E, (4) the icon-picker harness retired.
 **Prerequisites:** Phase 2, Phase 4.
-**Estimated diff:** ~130 production → **~650 tracked** · re-estimated in planning at ~2,100 tracked (layers ~730, ~310, ~610, ~440), priced per test case at the ~30 lines an RTL case has measured here
+**Estimated diff:** ~130 production → **~650 tracked** · re-estimated in planning at ~2,100 tracked (layers ~730, ~310, ~610, ~440), priced per test case at the ~30 lines an RTL case has measured here · **Actual:** layer 1 733 tracked, layer 2 330, layer 3 532, layer 4 ~470 including this document (about 290 of them deletions) — about 2,065 tracked, about 440 of them production. That is ×3.2 on the original tracked estimate and ×0.98 on the planning re-estimate: pricing a dialog phase per RTL case held. Re-estimate Phases 7 and 15 the same way.
 
 **Acceptance Criteria:**
 
-- [ ] One dialog; rename and icon wired into the list header.
+- [x] One dialog; rename and icon wired into the list header.
 
-**Notes from Phase 18's planning:**
-- `TaskIconPicker`'s search is an `<Input type='search'>` with no key handling, so Enter in it submits the form around it — inside a dialog with Save, a user who searches and presses Enter submits before choosing. Stop Enter there in the picker itself (`preventDefault`), with an RTL case, so every form embedding it gets the fix.
+**What landed:**
+- **`lib/task-list-form.ts`:** `MAX_TASK_LIST_NAME_LENGTH` (200), `taskListFormSchema` (the name trimmed, required, at most 200 **code points**; the icon `TaskIcon | null`), and `listChanges`, which returns the `TaskListUpdateInput` naming only what moved, or `null`.
+- **`components/tasks/TaskListFormDialog.tsx`:** `subject` is `{ kind: 'create', onCreated }` or `{ kind: 'edit', list }`; `initialFocus` is `'name'` (focused and selected) or `'icon'` (the checked radio); on close focus returns to the element that opened it, unless the host passes `onCloseAutoFocus`.
+  - It runs `useCreateTaskList` / `useUpdateTaskList` itself. An unchanged edit closes with no request.
+  - The task dialogs' rules: the content is keyed per opening (so a reopen during the exit animation also takes focus); while a save is in flight Cancel and Close are disabled and Escape is refused (`onSavingChange` before the request leaves, a ref in the dialog, cleared on each opening); `onCreated` is a per-call callback, so it never fires after unmount.
+  - An edit diffs against the name and icon the form opened on, not the live list.
+  - The icon `FormField` passes `value` and `onChange` only (no `FormControl`, no `FormLabel`).
+  - Its own close button, and the Name field, Save and Cancel, are 44px below `sm`.
+- **`components/tasks/TaskListActions.tsx`:** a ghost `…` button named *List actions* with *Rename* and *Change icon* (44px on phones). The form is the menu's sibling and gives focus back to the trigger on close.
+- **`TaskListHeader`** gained an `actions` slot; `TaskListPage` composes `TaskListActions` into it.
+- **`TaskIconPicker`:** Enter in the search field is `preventDefault`ed (Phase 18's note).
+- **Harness retired:** `/e2e-harness/task-icon-picker`, its gate test, `task-icon-picker.spec.ts` and `E2E_TEST_ROUTES` deleted.
+- **Test support:** `createMockTaskList` (`test-utils/tasks.ts`); `listActionsTrigger`, `openListActions` (level-triggered) and `openListForm` (`tests/e2e/utils/task-lists.ts`).
+- **Docs:** `frontend-design.md` *The List Form*, the *Header actions* bullet, and the picker's Enter rule and coverage; `testing-strategy.md` *E2E Harness Routes* reduced to how to bring the pattern back.
+
+**Tests:**
+- **Unit:** `task-list-form.test.ts` (trim; blank; 200 emoji accepted, 201 code points refused; measured after trim; an icon outside the set; `listChanges` for each change, both, unchanged, and a name equal after trimming). `TaskIconPicker.test.tsx`: Enter in the search does not submit an enclosing form.
+- **Frontend integration** (real `QueryClient`):
+  - `TaskListFormDialog.test.tsx`, 29 cases. Create: opens empty on the name; the exact `POST` with and without an icon; Enter submits from the name but not from the icon search; blank and over-long names refused on the field with focus and no request; the save lock (Cancel and Close disabled, Escape refused); the lock cleared after a host closed the form mid-save; no `onCreated` after unmount; a 500 keeps the values; Cancel resets; the close button; focus back to the opener after Escape, Cancel and a create; a reopen during the exit animation (Presence kept mounted by a faked `animationName`) takes focus and starts empty. Edit: seeded values; the exact `PATCH` for rename, icon, clear and both; unchanged sends nothing; a refetch while open does not turn an untouched name into a change; focus on the name (selected), on the chosen icon, and on *No icon*; Cancel discards; the save lock.
+  - `TaskListActions.test.tsx`: the menu and its items; each item's focus target; focus back to the trigger on Escape and after Save.
+  - `TaskListPage.test.tsx`: a rename through the menu updates the `h1` and the breadcrumb. `TaskListHeader.test.tsx`: the actions slot.
+- **E2E** (`task-lists.spec.ts`, *List form*, Firefox and Mobile Chrome): rename persists across a reload; set (by search) and clear the icon, each persisting; Cancel and Escape discard and give focus back, and the page still takes a click; keyboard only, from the name into the search and the grid by Tab, a held arrow, End and Space, then Tab to Save and Enter; the grid scrolls; on a phone, no sideways scroll with the menu or the form open and 44px for the trigger, both items, Close, Name, the search field, all 41 tiles, Cancel and Save; a long search that matches nothing keeps the field usable.
+- **Gates run locally:** `pnpm quality:check` (0 errors) and the full Jest suite on each layer (3,757 tests on layer 4); *List form* with `--repeat-each 4` (57 passed) and `task-lists.spec.ts` with `--repeat-each 3` (85 passed); the full Playwright suite on layer 4: 822 passed, 14 skipped, 1 failed — `outdoor-logbook.spec.ts`, untouched here, a `waitForResponse` timeout under full-suite load that passed 3/3 alone. No Python or `core_shared` changed, so no backend gate applies.
+
+**Decisions:**
+- **Two menu items, one dialog.** The canvas's button reads "List actions: rename, change icon, archive, delete"; the items only choose where focus starts. The trigger is named *List actions* alone because archive and delete do not exist yet.
+- **Create mode ships with no entry point.** Phases 7 and 8 own *New list* and "E2E: create a list"; create is covered by RTL here.
+- **The dialog owns its mutations** — lists have one domain, so no `TagFormDialog`-style adapter.
+- **Code points, not UTF-16 units,** as the backend's `len()` counts; and the client trims, so the backend's name refusals cannot be reached from the form and nothing maps them to the field. A stored name compared trimmed is unchanged, so an API-made name with spaces is not rewritten by an unchanged save.
+- **The content, not the form, is keyed per opening** (auggie's second review of the first PR). Keying the form alone left the old focus scope mounted through a reopen during the exit animation, so focus stayed on the body.
+- **Focus returns to the opener by default** (auggie's review of the first PR). The dialog has no `DialogTrigger`, so Radix would drop focus to the body on close; Phases 7 and 8's *New list* buttons get it back with no work.
+- **No menu focus guard.** The plan guarded the menu's `onCloseAutoFocus` against #1807's hand-back. Auggie's review showed the E2E could not see it: the open dialog hides the menu from the accessibility tree at once, so waiting on `getByRole('menu')` proved nothing. With the wait changed to the menu leaving the DOM, the tests passed with the guard removed, and a focus listener on the trigger recorded no focus in Firefox or Chrome either way — the modal dialog's focus scope stops the hand-back. The guard was removed. The E2E still clicks the trigger again after the form closes (no stuck `pointer-events`).
+- **The busy lock reports through `onSavingChange`** rather than writing a ref passed down: the React Compiler lint refuses a ref read through `handleSubmit`. `CreateTaskDialog`'s `onBusyChange` is the precedent.
+- **Independent review after implementation.** Applied: the save lock cleared on each opening (a host closing the form mid-save left it on for good); Close disabled while saving, not silently refused; an edit diffed against the list as it opened (a refetch could have undone a rename made elsewhere); the keyboard E2E tabs into the grid again and saves by keyboard. Not applied: a double-submit guard — the field and the buttons are disabled on the render after submit, and no test can reach the gap within one tick; generalising a menu focus flag for Phases 14 and 17 (the flag itself was later removed, below).
+- **No archived-list special case** — Phase 13's; a rename there is refused with the hook's toast.
+- **The harness's tests moved, deduplicated:** search-and-choose and "No icon clears" are the set-and-clear test; the long-search phone test moved too (the plan had missed it), and its width comparison waits out the dialog's zoom-in, which the harness did not have.
+
+**Notes for later phases:**
+- *Phase 7 and 8:* mount `<TaskListFormDialog subject={{ kind: 'create', onCreated }} />` behind *New list*; `onCreated` receives the created `TaskListResource` and is safe to navigate from. Phase 7 owns "E2E: create a list" — `openListForm`'s pattern (wait for the dialog by name) applies.
+- *Phase 13:* hide the `TaskListActions` trigger on an archived list (not only its items, which would leave an empty menu).
+- *Phases 14 and 17:* add Archive, Delete and History as `DropdownMenuItem`s in `TaskListActions` with `max-sm:min-h-11`. A modal dialog or alert dialog opened from an item needs no menu focus guard; a non-modal popover would (#1807). In E2E, wait for `[role="menu"]` to leave the DOM, not for the role locator to hide.
+- *Phase 15:* the picker's Enter fix has landed, so its estimate drops by that share.
+- *ITER21-005 Phase 3:* `createMockTaskList` is the one fixture to extend with `associated_journal_id`.
 
 #### Phase 7: `/tasks` overview
 
