@@ -39,7 +39,6 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 import structlog
-from core_shared.models.tasks import journal_only_upcoming
 
 from app.core.dashboard.models.sections import (
     AgendaDay,
@@ -259,15 +258,17 @@ class HomeDashboardService:
         derives the day from this pair, which is the pair the anchor above came
         from, so the section cannot land on a different day from the header.
 
-        Done, cancelled and lapsed tasks are absent, and none of that is decided
-        here — ``select_upcoming_tasks`` applies all three inside the listing.
+        Done, cancelled, lapsed, undated and archived-list tasks are absent, and
+        none of that is decided here — ``select_upcoming_tasks`` applies them
+        inside the listing.
         The one that genuinely bites in a *forward* window is the cancelled due
         journal: a date-passed lapse cannot fall inside a window that starts
         today.
 
-        **Journal-only for now.** The listing answers with list tasks too, and
-        the card keeps to the journal-only ones until its rows are ready to
-        draw a task with no due journal.
+        **List tasks are on the card**, as the listing answers with them: dated
+        ones in the window, and overdue ones first for
+        ``OVERDUE_DASHBOARD_DAYS``. A row with no due journal is drawn by its
+        list and its date.
 
         An empty week returns an **empty payload**, not ``None``: "nothing due
         in the next seven days" is an answer this section gives, and the card
@@ -276,7 +277,7 @@ class HomeDashboardService:
         upcoming = await self.task_read_service.read_models_for_upcoming_window(
             user_id, now=moment, timezone=tz
         )
-        return tasks_section_for(journal_only_upcoming(upcoming))
+        return tasks_section_for(upcoming)
 
     async def _load_upcoming_dates(
         self,

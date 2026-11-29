@@ -359,8 +359,8 @@ class DashboardTaskSchema(BaseModel):
     """One task due this week, as a row renders it (**W22**–**W27**).
 
     Less than the task resource `GET /api/tasks/{id}` returns, deliberately.
-    Every task here is not done, has not lapsed and is due in a journal that was
-    not cancelled — those are the section's entry conditions — so a `status`, a
+    Every task here is not done, has not lapsed and is not due in a cancelled
+    journal — those are the section's entry conditions — so a `status`, a
     `lapsed` flag or a cancelled marker would be a constant on the wire inviting
     a surface to branch on it. The creating and intermediate journals are left
     out for the plainer reason that no row draws them.
@@ -376,14 +376,19 @@ class DashboardTaskSchema(BaseModel):
         ),
     )
     text: str = Field(..., description="The commitment, as the user wrote it")
-    due_journal: DashboardTaskJournalSchema = Field(
-        ..., description="The journal it is due in — the row's link and its date"
+    due_journal: DashboardTaskJournalSchema | None = Field(
+        ...,
+        description=(
+            "The journal it is due in — the row's link and its date — or null "
+            "for a task on a list dated by its own due date"
+        ),
     )
     days_away: int = Field(
         ...,
         description=(
             "How many days from the window's first day the task is due, `0` "
-            "meaning today — including a task due in a journal that is under "
+            "meaning today and negative for an overdue list task, counted back "
+            "to its date — including a task due in a journal that is under "
             "way, which is due today until the journal ends, though its "
             "`due_journal.date` is the day the journal started. The window's "
             "first day is `meta.anchor.date`, so a "
@@ -724,10 +729,14 @@ def _dashboard_task(task: DashboardTask) -> DashboardTaskSchema:
     return DashboardTaskSchema(
         task_id=task.task_id,
         text=task.text,
-        due_journal=DashboardTaskJournalSchema(
-            id=task.due_journal.id,
-            title=task.due_journal.title,
-            date=task.due_journal.date,
+        due_journal=(
+            None
+            if task.due_journal is None
+            else DashboardTaskJournalSchema(
+                id=task.due_journal.id,
+                title=task.due_journal.title,
+                date=task.due_journal.date,
+            )
         ),
         days_away=task.days_away,
         flagged=task.flagged,

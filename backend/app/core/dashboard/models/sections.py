@@ -186,9 +186,8 @@ class DashboardTask:
     material no dashboard row shows. A field that is always the same value
     invites a surface to branch on it.
 
-    ``task_list`` and ``overdue`` are the deliberate exception: constant only
-    until ITER21-004 widens the selection to list tasks, they are carried now
-    so the row's shape does not change when its selection does.
+    ``task_list`` and ``overdue`` are what a list task's row adds: the list it
+    names and links, and the overdue marker.
 
     The field types it keeps are the tasks domain's own ``TaskJournalRef``,
     ``TaskListRef`` and ``TaskContactRef``, reused rather than re-declared:
@@ -200,29 +199,29 @@ class DashboardTask:
         text: The commitment, as the user wrote it (**W23**)
         due_journal: The journal it is due in — id and title for the link
             (**W26**), and the date **already resolved in the acting user's
-            timezone**. ``cancelled`` on it is always false here: a cancelled
-            due journal lapses its task, and a lapsed task is not in this
-            section.
+            timezone** — or ``None`` for a list task dated by its own due
+            date. ``cancelled`` on it is always false here: a cancelled due
+            journal lapses a journal-only task and leaves a list task undated,
+            and neither is in this section.
         days_away: How many days from the window's first day the task is
-            placed — its due journal's date, or today for one whose due
-            journal is under way — ``0`` meaning today. The material the relative chip is drawn
+            placed — its date, or today for one whose due journal is under
+            way — ``0`` meaning today and negative for an overdue task. The
+            material the relative chip is drawn
             from (**W25**), published rather than left to be derived: the
             window's first day is the page's anchor, and a browser subtracting
             dates in its own zone can land a day out near midnight.
         flagged: Whether the task is flagged; a row marks it
         icon: The task's icon key, drawn beside its text, or ``None``
         task_list: The list the task is on, which a row names and links, or
-            ``None``. Always ``None`` until ITER21-004 lets list tasks onto the
-            card — the selection is journal-only — and carried now so that
-            change is a selection change alone.
-        overdue: Whether a list task is past its date. Always ``False`` until
-            list tasks join the card, for the same reason.
+            ``None`` for a journal-only task
+        overdue: Whether a list task is past its date; overdue rows lead the
+            section
         contacts: The people the task references, in link order (**W27**)
     """
 
     task_id: int
     text: str
-    due_journal: TaskJournalRef
+    due_journal: TaskJournalRef | None
     days_away: int
     flagged: bool
     icon: TaskIcon | None

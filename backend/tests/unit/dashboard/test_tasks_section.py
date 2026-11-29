@@ -42,6 +42,7 @@ from core_shared.models.tasks import (
 )
 
 from app.core.dashboard.services.tasks_section import tasks_section_for
+from tests.unit.tasks.task_doubles import TASK_LIST_ID, make_list_task
 
 pytestmark = pytest.mark.unit
 
@@ -126,6 +127,7 @@ class TestTheRowARowDraws:
         )
 
         (row,) = section.tasks
+        assert row.due_journal is not None
         assert row.due_journal.id == 912
         assert row.due_journal.title == "Monday standup"
         assert row.due_journal.date == datetime.date(2026, 8, 13)
@@ -211,7 +213,6 @@ class TestTheRowsFlagIconListAndOverdue:
         assert row.overdue is False
 
     def test_the_list_and_overdue_are_the_models(self) -> None:
-        """Ready for ITER21-004, which lets list tasks onto the card."""
         packing = TaskListRef(id=5, name="Packing", icon=None, archived=False)
         journal_only = make_model(12, due_date=TODAY)
         model = replace(
@@ -227,6 +228,72 @@ class TestTheRowsFlagIconListAndOverdue:
 
         assert row.task_list is packing
         assert row.overdue is True
+
+
+PACKING = TaskListRef(id=TASK_LIST_ID, name="Packing", icon=None, archived=False)
+
+
+def make_list_model(
+    task_id: int,
+    *,
+    due_date: datetime.date | None = None,
+    journal_day: datetime.date | None = None,
+) -> TaskReadModel:
+    """A list task's read model, dated by a due date or a due journal."""
+    due_journal = (
+        None
+        if journal_day is None
+        else TaskJournalRef(
+            id=950 + task_id,
+            title=f"list journal {task_id}",
+            date=journal_day,
+            last_day=journal_day,
+            cancelled=False,
+        )
+    )
+    return build_task_read_model(
+        task=make_list_task(
+            task_id=task_id,
+            due_date=due_date,
+            due_journal_id=None if due_journal is None else due_journal.id,
+        ),
+        creating_journal=None,
+        due_journal=due_journal,
+        intermediate_journals=[],
+        contacts=[],
+        task_list=PACKING,
+        today=TODAY,
+    )
+
+
+class TestAListTasksRow:
+    """A list task's row: its list, its date, and no due journal unless it has one."""
+
+    def test_a_due_date_row_has_no_due_journal_and_counts_to_its_date(self) -> None:
+        (row,) = tasks_section_for(
+            selected(make_list_model(3, due_date=TODAY + datetime.timedelta(days=2)))
+        ).tasks
+
+        assert row.due_journal is None
+        assert row.task_list == PACKING
+        assert row.days_away == 2
+        assert row.overdue is False
+
+    def test_an_overdue_row_counts_back_to_its_date(self) -> None:
+        (row,) = tasks_section_for(
+            selected(make_list_model(3, due_date=TODAY - datetime.timedelta(days=3)))
+        ).tasks
+
+        assert row.overdue is True
+        assert row.days_away == -3
+
+    def test_a_row_due_in_a_journal_keeps_the_journal(self) -> None:
+        day = TODAY + datetime.timedelta(days=4)
+        (row,) = tasks_section_for(selected(make_list_model(3, journal_day=day))).tasks
+
+        assert row.due_journal is not None
+        assert row.due_journal.date == day
+        assert row.task_list == PACKING
 
 
 class TestDaysAway:
@@ -265,6 +332,7 @@ class TestDaysAway:
 
         (row,) = section.tasks
         assert row.days_away == 0
+        assert row.due_journal is not None
         assert row.due_journal.date == TODAY - datetime.timedelta(days=2)
 
     def test_it_is_counted_from_the_window_and_not_from_the_machines_today(

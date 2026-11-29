@@ -1121,9 +1121,9 @@ The pieces:
   window reaching back `OVERDUE_DASHBOARD_DAYS` (an overdue list task stays that long), a
   journal-only task by its due journal overlapping the window alone — against an
   `UpcomingTaskBounds` built by `upcoming_task_bounds`, so `GET /api/tasks/upcoming` and
-  `list_upcoming_tasks` list them. The dashboard card and today's briefing still narrow the answer
-  to journal-only tasks through `journal_only_upcoming`, since they describe a task by its due
-  journal. The past-day read (`find_tasks_due_in_journals`) is **journal-only** in SQL
+  `list_upcoming_tasks` list them, and so does the dashboard's tasks card. Today's briefing still
+  narrows the answer to journal-only tasks through `journal_only_upcoming`, since it describes a
+  task by its due journal. The past-day read (`find_tasks_due_in_journals`) is **journal-only** in SQL
   (`task_list_id IS NULL`).
   The journal list's due-task count does include list tasks. It is **read-only** — no `@transactional`, no lock, no domain event — because
   a read that opened a unit of work would hold a transaction for the length of a page render.
