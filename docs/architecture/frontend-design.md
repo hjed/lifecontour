@@ -924,9 +924,9 @@ Tasks and lists carry an optional icon from a fixed set (`TASK_ICONS`,
   dot; promote a tile item to `ui/` if a second picker needs one.
 - **Search** is a trimmed, case-insensitive substring of the name
   (`filterTaskIcons`), in published order, and never hides **No icon**.
-- **Browser coverage** runs against `/e2e-harness/task-icon-picker` (see
-  *E2E harness routes* in [`testing-strategy.md`](./testing-strategy.md)), until
-  the list form's own E2E takes it over.
+- **Browser coverage** is the list form's E2E (`task-lists.spec.ts`, *List
+  form*): search, keyboard, scrolling and the 390px layout, in the dialog the
+  picker ships in.
 
 #### Creating a task
 
