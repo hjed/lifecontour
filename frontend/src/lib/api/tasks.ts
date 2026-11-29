@@ -1064,7 +1064,9 @@ function removeTaskFromDashboards(
  * what it is given and never re-sorts, and this only decides where a row the
  * user did not really remove goes back. `days_away` stands in for the due date
  * because it is a monotonic function of it within one window, and it is what
- * the payload publishes.
+ * the payload publishes. Overdue rows fit the same comparison: they are placed
+ * on their own past dates, so their `days_away` is negative and "oldest first"
+ * is ascending too.
  */
 function restoredRowIndex(
   tasks: readonly HomeDashboardTask[],

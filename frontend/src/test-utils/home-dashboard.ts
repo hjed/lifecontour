@@ -59,6 +59,8 @@ export function dashboardTaskFixture(
     contacts: [],
     flagged: false,
     icon: null,
+    task_list: null,
+    overdue: false,
     ...overrides,
   };
 }

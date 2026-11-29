@@ -174,6 +174,8 @@ const A_TASK: HomeDashboardTask = {
   contacts: [],
   flagged: false,
   icon: null,
+  task_list: null,
+  overdue: false,
 };
 
 function populatedDashboard(): HomeDashboardResponse {
@@ -921,6 +923,8 @@ describe('HomePage — the dashboard shell', () => {
       contacts: [],
       flagged: false,
       icon: null,
+      task_list: null,
+      overdue: false,
     };
 
     function respondWithTasks() {

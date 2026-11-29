@@ -1987,10 +1987,9 @@ elements are numbered **W1**–**W33**.
     the repo's pinned-zone jest environment. It draws the row idiom
     `AgendaEntryRow` and `JournalTaskRow` share (**W22**), the commitment as a
     prominent **non-link** line (**W23** — a task has no detail route), the
-    colour-coded due chip (**W25**, a `<time>` whose `dateTime` carries
-    `due_journal.date` even where the words read `Today`, so the
-    specification's *"shows the due journal's date"* and W25's relative label
-    are both satisfied), the *"Due in ‹journal›"* link (**W26**)
+    colour-coded due chip (**W25**, a `<time>` whose `dateTime` carries the
+    day the server placed the task on even where the words read `Today`), the
+    *"On ‹list›"* and *"Due in ‹journal›"* links (**W26**)
     and each linked contact as a `ContactAvatar` beside their `name` (**W27**;
     note `name`, not the journal surface's `display_name` — a known divergence
     recorded on the wire). Zero contacts renders nothing at all. The task's
@@ -1998,13 +1997,18 @@ elements are numbered **W1**–**W33**.
     (`TaskFlagMarker`) first in the right-hand cluster, as on the journal and
     list rows; the payload's `flagged` and `icon` are required on
     `HomeDashboardTask`. They are shown, never edited, here.
-  - **A row may have no due journal.** `HomeDashboardTask.due_journal` is
-    nullable for a task on a list with no due journal. Today's selection is
-    journal-only, so the server still sends one on every row; the type admits
-    the list task so the card cannot crash on the first one. Such a row keeps
-    its text, contacts and action, draws no chip and no *"Due in"* line, and
-    takes a neutral accent bar. `dueChipLabel` takes the narrowed
-    `HomeDashboardDueTask`, so a chip cannot be labelled for a row without one.
+  - **List tasks and the placed day** (ITER21-004 Phase 2, wireframe gap 24).
+    `HomeDashboardTask` carries `task_list` and `overdue`, which the wire
+    has sent since ITER21-001 Phase 15. The chip's day is `placedDay` — the
+    window's first day (`tasks.data.window.start_date`, handed to the row
+    by the card) moved on by `days_away` — so a list task with only a due
+    date, a task due in a journal under way and an overdue task (negative
+    `days_away`) are all dated by one rule without a clock. `rowTone` picks
+    the bar and chip together: destructive when overdue, keyed to the due
+    journal when there is one, neutral otherwise — literal classes only. A
+    list task draws *"On ‹list›"* linking `/tasks/{id}` (44px tall on
+    phones), an overdue one a destructive **Overdue** badge whose wording is
+    `OVERDUE_MARKER` from `lib/task-display`, shared with the list page.
   - **The action arrives as a slot**, mounted by the card rather than by the
     row. It is the one thing here that writes, so keeping it outside is what
     lets the row stay pure and be asserted without a query client;

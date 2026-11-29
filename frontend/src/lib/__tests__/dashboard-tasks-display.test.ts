@@ -1,11 +1,11 @@
 /**
  * The tasks section's wording and colour rules (**W22**, **W25**).
  *
- * Pure functions, asserted without rendering anything. Two product rules live
- * here rather than in the row: the chip is **relative first and absolute
- * after**, and the accent colour is keyed to the *due journal* rather than to
- * how soon the task falls due — which is the one thing **W25** rules out in
- * terms.
+ * Pure functions, asserted without rendering anything. The product rules live
+ * here rather than in the row: the chip names the day the server **placed**
+ * the task on, **relative first and absolute after**; and the row's colour
+ * says it is overdue, or is keyed to its *due journal* rather than to how soon
+ * the task falls due — which is the one thing **W25** rules out in terms.
  */
 
 import {
@@ -14,62 +14,136 @@ import {
   dueAccentClassName,
   dueChipClassName,
   dueChipLabel,
+  placedDay,
+  rowTone,
   showAllDueLabel,
   taskTextId,
 } from '@/lib/dashboard-tasks-display';
-import type { HomeDashboardDueTask } from '@/lib/api/home-dashboard';
+import type { HomeDashboardTask } from '@/lib/api/home-dashboard';
+import type { TaskListRef } from '@/types/task-lists';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-/** A row as the payload sends one, with only the two fields a chip reads. */
-function task(daysAway: number, dueDate: string): HomeDashboardDueTask {
+/** The window's first day these rows count `days_away` from. */
+const WINDOW_START = '2026-07-29';
+
+/** A row as the payload sends one: due in a journal, `daysAway` in. */
+function task(
+  daysAway: number,
+  overrides: Partial<HomeDashboardTask> = {}
+): HomeDashboardTask {
   return {
     task_id: 1,
     text: 'Send the deposit',
-    due_journal: { id: 7, title: 'Friday', date: dueDate },
+    due_journal: { id: 7, title: 'Friday', date: '2026-07-29' },
     days_away: daysAway,
     contacts: [],
     flagged: false,
     icon: null,
+    task_list: null,
+    overdue: false,
+    ...overrides,
   };
 }
 
+const HOUSE: TaskListRef = {
+  id: 3,
+  name: 'House',
+  icon: null,
+  archived: false,
+};
+
+describe('placedDay', () => {
+  it('is the window’s first day moved on by days_away', () => {
+    expect(placedDay(task(2), WINDOW_START)).toBe('2026-07-31');
+  });
+
+  it('crosses a month end as a calendar day', () => {
+    expect(placedDay(task(4), WINDOW_START)).toBe('2026-08-02');
+  });
+
+  it('goes back for an overdue task, placed on its own past date', () => {
+    expect(placedDay(task(-3), WINDOW_START)).toBe('2026-07-26');
+  });
+
+  /**
+   * The day is the one the server *placed* the task on, not its due journal's
+   * date: a task due in a journal that is under way is placed on today.
+   */
+  it('ignores the due journal’s own date', () => {
+    const underWay = task(0, {
+      due_journal: { id: 7, title: 'Trip', date: '2026-07-27' },
+    });
+    expect(placedDay(underWay, WINDOW_START)).toBe(WINDOW_START);
+  });
+});
+
 describe('dueChipLabel', () => {
   it('reads Today on the window’s first day', () => {
-    expect(dueChipLabel(task(0, '2026-07-29'))).toBe('Today');
+    expect(dueChipLabel(task(0), WINDOW_START)).toBe('Today');
   });
 
   it('reads Tomorrow on the day after it', () => {
-    expect(dueChipLabel(task(1, '2026-07-30'))).toBe('Tomorrow');
+    expect(dueChipLabel(task(1), WINDOW_START)).toBe('Tomorrow');
   });
 
   it.each([
-    [2, '2026-08-01', 'Sat 1 Aug'],
-    [7, '2026-08-05', 'Wed 5 Aug'],
+    [3, 'Sat 1 Aug'],
+    [7, 'Wed 5 Aug'],
   ])(
     'falls back to a short absolute form at %i days away',
-    (daysAway, dueDate, expected) => {
-      expect(dueChipLabel(task(daysAway, dueDate))).toBe(expected);
+    (daysAway, expected) => {
+      expect(dueChipLabel(task(daysAway), WINDOW_START)).toBe(expected);
     }
   );
 
-  /**
-   * The relative half is decided by `days_away` and the absolute half is read
-   * off `due_journal.date`, and **neither is worked out here**.
-   *
-   * `days_away` counts from the window's first day, which the server resolved
-   * in the user's configured zone, and `due_journal.date` is a calendar day it
-   * resolved in the same zone. A chip that subtracted one from the browser's
-   * today would be right most of the time and wrong in the hours that matter —
-   * pinned against a real browser clock in
-   * `DashboardTaskRow.timezone.test.tsx`. What this test can pin is that the
-   * two inputs are used *independently*: a payload whose date disagrees with
-   * its offset still labels itself from the offset.
-   */
-  it('trusts days_away over the due date, and consults no clock', () => {
-    // A date three months off, sent with days_away 0. Anything deriving the
-    // label from the date would say "Fri 30 Oct".
-    expect(dueChipLabel(task(0, '2026-10-30'))).toBe('Today');
+  /** An overdue chip names its day; the marker beside it says it is late. */
+  it.each([
+    [-1, 'Tue 28 Jul'],
+    [-6, 'Thu 23 Jul'],
+  ])(
+    'names an overdue task’s own date at %i days away, never relatively',
+    (daysAway, expected) => {
+      expect(
+        dueChipLabel(task(daysAway, { overdue: true }), WINDOW_START)
+      ).toBe(expected);
+    }
+  );
+
+  it('labels a list task with no due journal from its placed day', () => {
+    const dueDated = task(3, { due_journal: null, task_list: HOUSE });
+    expect(dueChipLabel(dueDated, WINDOW_START)).toBe('Sat 1 Aug');
+  });
+});
+
+describe('rowTone', () => {
+  it('keys a task due in a journal to that journal’s colour', () => {
+    expect(rowTone(task(2))).toEqual({
+      accent: dueAccentClassName(7),
+      chip: dueChipClassName(7),
+    });
+  });
+
+  it('draws a list task with no due journal neutrally', () => {
+    expect(rowTone(task(2, { due_journal: null, task_list: HOUSE }))).toEqual({
+      accent: 'bg-muted-foreground/40',
+      chip: 'border-border text-muted-foreground',
+    });
+  });
+
+  it.each([
+    ['due in a journal', { id: 7, title: 'Friday', date: '2026-07-27' }],
+    ['with a due date', null],
+  ])('draws an overdue task %s as destructive', (_, dueJournal) => {
+    const overdue = task(-2, {
+      overdue: true,
+      task_list: HOUSE,
+      due_journal: dueJournal,
+    });
+    expect(rowTone(overdue)).toEqual({
+      accent: 'bg-destructive',
+      chip: 'border-destructive text-destructive',
+    });
   });
 });
 
