@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * The list form: one dialog that creates a list, with its name and an
- * optional icon.
+ * The list form: one dialog that creates a list, or renames one and sets or
+ * clears its icon.
  *
  * It follows the task dialogs' rules (`RetargetTaskDialog`, `CreateTaskDialog`):
  *
@@ -44,23 +44,37 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import { useCreateTaskList } from '@/lib/api/task-lists';
+import { useCreateTaskList, useUpdateTaskList } from '@/lib/api/task-lists';
 import { UI_TEXT } from '@/lib/constants';
 import {
+  listChanges,
   taskListFormSchema,
+  type TaskListFormStart,
   type TaskListFormValues,
 } from '@/lib/task-list-form';
 import type { TaskListResource } from '@/types/task-lists';
 
-export type TaskListFormSubject = {
-  readonly kind: 'create';
-  readonly onCreated: (list: TaskListResource) => void;
-};
+export type TaskListFormSubject =
+  | {
+      readonly kind: 'create';
+      readonly onCreated: (list: TaskListResource) => void;
+    }
+  | {
+      readonly kind: 'edit';
+      readonly list: {
+        readonly id: string;
+        readonly attributes: TaskListFormStart;
+      };
+    };
+
+/** Where focus starts: the header's Rename and Change icon open on each. */
+export type TaskListFormFocus = 'name' | 'icon';
 
 interface TaskListFormDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly subject: TaskListFormSubject;
+  readonly initialFocus?: TaskListFormFocus | undefined;
 }
 
 const COPY = {
@@ -70,7 +84,16 @@ const COPY = {
     submit: 'Create list',
     submitting: 'Creating…',
   },
+  edit: {
+    title: 'Edit list',
+    description: "Change the list's name or icon.",
+    submit: 'Save',
+    submitting: 'Saving…',
+  },
 } as const;
+
+/** The radio "No icon" included: the picker always has one checked. */
+const CHOSEN_ICON = '[role="radio"][aria-checked="true"]';
 
 /** Every target here is 44px on a phone. */
 const PHONE_TARGET = 'max-sm:h-11';
@@ -79,6 +102,7 @@ export function TaskListFormDialog({
   open,
   onOpenChange,
   subject,
+  initialFocus = 'name',
 }: TaskListFormDialogProps) {
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -122,11 +146,7 @@ export function TaskListFormDialog({
             document.activeElement instanceof HTMLElement
               ? document.activeElement
               : null;
-          const name = contentRef.current?.querySelector('input[name="name"]');
-          if (name instanceof HTMLInputElement) {
-            name.focus();
-            name.select();
-          }
+          focusOnOpen(contentRef.current, initialFocus);
         }}
         onCloseAutoFocus={event => {
           event.preventDefault();
@@ -166,25 +186,88 @@ interface TaskListFormProps {
   readonly onDone: () => void;
 }
 
+function focusOnOpen(
+  content: HTMLElement | null,
+  initialFocus: TaskListFormFocus
+): void {
+  if (initialFocus === 'icon') {
+    const chosen = content?.querySelector(CHOSEN_ICON);
+    if (chosen instanceof HTMLElement) chosen.focus();
+    return;
+  }
+  const name = content?.querySelector('input[name="name"]');
+  if (name instanceof HTMLInputElement) {
+    name.focus();
+    name.select();
+  }
+}
+
+/**
+ * Saves the form for its subject: a create, or an update naming only what
+ * moved since the form opened (`start`). An unchanged edit is saved by
+ * sending nothing.
+ */
+function useSaveList(subject: TaskListFormSubject, start: TaskListFormValues) {
+  const createList = useCreateTaskList();
+  const updateList = useUpdateTaskList();
+
+  const save = (
+    { name, icon }: TaskListFormValues,
+    settled: { onSaved: () => void; onFailed: () => void }
+  ) => {
+    if (subject.kind === 'create') {
+      createList.mutate(icon ? { name, icon } : { name }, {
+        onSuccess: answer => {
+          subject.onCreated(answer.data);
+          settled.onSaved();
+        },
+        onError: settled.onFailed,
+      });
+      return;
+    }
+
+    const changes = listChanges(subject.list.id, start, {
+      name,
+      icon,
+    });
+    if (!changes) {
+      settled.onSaved();
+      return;
+    }
+    updateList.mutate(changes, {
+      onSuccess: settled.onSaved,
+      onError: settled.onFailed,
+    });
+  };
+
+  return { save, isPending: createList.isPending || updateList.isPending };
+}
+
+function startingValues(subject: TaskListFormSubject): TaskListFormValues {
+  if (subject.kind === 'create') return { name: '', icon: null };
+  const { name, icon } = subject.list.attributes;
+  return { name, icon };
+}
+
 function TaskListForm({ subject, onSavingChange, onDone }: TaskListFormProps) {
+  // Fixed for the opening: a refetch of the list while the form is open must
+  // not turn the user's untouched name or icon into a change.
+  const [start] = useState(() => startingValues(subject));
   const form = useForm<TaskListFormValues>({
     resolver: zodResolver(taskListFormSchema),
-    defaultValues: { name: '', icon: null },
+    defaultValues: start,
   });
-  const createList = useCreateTaskList();
+  const { save, isPending } = useSaveList(subject, start);
   const copy = COPY[subject.kind];
 
-  const settle = () => onSavingChange(false);
-
-  const onSubmit = ({ name, icon }: TaskListFormValues) => {
+  const onSubmit = (values: TaskListFormValues) => {
     onSavingChange(true);
-    createList.mutate(icon ? { name, icon } : { name }, {
-      onSuccess: answer => {
-        settle();
-        subject.onCreated(answer.data);
+    save(values, {
+      onSaved: () => {
+        onSavingChange(false);
         onDone();
       },
-      onError: settle,
+      onFailed: () => onSavingChange(false),
     });
   };
 
@@ -206,7 +289,7 @@ function TaskListForm({ subject, onSavingChange, onDone }: TaskListFormProps) {
                   {...field}
                   autoComplete='off'
                   placeholder='e.g. Groceries'
-                  disabled={createList.isPending}
+                  disabled={isPending}
                   className={PHONE_TARGET}
                 />
               </FormControl>
@@ -221,7 +304,7 @@ function TaskListForm({ subject, onSavingChange, onDone }: TaskListFormProps) {
             <TaskIconPicker
               value={field.value}
               onChange={field.onChange}
-              disabled={createList.isPending}
+              disabled={isPending}
             />
           )}
         />
@@ -230,18 +313,14 @@ function TaskListForm({ subject, onSavingChange, onDone }: TaskListFormProps) {
             <Button
               type='button'
               variant='outline'
-              disabled={createList.isPending}
+              disabled={isPending}
               className={PHONE_TARGET}
             >
               Cancel
             </Button>
           </DialogClose>
-          <Button
-            type='submit'
-            disabled={createList.isPending}
-            className={PHONE_TARGET}
-          >
-            {createList.isPending ? copy.submitting : copy.submit}
+          <Button type='submit' disabled={isPending} className={PHONE_TARGET}>
+            {isPending ? copy.submitting : copy.submit}
           </Button>
         </DialogFooter>
       </form>

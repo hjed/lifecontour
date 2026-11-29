@@ -19,6 +19,7 @@ import { createMockTaskList } from '@/test-utils/tasks';
 import type { TaskListResource } from '@/types/task-lists';
 import {
   TaskListFormDialog,
+  type TaskListFormFocus,
   type TaskListFormSubject,
 } from '../TaskListFormDialog';
 
@@ -26,7 +27,13 @@ jest.mock('@/lib/constants', () => jest.requireActual('@/lib/constants'));
 
 const CREATED = createMockTaskList({ id: '12', name: 'Groceries' });
 
-function Host({ subject }: { readonly subject: TaskListFormSubject }) {
+function Host({
+  subject,
+  initialFocus,
+}: {
+  readonly subject: TaskListFormSubject;
+  readonly initialFocus?: TaskListFormFocus;
+}) {
   const [open, setOpen] = useState(true);
   return (
     <>
@@ -37,16 +44,20 @@ function Host({ subject }: { readonly subject: TaskListFormSubject }) {
         open={open}
         onOpenChange={setOpen}
         subject={subject}
+        initialFocus={initialFocus}
       />
     </>
   );
 }
 
-function renderDialog(subject: TaskListFormSubject) {
+function renderDialog(
+  subject: TaskListFormSubject,
+  initialFocus?: TaskListFormFocus
+) {
   const user = userEvent.setup();
   const view = render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <Host subject={subject} />
+      <Host subject={subject} initialFocus={initialFocus} />
     </QueryClientProvider>
   );
   return { user, ...view };
@@ -361,6 +372,178 @@ describe('TaskListFormDialog', () => {
 
       await user.click(screen.getByRole('button', { name: 'Close' }));
 
+      await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+    });
+  });
+
+  describe('editing a list', () => {
+    const PACKING = createMockTaskList({ name: 'Packing', icon: 'luggage' });
+    const edit = (list: TaskListResource = PACKING) =>
+      ({ kind: 'edit', list }) as const;
+    const saveButton = () => screen.getByRole('button', { name: 'Save' });
+    const updated = () =>
+      mockApiResponse({ data: createMockTaskList({ name: 'Camping' }) });
+
+    it('opens on the list as it stands', () => {
+      answer(updated);
+      renderDialog(edit());
+
+      expect(screen.getByRole('dialog', { name: 'Edit list' })).toBeVisible();
+      expect(nameField()).toHaveValue('Packing');
+      expect(screen.getByRole('radio', { name: 'Luggage' })).toBeChecked();
+    });
+
+    it.each<
+      [
+        string,
+        (user: ReturnType<typeof userEvent.setup>) => Promise<void>,
+        object,
+      ]
+    >([
+      [
+        'a rename',
+        async user => {
+          await user.clear(nameField());
+          await user.type(nameField(), 'Camping');
+        },
+        { name: 'Camping' },
+      ],
+      [
+        'a new icon',
+        async user => {
+          await user.click(screen.getByRole('radio', { name: 'Tent' }));
+        },
+        { icon: 'tent' },
+      ],
+      [
+        'a cleared icon',
+        async user => {
+          await user.click(screen.getByRole('radio', { name: 'No icon' }));
+        },
+        { icon: null },
+      ],
+      [
+        'both at once',
+        async user => {
+          await user.clear(nameField());
+          await user.type(nameField(), 'Camping');
+          await user.click(screen.getByRole('radio', { name: 'Tent' }));
+        },
+        { name: 'Camping', icon: 'tent' },
+      ],
+    ])('sends only %s, then closes', async (_case, change, attributes) => {
+      const fetchMock = answer(updated);
+      const { user } = renderDialog(edit());
+
+      await change(user);
+      await user.click(saveButton());
+
+      await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/task-lists/7');
+      expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method).toBe(
+        'PATCH'
+      );
+      expect(sentBody(fetchMock)).toEqual({
+        data: { type: 'task-lists', id: '7', attributes },
+      });
+    });
+
+    it('changes only what the user changed when the list moved meanwhile', async () => {
+      const fetchMock = answer(updated);
+      const user = userEvent.setup();
+      const queryClient = createTestQueryClient();
+      const dialogFor = (list: TaskListResource) => (
+        <QueryClientProvider client={queryClient}>
+          <TaskListFormDialog
+            open
+            onOpenChange={jest.fn()}
+            subject={edit(list)}
+          />
+        </QueryClientProvider>
+      );
+      const { rerender } = render(dialogFor(PACKING));
+
+      rerender(
+        dialogFor(
+          createMockTaskList({
+            ...PACKING.attributes,
+            name: 'Renamed elsewhere',
+          })
+        )
+      );
+      await user.click(screen.getByRole('radio', { name: 'Tent' }));
+      await user.click(saveButton());
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(sentBody(fetchMock)).toEqual({
+        data: { type: 'task-lists', id: '7', attributes: { icon: 'tent' } },
+      });
+    });
+
+    it('closes without a request when nothing changed', async () => {
+      const fetchMock = answer(updated);
+      const { user } = renderDialog(edit());
+
+      await user.click(saveButton());
+
+      await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('focuses and selects the name to rename', () => {
+      answer(updated);
+      renderDialog(edit(), 'name');
+
+      expect(nameField()).toHaveFocus();
+      const field = nameField() as HTMLInputElement;
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, 7]);
+    });
+
+    it('focuses the chosen icon to change it', () => {
+      answer(updated);
+      renderDialog(edit(), 'icon');
+
+      expect(screen.getByRole('radio', { name: 'Luggage' })).toHaveFocus();
+    });
+
+    it('focuses "No icon" to change the icon of a list that has none', () => {
+      answer(updated);
+      renderDialog(edit(createMockTaskList({ icon: null })), 'icon');
+
+      expect(screen.getByRole('radio', { name: 'No icon' })).toHaveFocus();
+    });
+
+    it('discards an edit on Cancel, and opens on the list again', async () => {
+      const fetchMock = answer(updated);
+      const { user } = renderDialog(edit());
+
+      await user.clear(nameField());
+      await user.type(nameField(), 'Camping');
+      await user.click(screen.getByRole('radio', { name: 'Tent' }));
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+
+      await user.click(screen.getByRole('button', { name: 'Open the form' }));
+
+      expect(nameField()).toHaveValue('Packing');
+      expect(screen.getByRole('radio', { name: 'Luggage' })).toBeChecked();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('cannot be closed while the save is in flight', async () => {
+      const request = held();
+      answer(request.respond);
+      const { user } = renderDialog(edit());
+
+      await user.click(screen.getByRole('radio', { name: 'Tent' }));
+      await user.click(saveButton());
+
+      expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+      await user.keyboard('{Escape}');
+      expect(dialog()).toBeVisible();
+
+      request.release(updated());
       await waitFor(() => expect(dialog()).not.toBeInTheDocument());
     });
   });
