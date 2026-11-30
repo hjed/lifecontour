@@ -27,6 +27,7 @@ import { createElement, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { QUERY_CLIENT_DEFAULT_OPTIONS } from '@/lib/query-client-options';
 import { createQueryTestHarness, mockApiResponse } from '@/test-utils';
+import { createMockTaskListSummary } from '@/test-utils/tasks';
 import type {
   TaskListResource,
   TaskListResponse,
@@ -74,10 +75,14 @@ function summary(
   name: string,
   openTaskCount: number
 ): TaskListSummaryResource {
-  const { attributes, ...rest } = list(id, name);
   return {
-    ...rest,
-    attributes: { ...attributes, open_task_count: openTaskCount },
+    ...createMockTaskListSummary({
+      id,
+      name,
+      position: Number(id),
+      open_task_count: openTaskCount,
+    }),
+    links: { self: `/api/task-lists/${id}` },
   };
 }
 

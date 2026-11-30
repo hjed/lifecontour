@@ -9,6 +9,8 @@ import type {
   TaskListAttributes,
   TaskListRef,
   TaskListResource,
+  TaskListSummaryAttributes,
+  TaskListSummaryResource,
 } from '@/types/task-lists';
 
 type ResourceOverrides<A> = Partial<A> & { id?: string };
@@ -91,4 +93,14 @@ export function createMockTaskList(
       ...attributes,
     },
   };
+}
+
+/** List 7, "Packing", as the listing answers it: active, no icon, nothing open. */
+export function createMockTaskListSummary(
+  partial?: ResourceOverrides<TaskListSummaryAttributes>
+): TaskListSummaryResource {
+  const { open_task_count = 0, ...rest } = partial ?? {};
+  const { attributes, ...list } = createMockTaskList(rest);
+
+  return { ...list, attributes: { ...attributes, open_task_count } };
 }

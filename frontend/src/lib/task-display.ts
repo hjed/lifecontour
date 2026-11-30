@@ -12,9 +12,13 @@
  * function is what lets a test assert that without rendering anything.
  */
 
-import { formatIsoDayMonth } from '@/lib/date-utils';
+import { formatIsoDayMonth, formatIsoShortWeekdayDate } from '@/lib/date-utils';
 import { LapseReason, TaskLinkRole, TaskStatus } from '@/types/tasks';
-import type { TaskAttributes, TaskReadAttributes } from '@/types/tasks';
+import type {
+  ListTaskReadResource,
+  TaskAttributes,
+  TaskReadAttributes,
+} from '@/types/tasks';
 
 /** The two parts of a lapse marker: what it reads, and what it explains. */
 export interface LapseMarker {
@@ -422,4 +426,47 @@ export function openTasksSummary(
   return overdue > 0
     ? `${open.length} open · ${overdue} overdue`
     : `${open.length} open`;
+}
+
+/** How many of a list's open tasks a card on the Tasks overview shows. */
+export const TASK_LIST_PREVIEW_SIZE = 3;
+
+function dueWording({
+  due_date,
+  due_journal,
+}: ListTaskReadResource['attributes']): string | null {
+  if (due_journal) {
+    const when = due_journal.cancelled
+      ? 'journal cancelled'
+      : formatIsoShortWeekdayDate(due_journal.date);
+    return `${due_journal.title} · ${when}`;
+  }
+  return due_date ? formatIsoShortWeekdayDate(due_date) : null;
+}
+
+/**
+ * The one-line note under a list's name on a phone's Tasks overview, e.g.
+ * "Next: Water the garden · Mon 16 Nov" or "Oat milk, Coffee beans, Bread…".
+ *
+ * An overdue task is passed over for "Next", because the row's overdue line
+ * already counts it.
+ */
+export function listCardPreviewNote(
+  tasks: readonly ListTaskReadResource[]
+): string {
+  const open = tasks.filter(
+    task => task.attributes.status === TaskStatus.NOT_DONE
+  );
+  if (open.length === 0) return 'No open tasks';
+
+  for (const { attributes } of open) {
+    const due = attributes.overdue ? null : dueWording(attributes);
+    if (due) return `Next: ${attributes.text} · ${due}`;
+  }
+
+  const shown = open
+    .slice(0, TASK_LIST_PREVIEW_SIZE)
+    .map(task => task.attributes.text)
+    .join(', ');
+  return open.length > TASK_LIST_PREVIEW_SIZE ? `${shown}…` : shown;
 }
