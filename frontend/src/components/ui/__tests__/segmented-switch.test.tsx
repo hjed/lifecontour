@@ -50,6 +50,24 @@ describe('SegmentedSwitch', () => {
     ).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('can be named by a visible label', () => {
+    render(
+      <>
+        <span id='due-label'>Due (optional)</span>
+        <SegmentedSwitch<Destination>
+          labelledBy='due-label'
+          options={options}
+          value='list'
+          onChange={jest.fn()}
+        />
+      </>
+    );
+
+    expect(
+      screen.getByRole('group', { name: 'Due (optional)' })
+    ).toBeInTheDocument();
+  });
+
   it('names the panel an option controls', () => {
     renderSwitch();
 

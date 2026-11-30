@@ -10,16 +10,19 @@ export interface SegmentedSwitchOption<T extends string> {
   readonly controls?: string;
 }
 
-export interface SegmentedSwitchProps<T extends string> {
-  /** The group's accessible name. */
-  readonly label: string;
+/** The group's accessible name: a string, or the id of a visible label. */
+type SegmentedSwitchName =
+  | { readonly label: string; readonly labelledBy?: never }
+  | { readonly labelledBy: string; readonly label?: never };
+
+export type SegmentedSwitchProps<T extends string> = SegmentedSwitchName & {
   readonly options: readonly SegmentedSwitchOption<T>[];
   readonly value: T;
   readonly onChange: (value: T) => void;
   /** Holds the pressed option: the others refuse a press, as while saving. */
   readonly locked?: boolean;
   readonly className?: string;
-}
+};
 
 /**
  * A row of mutually exclusive `aria-pressed` buttons on a muted track: one
@@ -27,6 +30,7 @@ export interface SegmentedSwitchProps<T extends string> {
  */
 export function SegmentedSwitch<T extends string>({
   label,
+  labelledBy,
   options,
   value,
   onChange,
@@ -37,6 +41,7 @@ export function SegmentedSwitch<T extends string>({
     <div
       role='group'
       aria-label={label}
+      aria-labelledby={labelledBy}
       className={cn(
         'bg-muted grid auto-cols-fr grid-flow-col gap-1 rounded-lg p-1',
         className
