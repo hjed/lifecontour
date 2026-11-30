@@ -12,10 +12,13 @@
  * the attributes forbid extras, and the backend's defaults are no due, not
  * flagged, no icon and no contacts.
  *
- * **A new list is created first, then the task on it**, in one mutation that
- * finishes even if the form closes between them. If the task create fails,
- * the choice has already moved to the created list, so a retry makes no
- * second list.
+ * **A new list is created first, then the task on it.** If the task create
+ * fails, the choice has already moved to the created list, so a retry makes
+ * no second list.
+ *
+ * **A refusal is reported against the field that caused it**, and anything
+ * with no field is left to the hook's toast. A list-name refusal cannot
+ * happen: the name rule here is the backend's.
  *
  * **Busy is reported before the request leaves**, and idle again when the form
  * unmounts, for the reason `CreateTaskForm` gives.
@@ -23,7 +26,7 @@
 
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useState } from 'react';
 import { useForm, useWatch, type SubmitErrorHandler } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -32,6 +35,10 @@ import {
   ListTaskDueField,
   type ListTaskDue,
 } from '@/components/tasks/ListTaskDueField';
+import {
+  type SharedText,
+  useFollowSharedText,
+} from '@/components/tasks/shared-text';
 import { TaskFlagIconFields } from '@/components/tasks/TaskFlagIconFields';
 import {
   TaskContactsField,
@@ -47,14 +54,27 @@ import { FormField } from '@/components/ui/form';
 import { TaskFormFooter } from '@/components/tasks/TaskFormFooter';
 import { TaskFormShell } from '@/components/tasks/TaskFormShell';
 import { TaskTextField } from '@/components/tasks/TaskTextField';
+import { useFocusWhenIdle } from '@/components/tasks/use-focus-when-idle';
 import { useReportIdleOnLeave } from '@/components/tasks/use-report-idle-on-leave';
 import {
   ListCreatedTaskRefusedError,
+  TASK_DUE_DATE_IN_PAST,
   useCreateListTask,
   useCreateListTaskOnNewList,
   type NewListTaskAttributes,
 } from '@/lib/api/list-tasks';
-import { useTaskLists } from '@/lib/api/task-lists';
+import {
+  TASK_LIST_ARCHIVED,
+  TASK_LIST_NOT_FOUND,
+  useTaskLists,
+} from '@/lib/api/task-lists';
+import {
+  CONTACT_NOT_FOUND,
+  TASK_DUE_JOURNAL_NOT_FUTURE,
+  TaskApiError,
+  taskAnchorField,
+  taskValidationField,
+} from '@/lib/api/tasks';
 import { taskListFormSchema } from '@/lib/task-list-form';
 import { TASK_ICONS } from '@/types/task-icons';
 
@@ -126,6 +146,55 @@ function taskAttributes(
   };
 }
 
+type RefusedField = 'text' | 'list' | 'due' | 'contacts';
+
+/**
+ * Validation refusals by the field the backend names in `meta`. A `Map`, as
+ * in `CreateTaskForm`, because the key is a string the server chose.
+ */
+const FIELD_FOR_VALIDATION_ERROR = new Map<string, RefusedField>([
+  ['text', 'text'],
+  ['due_date', 'due'],
+  ['due_journal_id', 'due'],
+]);
+
+const FIELD_FOR_CODE = new Map<string, RefusedField>([
+  [TASK_DUE_DATE_IN_PAST, 'due'],
+  [TASK_DUE_JOURNAL_NOT_FUTURE, 'due'],
+  [CONTACT_NOT_FOUND, 'contacts'],
+  [TASK_LIST_NOT_FOUND, 'list'],
+  [TASK_LIST_ARCHIVED, 'list'],
+]);
+
+/** The field a refused create belongs against, or `null` for the toast alone. */
+function refusedField(error: TaskApiError): RefusedField | null {
+  if (taskAnchorField(error) === 'due') return 'due';
+  return (
+    FIELD_FOR_CODE.get(error.code ?? '') ??
+    FIELD_FOR_VALIDATION_ERROR.get(taskValidationField(error) ?? '') ??
+    null
+  );
+}
+
+/** The choice a listing implies before the user has made one. */
+function defaultChoice(
+  lists: readonly ListOption[],
+  initialListId: string | undefined
+): ListChoice {
+  if (initialListId && lists.some(list => list.id === initialListId)) {
+    return { kind: 'existing', listId: initialListId };
+  }
+  return lists.length === 0 ? { kind: 'new', name: '' } : null;
+}
+
+function sameChoice(a: ListChoice, b: ListChoice): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.kind === 'existing' && b.kind === 'existing') {
+    return a.listId === b.listId;
+  }
+  return a.kind === 'new' && b.kind === 'new' && a.name === b.name;
+}
+
 export interface CreateListTaskFormProps {
   /** The task exists. Not called if the form has gone by the time it does. */
   readonly onCreated: () => void;
@@ -136,12 +205,21 @@ export interface CreateListTaskFormProps {
    * leaves, and `false` again when the form unmounts.
    */
   readonly onBusyChange?: (busy: boolean) => void;
+  /**
+   * The list being viewed. Chosen once the listing shows it is active, and
+   * only while the user has not chosen a list themselves.
+   */
+  readonly initialListId?: string;
+  /** The text, kept in step with a host's other form. */
+  readonly sharedText?: SharedText;
 }
 
 export function CreateListTaskForm({
   onCreated,
   onCancel,
   onBusyChange,
+  initialListId,
+  sharedText,
 }: CreateListTaskFormProps) {
   const fieldIdPrefix = useId();
   const textInputId = `${fieldIdPrefix}-text`;
@@ -155,7 +233,7 @@ export function CreateListTaskForm({
     // `focusFirstInvalid` reaches every field by its id instead.
     shouldFocusError: false,
     defaultValues: {
-      text: '',
+      text: sharedText?.value ?? '',
       list: null,
       due: { kind: 'none' },
       flagged: false,
@@ -198,9 +276,31 @@ export function CreateListTaskForm({
       ? standIns
       : undefined;
 
+  // Defaults come from a settled listing only: a cached one shown during its
+  // refetch may still hold a list since archived. Applied while the user has
+  // not chosen, so a late listing never overwrites their choice.
+  const listingSettled = listing.isSuccess && !listing.isFetching;
+  const applyDefaultChoice = useEffectEvent(() => {
+    if (!lists || form.getFieldState('list').isTouched) return;
+    const next = defaultChoice(lists, initialListId);
+    if (!sameChoice(form.getValues('list'), next)) {
+      // A submit before the listing settled may have refused the empty
+      // choice; re-validating clears that message once the default lands.
+      form.setValue('list', next, {
+        shouldValidate: Boolean(form.getFieldState('list').error),
+      });
+    }
+  });
+  useEffect(() => {
+    if (listingSettled) applyDefaultChoice();
+  }, [listingSettled, listing.data, createdLists, initialListId]);
+
+  useFollowSharedText(sharedText, form, 'text');
+
   const createOnNewList = useCreateListTaskOnNewList();
   const create = useCreateListTask();
   const busy = create.isPending || createOnNewList.isPending;
+  const focusWhenIdle = useFocusWhenIdle(busy);
 
   useReportIdleOnLeave(onBusyChange);
 
@@ -222,6 +322,32 @@ export function CreateListTaskForm({
     if (first) document.getElementById(first[1])?.focus();
   };
 
+  // Focus follows every field message: `FormMessage` is not a live region, so
+  // moving into the described input is what announces it.
+  const reject = (
+    field: keyof CreateListTaskFormValues,
+    id: string,
+    message: string
+  ) => {
+    form.setError(field, { type: 'server', message });
+    focusWhenIdle(id);
+  };
+
+  const inputIdFor: Record<RefusedField, string> = {
+    text: textInputId,
+    list: listInputId,
+    due: dueInputId,
+    contacts: contactsInputId,
+  };
+
+  const reportRefusal = (error: Error) => {
+    if (!(error instanceof TaskApiError)) return;
+    const field = refusedField(error);
+    if (field) reject(field, inputIdFor[field], error.message);
+    // Anything else has been reported by the hook's toast, and the form
+    // keeps everything the user entered.
+  };
+
   const onSaved = {
     onSuccess: () => onCreated(),
     onSettled: () => onBusyChange?.(false),
@@ -235,7 +361,7 @@ export function CreateListTaskForm({
     if (choice.kind === 'existing') {
       create.mutate(
         { listId: choice.listId, ...taskAttributes(values) },
-        onSaved
+        { ...onSaved, onError: reportRefusal }
       );
       return;
     }
@@ -258,6 +384,7 @@ export function CreateListTaskForm({
             { kind: 'existing', listId: list.id },
             { shouldTouch: true }
           );
+          reportRefusal(error.refusal);
         },
       }
     );
@@ -277,6 +404,7 @@ export function CreateListTaskForm({
         placeholder='Pack the tent'
         disabled={busy}
         className='h-11 md:h-9'
+        {...(sharedText ? { onTextChange: sharedText.onChange } : {})}
       />
 
       <FormField
