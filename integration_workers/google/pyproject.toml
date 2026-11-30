@@ -30,7 +30,7 @@ dependencies = [
     "structlog==26.1.0",
 
     # Configuration
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pydantic-settings==2.16.3",
 
     # Encryption
