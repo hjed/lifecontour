@@ -229,9 +229,10 @@ export function listLinkCard(page: Page, listId: string): Locator {
 }
 
 /**
- * Wait until no card is still loading its tasks, then until `card` shows
- * rows. Cards load at different times and each one's arrival moves the grid,
- * so a click taken sooner can land on a shifted target.
+ * Wait until no list on the overview is still loading its tasks, in either
+ * layout, then for `card` to show. Each list's arrival can change its height
+ * (rows on a desktop card, an overdue line on a phone row) and move the lists
+ * below it, so a click taken sooner can land on a shifted target.
  */
 export async function waitForCardsReady(
   page: Page,
@@ -239,6 +240,9 @@ export async function waitForCardsReady(
 ): Promise<void> {
   await expect(
     page.getByRole('status', { name: /^Loading .*'s tasks$/ })
+  ).toHaveCount(0);
+  await expect(
+    page.getByTestId('task-list-link-card-note-loading')
   ).toHaveCount(0);
   await expect(card).toBeVisible();
 }

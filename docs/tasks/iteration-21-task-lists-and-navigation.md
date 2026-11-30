@@ -3447,11 +3447,11 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 - *Phase 15:* the picker's Enter fix has landed, so its estimate drops by that share.
 - *ITER21-005 Phase 3:* `createMockTaskList` is the one fixture to extend with `associated_journal_id`.
 
-#### Phase 7: `/tasks` overview 🚧 IN PROGRESS
+#### Phase 7: `/tasks` overview ✅ DONE
 
-**Status:** 🚧 IN PROGRESS — a native stack of five layers.
+**Status:** ✅ DONE — a native stack of five layers.
 **Prerequisites:** Phase 6.
-**Estimated diff:** ~220 production → **~1,100 tracked** · re-estimated in planning at ~2,770 tracked with a 10% buffer (layers ~385, ~395, ~660, ~670, ~660). The rise comes from the phone layout drawn to the *Mobile: Tasks tab* artboard (~400), the dashboard's *All lists* link (~110), and pricing the tests per RTL case as Phase 6 measured.
+**Estimated diff:** ~220 production → **~1,100 tracked** · re-estimated in planning at ~2,770 tracked with a 10% buffer (layers ~385, ~395, ~660, ~670, ~660). The rise comes from the phone layout drawn to the *Mobile: Tasks tab* artboard (~400), the dashboard's *All lists* link (~110), and pricing the tests per RTL case as Phase 6 measured. · **Actual:** layer 1 395 tracked, layer 2 319, layer 3 500, layer 4 609, layer 5 ~660 including this document — about 2,480 tracked, about 560 of them production. That is ×2.3 on the original estimate and ×0.9 on the planning re-estimate.
 
 **Acceptance Criteria:**
 
@@ -3523,6 +3523,17 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 - **The desktop badge is a bare "N open"**, as the artboard draws it. Each overdue preview row carries `TaskRow`'s own Overdue badge.
 - **The layout breadcrumb is hidden on `/tasks`.** Its 16px links would miss the phone rule, and the canvas draws none there.
 - **The empty-state E2E answers the listing by route mock.** The create-a-list E2E seeds one list of its own, because the header's *New list* shows only beside existing lists. On a fresh stack the shared E2E user can have none, as the first run here showed.
+
+- **Independent review after implementation.**
+  - Applied:
+    - the E2E ready-wait now also waits for the phone rows' loading notes, and the phone tests use it before tapping (a row above gaining its overdue line could shift a tap);
+    - desktop cards fill their grid cell.
+  - Not applied:
+    - "Next" uses `TaskRow`'s due-journal wording, so a cancelled journal reads "journal cancelled" and a multi-day journal under way names its first day, as its row does;
+    - "Next" is the first dated task in list order, not the soonest, because the list's order is the user's own priority;
+    - the summary keeps counting a list deleted while the page is open, until the listing's next refetch;
+    - a tick re-reads every card's tasks. That comes from the existing task-write invalidation (User Decision 1's stated cost).
+  - ITER21-004 Phase 2's own "All lists" decision line is left as it stands: phases record progress only in their own sections, and this section closes it.
 
 **Notes for later phases:**
 - *Phase 8:* the sidebar's *New list* can mount `TaskListFormDialog` the same way. Its *All lists* goes to `/tasks`.

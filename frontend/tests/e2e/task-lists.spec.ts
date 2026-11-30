@@ -1082,6 +1082,7 @@ test.describe('Tasks overview', () => {
       await gotoTasksOverview(page);
 
       const houseRow = listLinkCard(page, house.id);
+      await waitForCardsReady(page, houseRow);
       await expect(houseRow.getByText('1 overdue')).toBeVisible();
       await expect(
         houseRow.getByText(`Next: ${garden} · ${shortWeekdayDate(gardenDay)}`)
@@ -1114,6 +1115,7 @@ test.describe('Tasks overview', () => {
 
       await gotoTasksOverview(page);
       const row = listLinkCard(page, list.id);
+      await waitForCardsReady(page, row);
       await expect(row.getByText(/^Anequally/)).toBeVisible();
       await expectNoHorizontalScroll(page);
       await expectTouchTarget(row);
