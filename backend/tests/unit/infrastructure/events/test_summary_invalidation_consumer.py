@@ -138,10 +138,8 @@ class TestWhatThisConsumerListensFor:
         attaching one cannot change a prompt and invalidating on it would buy a
         regeneration that produces the same prose.
 
-        ``TaskJournalLinksRemoved`` is absent for a different reason: it is
-        only ever about a task on a list, and the summary's task inputs are
-        journal-only selections, so no list task reaches a prompt. The deleted
-        journal's own days are already invalidated by ``JournalDeleted``.
+        ``TaskJournalLinksRemoved`` is subscribed: a journal delete taking a
+        list task's due anchor takes the task off today's briefing.
         """
         subscribed = {
             event_type
@@ -152,7 +150,6 @@ class TestWhatThisConsumerListensFor:
         assert subscribed == task_event_types() - {
             "TaskJournalLinked",
             "TaskJournalUnlinked",
-            "TaskJournalLinksRemoved",
         }
 
 

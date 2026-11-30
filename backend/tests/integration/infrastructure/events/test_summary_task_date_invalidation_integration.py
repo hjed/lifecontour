@@ -471,6 +471,35 @@ class TestADueJournalChanging:
 
         assert await _status_on(summary_repo, today) == SummaryStatus.PENDING
 
+    @pytest.mark.asyncio
+    async def test_deleting_a_journal_a_list_task_is_due_in_marks_today_stale(
+        self,
+        journal_repository: SqlJournalRepository,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        """The task goes undated and leaves the briefing that named it."""
+        today = _today()
+        due = await create_journal(
+            journal_repository, title="Coast walk", days_offset=1, user_id=USER_ID
+        )
+        list_id = await seed_task_list_id(async_connection, user_id=USER_ID)
+        await create_list_task(
+            async_connection, task_list_id=list_id, due_journal_id=due, user_id=USER_ID
+        )
+        await _seed_generated_summary(summary_repo, today)
+
+        await build_journal_service(async_connection).delete_journal(
+            due, async_connection, changed_by="ui", source=Provenance.UI
+        )
+        await _relay_and_invalidate(
+            stream_client, test_stream_name, async_connection, "test-delete"
+        )
+
+        assert await _status_on(summary_repo, today) == SummaryStatus.PENDING
+
 
 @pytest.mark.integration
 class TestAnImportantDateChanging:
