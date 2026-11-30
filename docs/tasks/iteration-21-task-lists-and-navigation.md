@@ -3493,7 +3493,7 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
   - `app/__tests__/page.test.tsx`: the dashboard's tab order gains *All lists*.
 - **Frontend integration** (real `QueryClient`):
   - `TaskListLinkCard.test.tsx`, 7 cases: name and description, overdue line, no checkbox, and the loading, failed and gone states.
-  - `TaskListCard.test.tsx`, 15 cases: structure; count over every row; the first three; "N more" and its full name; empty; loading, failed and gone; the exact PATCH; the focus hand-off to the next row, to the joining row and to the name; focus left where the user moved it.
+  - `TaskListCard.test.tsx`, 16 cases: structure; count over every row; the first three; "N more" and its full name; empty; loading, failed and gone; the exact PATCH; the focus hand-off to the next row, to the joining row and to the name; from a more link that leaves to the last row; focus left where the user moved it.
   - `TasksOverview.test.tsx`, 11 cases: loading; `archived=active`; the error and *Try again*; a failed refetch keeps the cards; order with both cards per `<li>` and the summary; one read per list; one list's failure isolated; the empty state as the only create control; header create with the exact POST, then `push('/tasks/12')`; Cancel returns focus to the dashed button; a tick refreshes the summary.
 - **E2E** (`task-lists.spec.ts`, *Tasks overview*, Firefox and Mobile Chrome):
   - Desktop, 1280×800:
@@ -3533,6 +3533,7 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
     - "Next" is the first dated task in list order, not the soonest, because the list's order is the user's own priority;
     - the summary keeps counting a list deleted while the page is open, until the listing's next refetch;
     - a tick re-reads every card's tasks. That comes from the existing task-write invalidation (User Decision 1's stated cost).
+  - Auggie's review of the desktop-card PR: applied. Ticking a card down to three open tasks removes its "N more" link, and if that link had focus, focus fell to the page. Focus now moves to the last preview row's checkbox, or to the list's name when none are left (`TaskListCard.test`, 16 cases).
   - ITER21-004 Phase 2's own "All lists" decision line is left as it stands: phases record progress only in their own sections, and this section closes it.
 
 **Notes for later phases:**
