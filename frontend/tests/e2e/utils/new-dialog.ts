@@ -166,3 +166,69 @@ export async function submitTaskFromDialog(
   const [, , , journalId] = new URL(response.url()).pathname.split('/');
   return journalId;
 }
+
+/** The Task panel's destination switch button for one destination. */
+export function taskDestinationButton(
+  dialog: Locator,
+  label: 'On a list' | 'In a journal'
+): Locator {
+  return taskPanel(dialog)
+    .getByRole('group', { name: 'Where does it live?' })
+    .getByRole('button', { name: label });
+}
+
+/** Switch the Task panel to a destination and wait until it is the one shown. */
+export async function selectTaskDestination(
+  dialog: Locator,
+  label: 'On a list' | 'In a journal'
+): Promise<void> {
+  const destination = taskDestinationButton(dialog, label);
+  await destination.click();
+  await expect(destination).toHaveAttribute('aria-pressed', 'true');
+}
+
+/** The Task panel's *On a list* form. */
+export function listTaskForm(dialog: Locator): Locator {
+  return taskPanel(dialog).getByRole('region', { name: 'On a list' });
+}
+
+/** The *On a list* form's list Select. */
+export function listTaskListField(dialog: Locator): Locator {
+  return listTaskForm(dialog).getByRole('combobox', { name: 'List' });
+}
+
+/**
+ * Create the task the *On a list* form holds and return the list and task ids
+ * from the create response.
+ *
+ * Level-triggered, as {@link submitTaskFromDialog} is, for the same reason:
+ * the due-journal picker's list can settle under the footer and swallow a
+ * click. It repeats only while the dialog is open with Create enabled.
+ */
+export async function submitListTaskFromDialog(
+  page: Page,
+  dialog: Locator
+): Promise<{ listId: string; taskId: string }> {
+  const submit = listTaskForm(dialog).getByRole('button', {
+    name: 'Create task',
+  });
+  const created = page.waitForResponse(
+    response =>
+      /^\/api\/task-lists\/\d+\/tasks$/.test(
+        new URL(response.url()).pathname
+      ) && response.request().method() === 'POST'
+  );
+
+  await expect(async () => {
+    if ((await dialog.isVisible()) && (await submit.isEnabled())) {
+      await submit.click({ timeout: 2000 });
+    }
+    await expect(dialog).toBeHidden({ timeout: 3000 });
+  }).toPass({ timeout: 30000 });
+
+  const response = await created;
+  expect(response.status()).toBe(201);
+  const [, , , listId] = new URL(response.url()).pathname.split('/');
+  const body = (await response.json()) as { data: { id: string | number } };
+  return { listId, taskId: String(body.data.id) };
+}

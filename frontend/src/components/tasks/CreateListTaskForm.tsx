@@ -212,6 +212,11 @@ export interface CreateListTaskFormProps {
   readonly initialListId?: string;
   /** The text, kept in step with a host's other form. */
   readonly sharedText?: SharedText;
+  /**
+   * Put the cursor in the text field on mount. Opt-in, because a host that
+   * keeps the form mounted while hidden must not have it take focus.
+   */
+  readonly autoFocusText?: boolean;
 }
 
 export function CreateListTaskForm({
@@ -220,6 +225,7 @@ export function CreateListTaskForm({
   onBusyChange,
   initialListId,
   sharedText,
+  autoFocusText = false,
 }: CreateListTaskFormProps) {
   const fieldIdPrefix = useId();
   const textInputId = `${fieldIdPrefix}-text`;
@@ -301,6 +307,11 @@ export function CreateListTaskForm({
   const create = useCreateListTask();
   const busy = create.isPending || createOnNewList.isPending;
   const focusWhenIdle = useFocusWhenIdle(busy);
+
+  const focusTextOnMount = useEffectEvent(() => {
+    if (autoFocusText) document.getElementById(textInputId)?.focus();
+  });
+  useEffect(() => focusTextOnMount(), []);
 
   useReportIdleOnLeave(onBusyChange);
 

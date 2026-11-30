@@ -3,12 +3,13 @@
  */
 
 /**
- * The New dialog's Task panel: a task in a journal.
+ * The New dialog's Task panel: a task on a list or in a journal.
  *
- * The form's own rules are `CreateTaskForm`'s tests. This suite pins what the
- * panel adds — the creating journal pre-filled with "the journal being
- * viewed", and nothing pre-filled anywhere else — and the props the dialog
- * hands every panel.
+ * The forms' own rules are `CreateListTaskForm`'s and `CreateTaskForm`'s
+ * tests. This suite pins what the panel adds — the destination switch and its
+ * default, the list or creating journal pre-filled from the page being
+ * viewed, the text carried across the switch, the switch locked while saving
+ * — and the props the dialog hands every panel.
  */
 
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -35,6 +36,12 @@ jest.mock('next/navigation', () => ({
 }));
 
 const VIEWED = { id: '7', title: 'Trip planning' };
+const LISTS = {
+  data: [
+    { type: 'task-lists', id: '3', attributes: { name: 'Packing' } },
+    { type: 'task-lists', id: '8', attributes: { name: 'Errands' } },
+  ],
+};
 const SEARCHED = { id: '5', title: 'Hut booking' };
 const DUE_JOURNAL = 42;
 
@@ -70,10 +77,17 @@ interface Setup {
   readonly pathname: string;
   /** What the viewed journal's read answers; immediate unless held. */
   readonly journalRead?: Promise<Response>;
+  /** What a task create answers; an immediate 201 unless held. */
+  readonly taskCreate?: Promise<Response>;
   readonly shownOnOpen?: boolean;
 }
 
-function setup({ pathname, journalRead, shownOnOpen = false }: Setup) {
+function setup({
+  pathname,
+  journalRead,
+  taskCreate,
+  shownOnOpen = false,
+}: Setup) {
   mockPathname = pathname;
   const posts: string[] = [];
   const onCreated = jest.fn<void, []>();
@@ -86,10 +100,14 @@ function setup({ pathname, journalRead, shownOnOpen = false }: Setup) {
     }
     if (init?.method === 'POST') {
       posts.push(url);
-      return ok(201, {
-        data: { type: 'tasks', id: '99', attributes: { text: 'x' } },
-      });
+      return (
+        taskCreate ??
+        ok(201, {
+          data: { type: 'tasks', id: '99', attributes: { text: 'x' } },
+        })
+      );
     }
+    if (url.includes('/api/task-lists')) return ok(200, LISTS);
     if (url.endsWith(`/api/journals/${VIEWED.id}`)) {
       return (
         journalRead ??
@@ -132,7 +150,37 @@ function setup({ pathname, journalRead, shownOnOpen = false }: Setup) {
 const creatingField = () =>
   screen.getByRole('combobox', { name: 'Journal this task arose in' });
 
-async function fillTextAndDue(user: ReturnType<typeof userEvent.setup>) {
+type User = ReturnType<typeof userEvent.setup>;
+
+type Destination = 'On a list' | 'In a journal';
+
+/** The destination switch's button; the due field has an "In a journal" too. */
+const destination = (name: Destination) =>
+  within(screen.getByRole('group', { name: 'Where does it live?' })).getByRole(
+    'button',
+    { name }
+  );
+
+/** The section a destination shows, found through the switch that controls it. */
+const section = (name: Destination) =>
+  document.getElementById(
+    destination(name).getAttribute('aria-controls') ?? ''
+  );
+
+const listText = () =>
+  within(screen.getByRole('region', { name: 'On a list' })).getByLabelText(
+    'What needs doing'
+  );
+
+const listField = () => screen.getByRole('combobox', { name: 'List' });
+
+async function chooseList(user: User, name: string) {
+  await waitFor(() => expect(listField()).toBeEnabled());
+  await user.click(listField());
+  await user.click(screen.getByRole('option', { name }));
+}
+
+async function fillTextAndDue(user: User) {
   await user.type(screen.getByTestId('create-task-text'), 'Print the permit');
   await user.click(
     await screen.findByTestId(`future-journal-option-${DUE_JOURNAL}`)
@@ -201,9 +249,10 @@ describe('NewTaskPanel', () => {
     expect(creatingField()).toHaveValue('Hu');
   });
 
-  it('pre-fills nothing away from a journal page, leaving the choice to the user', async () => {
+  it('pre-fills no creating journal away from a journal page, leaving the choice to the user', async () => {
     const { user, posts } = setup({ pathname: '/contacts' });
 
+    await user.click(destination('In a journal'));
     expect(creatingField()).toHaveValue('');
     await fillTextAndDue(user);
     await user.click(screen.getByTestId('create-task-dialog-submit'));
@@ -215,14 +264,21 @@ describe('NewTaskPanel', () => {
   });
 
   it('takes focus only when it is the panel shown on open', () => {
-    setup({ pathname: '/contacts', shownOnOpen: true });
+    setup({ pathname: `/journals/${VIEWED.id}`, shownOnOpen: true });
 
     expect(screen.getByTestId('create-task-text')).toHaveFocus();
+  });
+
+  it('puts the cursor in the list form’s text when that is the destination shown', () => {
+    setup({ pathname: '/contacts', shownOnOpen: true });
+
+    expect(listText()).toHaveFocus();
   });
 
   it('leaves focus alone when it is not', () => {
     setup({ pathname: '/contacts' });
 
+    expect(listText()).not.toHaveFocus();
     expect(screen.getByTestId('create-task-text')).not.toHaveFocus();
   });
 
@@ -237,5 +293,84 @@ describe('NewTaskPanel', () => {
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(onBusyChange).toHaveBeenCalledWith(true);
+  });
+
+  describe('the destination', () => {
+    it('is In a journal on a journal page', () => {
+      setup({ pathname: `/journals/${VIEWED.id}` });
+
+      expect(
+        screen.getByRole('group', { name: 'Where does it live?' })
+      ).toBeInTheDocument();
+      expect(destination('In a journal')).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      expect(section('On a list')).not.toBeVisible();
+    });
+
+    it.each(['/tasks/3', '/contacts', '/'])('is On a list on %s', pathname => {
+      setup({ pathname });
+
+      expect(destination('On a list')).toHaveAttribute('aria-pressed', 'true');
+      expect(section('In a journal')).not.toBeVisible();
+    });
+  });
+
+  it('pre-fills the list being viewed', async () => {
+    setup({ pathname: '/tasks/8' });
+
+    await waitFor(() => expect(listField()).toHaveTextContent('Errands'));
+  });
+
+  it('pre-fills no list the user does not have among their active lists', async () => {
+    setup({ pathname: '/tasks/5' });
+
+    await waitFor(() => expect(listField()).toBeEnabled());
+    expect(listField()).toHaveTextContent('Choose a list');
+  });
+
+  it('creates the task on the chosen list and tells the dialog', async () => {
+    const { user, posts, onCreated } = setup({ pathname: '/tasks/3' });
+
+    await user.type(listText(), 'Pack the tent');
+    await waitFor(() => expect(listField()).toHaveTextContent('Packing'));
+    await user.click(screen.getByRole('button', { name: 'Create task' }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    expect(posts[0]).toMatch(/\/api\/task-lists\/3\/tasks$/);
+  });
+
+  it('carries the text across the switch, both ways', async () => {
+    const { user } = setup({ pathname: '/contacts' });
+
+    await user.type(listText(), 'Pack the tent');
+    await user.click(destination('In a journal'));
+    expect(screen.getByTestId('create-task-text')).toHaveValue('Pack the tent');
+
+    await user.type(screen.getByTestId('create-task-text'), ' poles');
+    await user.click(destination('On a list'));
+    expect(listText()).toHaveValue('Pack the tent poles');
+  });
+
+  it('locks the switch while a save is in flight', async () => {
+    let release: (response: Response) => void = () => undefined;
+    const taskCreate = new Promise<Response>(resolve => {
+      release = resolve;
+    });
+    const { user, onBusyChange } = setup({ pathname: '/contacts', taskCreate });
+
+    await user.type(listText(), 'Pack the tent');
+    await chooseList(user, 'Packing');
+    await user.click(screen.getByRole('button', { name: 'Create task' }));
+
+    await waitFor(() => expect(destination('In a journal')).toBeDisabled());
+    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+
+    release(
+      ok(201, { data: { type: 'tasks', id: '99', attributes: { text: 'x' } } })
+    );
+    await waitFor(() => expect(destination('In a journal')).toBeEnabled());
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
   });
 });

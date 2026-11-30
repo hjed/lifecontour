@@ -9,3 +9,15 @@ export function parseTaskListId(raw: string): string | null {
   if (!/^[1-9]\d*$/.test(raw)) return null;
   return Number(raw) <= MAX_TASK_LIST_ID ? raw : null;
 }
+
+const TASK_LIST_PAGE = /^\/tasks\/([^/]+)$/;
+
+/**
+ * The list the current page is showing, read from its path, or `null` when it
+ * shows none. The New dialog sits outside every page, so it reads the path,
+ * as `journalIdFromPath` does for the journal being viewed.
+ */
+export function taskListIdFromPath(pathname: string | null): string | null {
+  const segment = pathname?.match(TASK_LIST_PAGE)?.[1];
+  return segment === undefined ? null : parseTaskListId(segment);
+}
