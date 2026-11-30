@@ -923,7 +923,8 @@ Conventions this surface pins down:
   `lapsed`**: when its date passes it becomes overdue and stays on its list, so
   `lapsed` is `false` and `lapse_reason` `null`. `GET /api/tasks/upcoming` and the
   home dashboard's tasks card list list tasks by their due date or due journal, and overdue ones
-  first for seven days; the daily summary is still **journal-only** and leaves list tasks out. The journal
+  first for seven days, and so does today's daily summary (REST and MCP `get_daily_summary`); a past
+  day's summary is still journal-only. The journal
   list's "tasks due" badge *does* count a list task due in that journal, and
   hides with the journal once it has ended or been cancelled, as it does for
   every task.

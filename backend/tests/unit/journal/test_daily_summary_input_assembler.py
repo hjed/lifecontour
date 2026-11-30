@@ -567,13 +567,14 @@ class TestTheUpcomingWindowIsAssembled:
     """The week's commitments travel with the current day's input."""
 
     @pytest.mark.asyncio
-    async def test_leaves_out_a_task_on_a_list(
+    async def test_a_list_task_reaches_the_briefing(
         self,
         tasks_assembler: DailySummaryInputAssembler,
         mock_task_read_service: AsyncMock,
     ) -> None:
-        """The briefing describes a task by its due journal, which a list task
-        may not have, so only the journal-only tasks reach it.
+        """The briefing follows the card's rules, so the listing arrives whole.
+
+        A list task with only a due date is on the card, so it is briefed too.
         """
         journal_only = _read_model(1, due_date=date(2026, 4, 28))
         on_a_list = build_task_read_model(
@@ -597,7 +598,7 @@ class TestTheUpcomingWindowIsAssembled:
         )
 
         assert result.upcoming_tasks is not None
-        assert [model.task.id for model in result.upcoming_tasks.tasks] == [1]
+        assert [model.task.id for model in result.upcoming_tasks.tasks] == [1, 2]
         assert result.upcoming_tasks.window.first_day == date(2026, 4, 27)
 
     @pytest.mark.asyncio

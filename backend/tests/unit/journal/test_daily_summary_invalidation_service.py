@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from core_shared.models.journals import EventDateRange, Journal
-from core_shared.models.tasks import Task
+from core_shared.models.tasks import Task, TaskStatus
 
 from app.core.journal.services import daily_summary_invalidation_service
 from app.core.journal.services.daily_summary_invalidation_service import (
@@ -564,14 +564,14 @@ class TestATaskChangeFollowsItsDueJournal:
         assert _invalidated(summary_repo) == {(USER_ID, TODAY, TODAY)}
 
     @pytest.mark.asyncio
-    async def test_a_task_created_on_a_list_makes_nothing_stale(
+    async def test_an_undated_task_created_on_a_list_makes_nothing_stale(
         self,
         service: DailySummaryInvalidationService,
         task_repo: AsyncMock,
         journal_repo: AsyncMock,
         summary_repo: AsyncMock,
     ) -> None:
-        """No due journal, so no summary names it while they leave lists out."""
+        """Undated backlog is on no summary."""
         task_repo.find_by_id.return_value = Task(
             id=5, user_id=USER_ID, text="pack the tent", task_list_id=9, position=0
         )
@@ -582,7 +582,7 @@ class TestATaskChangeFollowsItsDueJournal:
                 "task_id": 5,
                 "user_id": USER_ID,
                 "task_list_id": 9,
-                "due_date": "2026-11-30",
+                "due_date": None,
                 "creating_journal_id": None,
                 "due_journal_id": None,
             },
@@ -592,19 +592,167 @@ class TestATaskChangeFollowsItsDueJournal:
         summary_repo.invalidate_for_range.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_a_task_created_on_a_list_due_this_week_makes_today_stale(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        journal_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """A due date in the window puts it on today's briefing."""
+        task_repo.find_by_id.return_value = Task(
+            id=5,
+            user_id=USER_ID,
+            text="pack the tent",
+            task_list_id=9,
+            position=0,
+            due_date=datetime.date(2026, 4, 29),
+        )
+
+        await service.invalidate_for_event(
+            "TaskCreated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "task_list_id": 9,
+                "due_date": "2026-04-29",
+                "creating_journal_id": None,
+                "due_journal_id": None,
+            },
+        )
+
+        journal_repo.find_by_id.assert_not_awaited()
+        assert _invalidated(summary_repo) == {(USER_ID, TODAY, TODAY)}
+
+    @pytest.mark.asyncio
+    async def test_completing_an_overdue_due_date_list_task_makes_today_stale(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """Otherwise the briefing calls a ticked-off chore outstanding all day."""
+        task_repo.find_by_id.return_value = Task(
+            id=5,
+            user_id=USER_ID,
+            text="put the bins out",
+            task_list_id=9,
+            position=0,
+            due_date=datetime.date(2026, 4, 25),
+            status=TaskStatus.DONE,
+        )
+
+        await service.invalidate_for_event(
+            "TaskUpdated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {"status": ["not_done", "done"]},
+            },
+        )
+
+        assert _invalidated(summary_repo) == {(USER_ID, TODAY, TODAY)}
+
+    @pytest.mark.asyncio
+    async def test_completing_a_list_task_overdue_in_an_ended_journal_makes_today_stale(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        journal_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """Its journal's day and today, which still briefs it as overdue."""
+        task_repo.find_by_id.return_value = Task(
+            id=5,
+            user_id=USER_ID,
+            text="return the hire car",
+            task_list_id=9,
+            position=0,
+            due_journal_id=JOURNAL_ID,
+            status=TaskStatus.DONE,
+        )
+        journal_repo.find_by_id.return_value = _journal(
+            start=_instant(24), end=_instant(24, 10)
+        )
+
+        await service.invalidate_for_event(
+            "TaskUpdated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {"status": ["not_done", "done"]},
+            },
+        )
+
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 24), datetime.date(2026, 4, 24)),
+            (USER_ID, TODAY, TODAY),
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_list_task_swapping_a_distant_journal_for_tomorrow_makes_today_stale(
+        self,
+        service: DailySummaryInvalidationService,
+        journal_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """One edit clears the journal and sets a due date; the date is read too."""
+        journal_repo.find_by_id.return_value = _journal(
+            start=_instant(27) + datetime.timedelta(days=21),
+            end=_instant(27, 10) + datetime.timedelta(days=21),
+        )
+
+        await service.invalidate_for_event(
+            "TaskUpdated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {
+                    "due_journal_id": [JOURNAL_ID, None],
+                    "due_date": [None, "2026-04-28"],
+                },
+            },
+        )
+
+        assert _invalidated(summary_repo) == {(USER_ID, TODAY, TODAY)}
+
+    @pytest.mark.asyncio
+    async def test_a_list_task_leaving_an_ended_journal_still_makes_today_stale(
+        self,
+        service: DailySummaryInvalidationService,
+        journal_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """Overdue in the journal it left, so today's line about it is stale."""
+        journal_repo.find_by_id.return_value = _journal(
+            start=_instant(24), end=_instant(24, 10)
+        )
+
+        await service.invalidate_for_event(
+            "TaskUpdated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {
+                    "due_journal_id": [JOURNAL_ID, None],
+                    "due_date": [None, "2026-05-20"],
+                },
+            },
+        )
+
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 24), datetime.date(2026, 4, 24)),
+            (USER_ID, TODAY, TODAY),
+        }
+
+    @pytest.mark.asyncio
     async def test_a_task_created_on_a_list_due_in_a_journal_makes_today_stale(
         self,
         service: DailySummaryInvalidationService,
         journal_repo: AsyncMock,
         summary_repo: AsyncMock,
     ) -> None:
-        """Deliberate over-invalidation: keyed on the due journal, list or not.
-
-        The summary leaves list tasks out until ITER21-004, so regenerating
-        today changes nothing yet. It is kept because a list task's later
-        updates already invalidate through the row's due journal, and the
-        create answering otherwise would make the two disagree.
-        """
+        """Keyed on the due journal, list or not: today's briefing names it."""
         journal_repo.find_by_id.return_value = _journal(
             start=_instant(30), end=_instant(30, 10)
         )
@@ -632,7 +780,8 @@ class TestATaskChangeFollowsItsDueJournal:
         journal_repo: AsyncMock,
         summary_repo: AsyncMock,
     ) -> None:
-        """It drops out of its due journal's summary, which leaves lists out.
+        """It drops out of its due journal's summary, which leaves lists out,
+        and — overdue on a list rather than lapsed — joins today's briefing.
 
         The membership event names no journal, so the task is read — and a
         journal-only task keeps its due journal when it joins a list.
@@ -660,7 +809,8 @@ class TestATaskChangeFollowsItsDueJournal:
         )
 
         assert _invalidated(summary_repo) == {
-            (USER_ID, datetime.date(2026, 4, 20), datetime.date(2026, 4, 20))
+            (USER_ID, datetime.date(2026, 4, 20), datetime.date(2026, 4, 20)),
+            (USER_ID, TODAY, TODAY),
         }
 
     @pytest.mark.asyncio

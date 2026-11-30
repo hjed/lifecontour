@@ -37,7 +37,6 @@ from core_shared.models.tasks import (
     TaskStatus,
     TaskValidationError,
     build_task_read_model,
-    journal_only_upcoming,
     select_upcoming_tasks,
     upcoming_task_day,
     upcoming_window,
@@ -658,34 +657,3 @@ class TestUpcomingTaskDay:
         """A caller's bug: the selection never admits one."""
         with pytest.raises(ValueError, match="undated"):
             upcoming_task_day(make_list_model(1), TODAY)
-
-
-class TestJournalOnlyUpcoming:
-    """The listing narrowed to journal-only tasks, for a reader that has none else."""
-
-    def test_list_tasks_are_dropped_and_the_order_kept(self) -> None:
-        """Journal-only tasks survive in the selection's own order."""
-        selected = select_upcoming_tasks(
-            [
-                make_model(1, due_date=days(3)),
-                make_list_model(2, due_date=days(-1)),
-                make_model(3, due_date=days(1)),
-                make_list_model(4, journal_first_day=days(2)),
-            ],
-            upcoming_window(TODAY),
-        )
-
-        narrowed = journal_only_upcoming(selected)
-
-        assert [model.task.id for model in narrowed.tasks] == [3, 1]
-
-    def test_the_window_travels_unchanged(self) -> None:
-        """An answer emptied of list tasks still names its window."""
-        selected = select_upcoming_tasks(
-            [make_list_model(1, due_date=days(1))], upcoming_window(TODAY)
-        )
-
-        narrowed = journal_only_upcoming(selected)
-
-        assert narrowed.window == selected.window
-        assert narrowed.tasks == ()

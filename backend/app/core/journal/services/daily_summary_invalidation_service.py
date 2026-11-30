@@ -44,6 +44,7 @@ from app.core.journal.services.daily_summary_invalidation_targets import (
     InvalidationTarget,
     day_span_of,
     targets_for_journal,
+    targets_for_list_task_due_date,
     targets_for_task_due_span,
 )
 from app.core.journal.services.journal_date_resolver import today_in
@@ -360,7 +361,7 @@ class DailySummaryInvalidationService:
     async def _targets_for_task_event(
         self, event_type: str, event_data: Mapping[str, Any]
     ) -> frozenset[InvalidationTarget]:
-        """The days a task change makes stale, via its **due** journal.
+        """The days a task change makes stale, via its **due** journal or date.
 
         A retarget names two journals and yields two answers — the day that lost
         the task and the day that gained it, which is the criterion in its own
@@ -368,6 +369,14 @@ class DailySummaryInvalidationService:
         journal, carrying the same pair. Everything else names at most one, and
         any other ``TaskUpdated`` names none: it carries only what changed,
         never an anchor it kept, so the task is read for it.
+
+        A task read is also what reveals a **list** task: one overdue in an
+        ended journal stays on today's briefing for a week, and one with a due
+        date is on it from a week overdue to the window's end — so ticking off
+        an overdue chore refreshes today. A list task's edit that names its due
+        journals is not read: its new due date comes from the same payload. A
+        task moved *off* today's briefing by a date change is answered only by
+        the days of the journals it names.
         """
         user_id = event_data.get("user_id")
         if not user_id:
@@ -375,6 +384,10 @@ class DailySummaryInvalidationService:
             return frozenset()
 
         journal_ids = self._due_journal_ids(event_type, event_data)
+        # Only a list task's plain edit moves its due journal in a
+        # ``TaskUpdated``, and the same edit may set the due date beside it.
+        on_a_list = bool(journal_ids) and event_type == "TaskUpdated"
+        due_date = self._new_due_date(event_data) if on_a_list else None
         if not journal_ids:
             task_id = event_data.get("task_id")
             if task_id is None:
@@ -385,8 +398,10 @@ class DailySummaryInvalidationService:
                 # deletion event is what speaks for it.
                 logger.debug("Task no longer exists", task_id=task_id)
                 return frozenset()
-            # An undated list task has no journal day for the change to touch.
+            # An undated list task has no day for the change to touch.
             journal_ids = [] if task.due_journal_id is None else [task.due_journal_id]
+            on_a_list = task.task_list_id is not None
+            due_date = task.due_date
 
         now = _utc_now()
         tz = await self.date_resolver.timezone_for(str(user_id))
@@ -394,6 +409,10 @@ class DailySummaryInvalidationService:
         window = upcoming_window(today, DEFAULT_UPCOMING_DAYS_AHEAD)
 
         targets: set[InvalidationTarget] = set()
+        if due_date is not None:
+            targets |= targets_for_list_task_due_date(
+                str(user_id), due_date, today=today, window=window
+            )
         for journal_id in journal_ids:
             journal = await self.journal_repo.find_by_id(journal_id)
             if journal is None:
@@ -407,8 +426,20 @@ class DailySummaryInvalidationService:
                 day_span_of(journal.event_date_range, tz),
                 today=today,
                 window=window,
+                stays_overdue=on_a_list,
             )
         return frozenset(targets)
+
+    @staticmethod
+    def _new_due_date(event_data: Mapping[str, Any]) -> datetime.date | None:
+        """The due date an edit set, from its ``(old, new)`` ISO pair, if any."""
+        changed_fields = event_data.get("changed_fields") or {}
+        pair = (
+            changed_fields.get("due_date") if isinstance(changed_fields, dict) else None
+        )
+        if not isinstance(pair, list | tuple) or pair[1] is None:
+            return None
+        return datetime.date.fromisoformat(str(pair[1]))
 
     @staticmethod
     def _due_journal_ids(event_type: str, event_data: Mapping[str, Any]) -> list[int]:

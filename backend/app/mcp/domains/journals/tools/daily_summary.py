@@ -45,8 +45,11 @@ async def get_daily_summary(
     status "disabled"; its summary is served from cache however old it is.
 
     Today's summary is also grounded in the day's agenda — its event journals
-    with their times, locations and participants — while any other day's
-    describes only that day's journals.
+    with their times, locations and participants — and in the tasks the home
+    dashboard's Tasks card shows: those due in the next seven days, and list
+    tasks overdue for up to seven days, each with its list or journal. Undated
+    list tasks are left out. A past day's summary describes that day's
+    journals and how the tasks due in them stand now.
 
     Args:
         summary_date: The date to get the summary for (YYYY-MM-DD format)

@@ -8,6 +8,7 @@ from core_shared.models.tasks import (
     Task,
     TaskContactRef,
     TaskJournalRef,
+    TaskListRef,
     TaskReadModel,
     TaskStatus,
     UpcomingTasks,
@@ -858,6 +859,8 @@ class TestUpcomingTasksSection:
         )
 
         assert "done, cancelled or lapsed" in prompt
+        assert "undated tasks on lists" in prompt
+        assert "tasks on archived lists" in prompt
 
     def test_task_cap_states_the_overflow(self) -> None:
         """A crowded week is capped, and the prompt says so rather than cutting."""
@@ -896,6 +899,112 @@ class TestUpcomingTasksSection:
         assert f"Person-{MAX_TASK_CONTACTS - 1:02d}" in prompt
         assert f"Person-{MAX_TASK_CONTACTS:02d}" not in prompt
         assert "and 2 more" in prompt
+
+
+def _list_task(
+    task_id: int,
+    *,
+    due_date: date | None = None,
+    due_journal: TaskJournalRef | None = None,
+    text: str = "buy the milk",
+    list_name: str = "Groceries",
+) -> TaskReadModel:
+    """A task on a list, built the way the read service builds one.
+
+    Through ``build_task_read_model`` so ``overdue`` is derived from the dates
+    rather than hand-set.
+    """
+    return build_task_read_model(
+        task=Task(
+            id=task_id,
+            user_id="user123",
+            text=text,
+            task_list_id=50,
+            position=0,
+            due_journal_id=None if due_journal is None else due_journal.id,
+            due_date=due_date,
+        ),
+        creating_journal=None,
+        due_journal=due_journal,
+        intermediate_journals=[],
+        contacts=(),
+        task_list=TaskListRef(id=50, name=list_name, icon=None, archived=False),
+        today=_TODAY,
+    )
+
+
+def _journal(title: str, first_day: date, last_day: date) -> TaskJournalRef:
+    return TaskJournalRef(
+        id=700, title=title, date=first_day, last_day=last_day, cancelled=False
+    )
+
+
+class TestListTasksInTheBriefing:
+    """The card's list tasks, described by their list rather than a journal."""
+
+    def _prompt(self, *tasks: TaskReadModel) -> str:
+        return DailySummaryPromptBuilder().build(
+            _make_input(summary_date=_TODAY, upcoming_tasks=_due_soon(*tasks)),
+            now=_NOW,
+        )
+
+    def test_a_due_date_list_task_names_its_list_and_no_journal(self) -> None:
+        prompt = self._prompt(_list_task(1, due_date=_TODAY + timedelta(days=2)))
+
+        assert 'Due 29 Apr (in 2 days): buy the milk (on list "Groceries")' in prompt
+        assert '(in "' not in prompt
+
+    def test_a_list_task_due_in_a_journal_names_both(self) -> None:
+        trip_day = _TODAY + timedelta(days=1)
+        task = _list_task(
+            1,
+            due_journal=_journal("Coast walk", trip_day, trip_day),
+            text="pack the head torch",
+            list_name="Packing",
+        )
+
+        prompt = self._prompt(task)
+
+        assert (
+            'Due 28 Apr (tomorrow): pack the head torch (on list "Packing") '
+            '(in "Coast walk")'
+        ) in prompt
+
+    def test_an_overdue_task_is_dated_in_the_past_and_marked(self) -> None:
+        prompt = self._prompt(_list_task(1, due_date=_TODAY - timedelta(days=2)))
+
+        assert "Due 25 Apr (2 days ago), now overdue: buy the milk" in prompt
+        assert "(today)" not in prompt
+
+    def test_a_day_overdue_reads_yesterday(self) -> None:
+        prompt = self._prompt(_list_task(1, due_date=_TODAY - timedelta(days=1)))
+
+        assert "Due 26 Apr (yesterday), now overdue: buy the milk" in prompt
+
+    def test_overdue_in_an_ended_trip_is_dated_by_its_first_day(self) -> None:
+        """Overdue from the day after the trip's last day, dated as the card is."""
+        task = _list_task(
+            1,
+            due_journal=_journal(
+                "Coast walk",
+                _TODAY - timedelta(days=5),
+                _TODAY - timedelta(days=3),
+            ),
+            text="return the hire car",
+        )
+
+        prompt = self._prompt(task)
+
+        assert (
+            "Due 22 Apr (5 days ago), now overdue: return the hire car "
+            '(on list "Groceries") (in "Coast walk")'
+        ) in prompt
+
+    def test_the_section_says_overdue_tasks_lead(self) -> None:
+        prompt = self._prompt(_list_task(1, due_date=_TODAY - timedelta(days=1)))
+
+        assert "overdue tasks first, oldest first" in prompt
+        assert "still open on its list" in prompt
 
 
 class TestNoForwardLookingTasksOnAnyOtherDay:
@@ -1419,7 +1528,7 @@ class TestTheOverflowNoteIsSharedByAllFourSections:
             f"capped at {MAX_AGENDA_ENTRIES}.)"
         ) in prompt
 
-    def test_the_week_counts_tasks_due_in_this_window(self) -> None:
+    def test_the_week_counts_tasks_overdue_or_due_in_this_window(self) -> None:
         builder = DailySummaryPromptBuilder()
         tasks = [
             _task(i, due_date=_TODAY, text=f"Task-{i:02d}")
@@ -1432,8 +1541,8 @@ class TestTheOverflowNoteIsSharedByAllFourSections:
         )
 
         assert (
-            f"(4 further tasks due in this window are not listed; the list above "
-            f"is capped at {MAX_TASK_ENTRIES}.)"
+            "(4 further tasks overdue or due in this window are not listed; the "
+            f"list above is capped at {MAX_TASK_ENTRIES}.)"
         ) in prompt
 
     def test_the_past_day_counts_tasks_due_on_this_day(self) -> None:

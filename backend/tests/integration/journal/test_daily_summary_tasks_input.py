@@ -482,20 +482,16 @@ class TestTheWindowIsAnchoredOnTheUsersDay:
         assert gathered_texts(assembled) == ["their last day"]
 
 
-class TestListTasksStayOutOfTheBriefing:
-    """The summary's week is journal-only until it learns to describe list tasks."""
+class TestListTasksJoinTheBriefing:
+    """Today's briefing follows the Tasks card's rules, list tasks included."""
 
-    async def test_a_list_task_with_a_due_date_is_left_out(
+    async def test_dated_and_overdue_list_tasks_are_briefed_overdue_first(
         self,
         assembler: DailySummaryInputAssembler,
         async_connection: AsyncConnection,
         journal_repository: SqlJournalRepository,
     ) -> None:
-        """Dated and overdue by their own dates, neither has a due journal.
-
-        The listing fetches both, and the briefing describes a task by the
-        journal it is due in.
-        """
+        """An overdue chore leads; then the week, soonest first."""
         creating = await creating_journal(journal_repository)
         due = await create_journal(
             journal_repository,
@@ -510,27 +506,41 @@ class TestListTasksStayOutOfTheBriefing:
         )
         task_list = await seed_task_list(async_connection)
         assert task_list.id is not None
-        for position, due_date in enumerate(
-            (TODAY + timedelta(days=1), TODAY - timedelta(days=1))
-        ):
-            await create_list_task(
-                async_connection,
-                task_list_id=task_list.id,
-                position=position,
-                due_date=due_date,
-            )
+        await create_list_task(
+            async_connection,
+            task_list_id=task_list.id,
+            position=0,
+            due_date=TODAY + timedelta(days=1),
+            text="buy the milk",
+        )
+        await create_list_task(
+            async_connection,
+            task_list_id=task_list.id,
+            position=1,
+            due_date=TODAY - timedelta(days=1),
+            text="put the bins out",
+        )
 
         assembled = await assembler.assemble(USER_ID, TODAY, "UTC", now=NOW)
 
-        assert gathered_texts(assembled) == ["print the permit"]
+        assert gathered_texts(assembled) == [
+            "put the bins out",
+            "buy the milk",
+            "print the permit",
+        ]
+        assert assembled.upcoming_tasks is not None
+        overdue = assembled.upcoming_tasks.tasks[0]
+        assert overdue.overdue is True
+        assert overdue.task_list is not None
+        assert overdue.task_list.name == task_list.name
 
-    async def test_a_list_task_due_this_week_is_left_out(
+    async def test_a_list_task_due_in_this_weeks_journal_is_briefed(
         self,
         assembler: DailySummaryInputAssembler,
         async_connection: AsyncConnection,
         journal_repository: SqlJournalRepository,
     ) -> None:
-        """Both are due in the same upcoming journal; only one is briefed."""
+        """Both are due in the same upcoming journal; both are briefed."""
         creating = await creating_journal(journal_repository)
         due = await create_journal(
             journal_repository,
@@ -554,4 +564,22 @@ class TestListTasksStayOutOfTheBriefing:
 
         assembled = await assembler.assemble(USER_ID, TODAY, "UTC", now=NOW)
 
-        assert gathered_texts(assembled) == ["print the permit"]
+        assert sorted(gathered_texts(assembled)) == [
+            "pack the head torch",
+            "print the permit",
+        ]
+
+    async def test_undated_backlog_stays_silent(
+        self,
+        assembler: DailySummaryInputAssembler,
+        async_connection: AsyncConnection,
+    ) -> None:
+        task_list = await seed_task_list(async_connection)
+        assert task_list.id is not None
+        await create_list_task(
+            async_connection, task_list_id=task_list.id, text="clean the gutters"
+        )
+
+        assembled = await assembler.assemble(USER_ID, TODAY, "UTC", now=NOW)
+
+        assert gathered_texts(assembled) == []

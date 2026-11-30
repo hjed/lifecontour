@@ -122,7 +122,7 @@ def _overflow_note(omitted: int, *, subject: str, cap: int) -> str:
     this duplicated between the agenda and the week's tasks on the grounds that
     parameterising the noun *and* the phrase would produce a template neither
     caller could read. The past-day resolutions made it a third copy, and with
-    only ``subject`` varying — *events on this day*, *tasks due in this window*,
+    only ``subject`` varying — *events on this day*, *tasks overdue or due in this window*,
     *tasks due on this day* — each call site still reads as its own sentence.
     The agenda's wording moved from "the agenda above" to "the list above" with
     that extraction; nothing asserted the old phrase.
@@ -461,7 +461,7 @@ class DailySummaryPromptBuilder:
         rather than being lifted alongside :func:`_with_people`. That helper is
         one concept in two places; this is two sentences that share a shape —
         what is left out of an agenda is *events on this day*, and what is left
-        out here is *tasks due in this window*. Parameterising the noun and the
+        out here is *tasks overdue or due in this window*. Parameterising the noun and the
         phrase would leave a template neither caller could read.
         """
         upcoming = summary_input.upcoming_tasks
@@ -473,17 +473,23 @@ class DailySummaryPromptBuilder:
 
         lines = [
             "## Tasks Due Soon",
-            "The user's outstanding commitments, soonest first, due between today "
-            f"and {upcoming.window.last_day:%d %b} — the next "
-            f"{upcoming.window.days_ahead} days.",
-            "Tasks already done, cancelled or lapsed are deliberately absent, so "
-            "every line below is still outstanding.",
+            "The user's outstanding commitments: overdue tasks first, oldest "
+            "first, then those due between today and "
+            f"{upcoming.window.last_day:%d %b} — the next "
+            f"{upcoming.window.days_ahead} days — soonest first.",
+            "An overdue task is on one of the user's lists and still open on its "
+            "list; it has not been dropped.",
+            "Tasks already done, cancelled or lapsed, undated tasks on lists and "
+            "tasks on archived lists are deliberately absent, so every line below "
+            "is still outstanding.",
         ]
         lines.extend(
             cls._task_line(model, upcoming.window.first_day) for model in shown
         )
         note = _overflow_note(
-            omitted, subject="tasks due in this window", cap=MAX_TASK_ENTRIES
+            omitted,
+            subject="tasks overdue or due in this window",
+            cap=MAX_TASK_ENTRIES,
         )
         if note:
             lines.append(note)
@@ -504,23 +510,32 @@ class DailySummaryPromptBuilder:
         against a system time several sections earlier to find out whether that
         is urgent.
 
+        **The day is the one the dashboard's chip shows**
+        (:func:`~core_shared.models.tasks.upcoming_task_day`): the due date or
+        the due journal's first day, today for a task in a journal under way,
+        and its own past day for an overdue task. An overdue task says "now
+        overdue" rather than "overdue since", because it became overdue only
+        once that day — or its journal's last day — had ended.
+
+        A task is placed by its list when it is on one and by the journal it is
+        due in when it has one; a list task may have either, both or (on this
+        surface, never) neither.
+
         **The text is capped**, unlike the journal title beside it. ``tasks.text``
         is the only unbounded column this line reads — see
         :data:`MAX_TASK_TEXT_LENGTH` — and capping the *number* of tasks does
         nothing about the size of one.
         """
-        # Every task here was selected as journal-only, so it has a due
-        # journal; a list task reaching this line is a broken selection.
-        due_journal = model.require_journal("due")
-        # The day the dashboard places it on: its due journal's date, or today
-        # for one due in a journal already under way, so the line never names
-        # a start day the user is past and calls it "today".
         due_day = upcoming_task_day(model, today)
+        when = f"Due {due_day:%d %b} ({cls._relative_day(due_day, today)})"
         parts = [
-            f"Due {due_day:%d %b} ({cls._relative_day(due_day, today)}):",
+            f"{when}, now overdue:" if model.overdue else f"{when}:",
             _capped(model.task.text, MAX_TASK_TEXT_LENGTH),
-            f'(in "{due_journal.title}")',
         ]
+        if model.task_list is not None:
+            parts.append(f'(on list "{model.task_list.name}")')
+        if model.due_journal is not None:
+            parts.append(f'(in "{model.due_journal.title}")')
 
         people = _with_people(
             [contact.display_name for contact in model.contacts], MAX_TASK_CONTACTS
@@ -745,14 +760,14 @@ class DailySummaryPromptBuilder:
     def _relative_day(due: date, today: date) -> str:
         """How far off a due date is, in the words a person would use."""
         days = (due - today).days
-        if days <= 0:
-            # Every task reaching this line is placed on today or later — one
-            # under way is placed on today — so a negative gap would mean the
-            # placement was skipped; reading it as "today" beats inventing a
-            # phrase for that.
+        if days == 0:
             return "today"
         if days == 1:
             return "tomorrow"
+        if days == -1:
+            return "yesterday"
+        if days < 0:
+            return f"{-days} days ago"
         return f"in {days} days"
 
     def _build_journal_entries(self, summary_input: DailySummaryInput) -> str:

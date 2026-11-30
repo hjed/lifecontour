@@ -411,15 +411,15 @@ class DashboardTaskSchema(BaseModel):
     task_list: TaskListRefSchema | None = Field(
         ...,
         description=(
-            "The list the task is on, for the row to name and link, or null. "
-            "Always null while this section holds journal-only tasks."
+            "The list the task is on, for the row to name and link, or null "
+            "for a journal-only task."
         ),
     )
     overdue: bool = Field(
         ...,
         description=(
-            "Whether a task on a list is past its date. Always false while this "
-            "section holds journal-only tasks, which lapse instead."
+            "Whether a task on a list is past its date. Always false for a "
+            "journal-only task, which lapses instead."
         ),
     )
 

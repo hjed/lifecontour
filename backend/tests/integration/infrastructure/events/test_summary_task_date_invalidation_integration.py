@@ -245,6 +245,42 @@ class TestTickingTasksOff:
         assert generation_counter.assemble.await_count == 1
 
     @pytest.mark.asyncio
+    async def test_ticking_off_an_overdue_list_chore_marks_today_stale(
+        self,
+        task_service: TaskService,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        """Today's briefing names an overdue list task, which has no due journal.
+
+        Left fresh, the briefing would call the chore outstanding all day.
+        """
+        today = _today()
+        list_id = await seed_task_list_id(async_connection, user_id=USER_ID)
+        task_id = await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            due_date=today - timedelta(days=2),
+            text="put the bins out",
+            user_id=USER_ID,
+        )
+        await _seed_generated_summary(summary_repo, today)
+
+        await task_service.update_task(
+            user_id=USER_ID,
+            task_id=task_id,
+            transaction=async_connection,
+            status=TaskStatus.DONE,
+        )
+        await _relay_and_invalidate(
+            stream_client, test_stream_name, async_connection, "test-list-tick"
+        )
+
+        assert await _status_on(summary_repo, today) == SummaryStatus.PENDING
+
+    @pytest.mark.asyncio
     async def test_an_explicit_regeneration_still_forces_one(
         self,
         summary_repo: SqlJournalDailySummaryRepository,
