@@ -58,7 +58,12 @@ import {
 } from '@/components/ui/form';
 import { TaskFormFooter } from '@/components/tasks/TaskFormFooter';
 import { TaskTextField } from '@/components/tasks/TaskTextField';
+import { useFocusWhenIdle } from '@/components/tasks/use-focus-when-idle';
 import { useReportIdleOnLeave } from '@/components/tasks/use-report-idle-on-leave';
+import {
+  type SharedText,
+  useFollowSharedText,
+} from '@/components/tasks/shared-text';
 import {
   chosenContactSchema,
   TaskContactsField,
@@ -177,6 +182,11 @@ export interface CreateTaskFormProps {
    * keeps the form mounted while hidden must not have it take focus.
    */
   readonly autoFocusText?: boolean;
+  /**
+   * The text, kept in step with a host's other form. Without it the form
+   * holds its own text, as on the journal page.
+   */
+  readonly sharedText?: SharedText;
 }
 
 /** The creating journal a source starts the form with. */
@@ -193,6 +203,7 @@ export function CreateTaskForm({
   onCancel,
   onBusyChange,
   autoFocusText = false,
+  sharedText,
 }: CreateTaskFormProps) {
   const fieldIdPrefix = useId();
   const textInputId = `${fieldIdPrefix}-text`;
@@ -206,7 +217,7 @@ export function CreateTaskForm({
   const form = useForm<CreateTaskFormValues>({
     resolver: zodResolver(createTaskSchema),
     defaultValues: {
-      text: '',
+      text: sharedText?.value ?? '',
       creatingJournal: initialCreatingJournal(creatingJournal),
       dueJournal: null,
       contacts: [],
@@ -227,6 +238,8 @@ export function CreateTaskForm({
   useEffect(() => {
     if (lateInitial) applyLateInitial(lateInitial);
   }, [lateInitial]);
+  useFollowSharedText(sharedText, form, 'text');
+
   // `useWatch` rather than `form.watch`: the subscription form is the one the
   // React Compiler can follow, and `watch` makes it skip this component
   // wholesale.
@@ -234,6 +247,7 @@ export function CreateTaskForm({
 
   const create = useCreateTask();
   const busy = create.isPending;
+  const focusWhenIdle = useFocusWhenIdle(busy);
 
   useReportIdleOnLeave(onBusyChange);
 
@@ -270,7 +284,7 @@ export function CreateTaskForm({
           // hears. Moving into the described input announces it.
           const reject = (field: keyof CreateTaskFormValues, id: string) => {
             form.setError(field, { type: 'server', message: error.message });
-            focusField(id);
+            focusWhenIdle(id);
           };
 
           if (error.code === TASK_DUE_JOURNAL_NOT_FUTURE) {
@@ -340,6 +354,7 @@ export function CreateTaskForm({
           placeholder='Print the permit before the meeting'
           disabled={busy}
           testId='create-task-text'
+          {...(sharedText ? { onTextChange: sharedText.onChange } : {})}
         />
 
         {choosesCreatingJournal && (

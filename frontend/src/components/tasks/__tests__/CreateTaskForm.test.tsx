@@ -16,7 +16,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 
-import { CreateTaskForm } from '../CreateTaskForm';
+import { CreateTaskForm, type CreateTaskFormProps } from '../CreateTaskForm';
 import { createTestQueryClient } from '@/components/journals/test-helpers';
 import { addDaysToIsoDate, todayIn } from '@/lib/future-journals';
 import { JournalType } from '@/types/journals';
@@ -81,9 +81,10 @@ interface Setup {
   /** What the create endpoint answers; a 201 unless a test says otherwise. */
   readonly createResponse?: Promise<Response> | Response;
   readonly autoFocusText?: boolean;
+  readonly sharedText?: CreateTaskFormProps['sharedText'];
 }
 
-function setup({ createResponse, autoFocusText }: Setup = {}) {
+function setup({ createResponse, autoFocusText, sharedText }: Setup = {}) {
   const onCreated = jest.fn<void, []>();
   const onCancel = jest.fn<void, []>();
   const onBusyChange = jest.fn<void, [boolean]>();
@@ -105,8 +106,9 @@ function setup({ createResponse, autoFocusText }: Setup = {}) {
     throw new Error(`unexpected request: ${url}`);
   });
 
-  const view = render(
-    <QueryClientProvider client={createTestQueryClient()}>
+  const client = createTestQueryClient();
+  const formWith = (shared: Setup['sharedText']) => (
+    <QueryClientProvider client={client}>
       <button type='button'>elsewhere</button>
       <CreateTaskForm
         creatingJournal={{ kind: 'fixed', id: CREATING_JOURNAL }}
@@ -114,9 +116,11 @@ function setup({ createResponse, autoFocusText }: Setup = {}) {
         onCancel={onCancel}
         onBusyChange={onBusyChange}
         {...(autoFocusText ? { autoFocusText } : {})}
+        {...(shared ? { sharedText: shared } : {})}
       />
     </QueryClientProvider>
   );
+  const view = render(formWith(sharedText));
 
   return {
     ...view,
@@ -126,6 +130,8 @@ function setup({ createResponse, autoFocusText }: Setup = {}) {
     onBusyChange,
     posts,
     busyCallsAtPost,
+    rerenderShared: (shared: Setup['sharedText']) =>
+      view.rerender(formWith(shared)),
   };
 }
 
@@ -246,5 +252,71 @@ describe('CreateTaskForm', () => {
     setup({ autoFocusText: true });
 
     expect(screen.getByTestId('create-task-text')).toHaveFocus();
+  });
+
+  it('follows text shared with another form, and reports its own edits', async () => {
+    const onChange = jest.fn<void, [string]>();
+    const { user, rerenderShared } = setup({
+      sharedText: { value: 'Print', onChange },
+    });
+
+    const text = screen.getByTestId('create-task-text');
+    expect(text).toHaveValue('Print');
+
+    await user.type(text, 's');
+    expect(onChange).toHaveBeenLastCalledWith('Prints');
+
+    rerenderShared({ value: '', onChange });
+    expect(text).toHaveValue('');
+    expect(screen.queryByText('Say what needs doing.')).not.toBeInTheDocument();
+  });
+
+  it('moves focus to a refused field when the answer comes late', async () => {
+    const create = held();
+    const { user } = setup({ createResponse: create.response });
+
+    await fillAndSubmit(user);
+    await waitFor(() =>
+      expect(screen.getByTestId('create-task-text')).toBeDisabled()
+    );
+
+    create.release(
+      ok(422, {
+        errors: [
+          {
+            status: '422',
+            code: 'TASK_VALIDATION_ERROR',
+            detail: 'Too long.',
+            meta: { field: 'text' },
+          },
+        ],
+      })
+    );
+
+    expect(await screen.findByText('Too long.')).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByTestId('create-task-text')).toHaveFocus()
+    );
+  });
+
+  it('clears its text error once the shared text fills it', async () => {
+    const onChange = jest.fn<void, [string]>();
+    const { user, rerenderShared } = setup({
+      sharedText: { value: '', onChange },
+    });
+
+    await user.click(
+      await screen.findByTestId(`future-journal-option-${DUE_JOURNAL}`)
+    );
+    await user.click(screen.getByTestId('create-task-dialog-submit'));
+    expect(await screen.findByText('Say what needs doing.')).toBeVisible();
+
+    rerenderShared({ value: 'Print the permit', onChange });
+
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Say what needs doing.')
+      ).not.toBeInTheDocument()
+    );
   });
 });

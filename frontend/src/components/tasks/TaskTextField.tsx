@@ -20,6 +20,8 @@ export interface TaskTextFieldProps<TValues extends FieldValues> {
   readonly disabled: boolean;
   readonly testId?: string;
   readonly className?: string;
+  /** Hears each edit as well, as a host sharing the text does. */
+  readonly onTextChange?: (text: string) => void;
 }
 
 /**
@@ -34,6 +36,7 @@ export function TaskTextField<TValues extends FieldValues>({
   disabled,
   testId,
   className,
+  onTextChange,
 }: TaskTextFieldProps<TValues>) {
   return (
     <FormField
@@ -45,6 +48,10 @@ export function TaskTextField<TValues extends FieldValues>({
           <FormControl>
             <Input
               {...field}
+              onChange={event => {
+                field.onChange(event);
+                onTextChange?.(event.target.value);
+              }}
               id={inputId}
               autoComplete='off'
               placeholder={placeholder}

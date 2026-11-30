@@ -493,12 +493,19 @@ describe('CreateListTaskForm', () => {
       await waitFor(() => expect(posts).toHaveLength(2));
       expect(posts[1]?.url).toMatch(/\/api\/task-lists\/12\/tasks$/);
     });
+
+    it('starts on a new list when the user has none', async () => {
+      setup({ listing: ok(200, { data: [] }) });
+
+      expect(await screen.findByLabelText('New list name')).toBeVisible();
+    });
   });
 
   it('says the lists could not be loaded, and loads them again on request', async () => {
     const answers = [ok(500, { errors: [] }), ok(200, LISTS)];
     const { user } = setup({
       listing: () => answers.shift() ?? ok(200, LISTS),
+      props: { initialListId: '7' },
     });
 
     expect(
@@ -509,15 +516,10 @@ describe('CreateListTaskForm', () => {
 
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
-    await waitFor(() =>
-      expect(
-        screen.queryByText('Your lists could not be loaded.')
-      ).not.toBeInTheDocument()
-    );
-    await user.click(trigger);
+    await waitFor(() => expect(trigger).toHaveTextContent('Errands'));
     expect(
-      screen.getAllByRole('option').map(option => option.textContent)
-    ).toEqual(['Packing', 'Errands', 'New list…']);
+      screen.queryByText('Your lists could not be loaded.')
+    ).not.toBeInTheDocument();
   });
 
   it('keeps offering a list it created while a failed listing loads again', async () => {
@@ -552,7 +554,106 @@ describe('CreateListTaskForm', () => {
     ).toEqual(['New list…']);
   });
 
-  describe('a refusal', () => {
+  describe('the list being viewed', () => {
+    it('is chosen once the listing arrives late', async () => {
+      const listing = held();
+      setup({ listing: listing.response, props: { initialListId: '7' } });
+
+      const trigger = screen.getByRole('combobox', { name: 'List' });
+      expect(trigger).toHaveTextContent('Loading lists…');
+
+      listing.release(ok(200, LISTS));
+
+      await waitFor(() => expect(trigger).toHaveTextContent('Errands'));
+    });
+
+    it('clears a refusal of the list once it is chosen late', async () => {
+      const listing = held();
+      const { user } = setup({
+        listing: listing.response,
+        props: { initialListId: '7' },
+      });
+
+      await user.type(screen.getByLabelText('What needs doing'), 'Tent');
+      await submit(user);
+      expect(await screen.findByText('Choose a list.')).toBeVisible();
+
+      listing.release(ok(200, LISTS));
+
+      const trigger = screen.getByRole('combobox', { name: 'List' });
+      await waitFor(() => expect(trigger).toHaveTextContent('Errands'));
+      expect(screen.queryByText('Choose a list.')).not.toBeInTheDocument();
+    });
+
+    it('is not chosen over the user’s own choice', async () => {
+      const { user, rerender } = setup();
+
+      await chooseList(user, 'Packing');
+      rerender({ initialListId: '7' });
+
+      expect(screen.getByRole('combobox', { name: 'List' })).toHaveTextContent(
+        'Packing'
+      );
+    });
+
+    it('is not chosen when it is not among the active lists', async () => {
+      setup({ props: { initialListId: '5' } });
+
+      const trigger = screen.getByRole('combobox', { name: 'List' });
+      await waitFor(() => expect(trigger).toBeEnabled());
+      expect(trigger).toHaveTextContent('Choose a list');
+    });
+  });
+
+  describe('a refusal is reported against its field', () => {
+    it.each([
+      ['TASK_DUE_DATE_IN_PAST', undefined, 'Due date'],
+      ['TASK_DUE_JOURNAL_NOT_FUTURE', undefined, 'Due date'],
+      ['TASK_ANCHOR_JOURNAL_NOT_FOUND', { anchor: 'due' }, 'Due date'],
+      ['CONTACT_NOT_FOUND', undefined, 'Contacts (optional)'],
+      ['TASK_LIST_NOT_FOUND', undefined, 'List'],
+      ['TASK_LIST_ARCHIVED', undefined, 'List'],
+      ['TASK_VALIDATION_ERROR', { field: 'text' }, 'What needs doing'],
+      ['TASK_VALIDATION_ERROR', { field: 'due_date' }, 'Due date'],
+    ])('%s %j lands on %s', async (code, meta, label) => {
+      const { user } = setup({ taskCreates: [refusal(code, meta)] });
+
+      await user.type(screen.getByLabelText('What needs doing'), 'Tent');
+      await chooseList(user, 'Packing');
+      await user.click(screen.getByRole('button', { name: 'On a date' }));
+      fireEvent.change(screen.getByLabelText('Due date'), {
+        target: { value: '2030-02-14' },
+      });
+      await submit(user);
+
+      expect(await screen.findByText('Refused.')).toBeVisible();
+      const field =
+        label === 'List'
+          ? screen.getByRole('combobox', { name: 'List' })
+          : screen.getByLabelText(label);
+      expect(field).toHaveFocus();
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+    });
+
+    it('moves focus to the refused field when the answer comes late', async () => {
+      const answer = held();
+      const { user } = setup({ taskCreateHeld: answer.response });
+
+      await user.type(screen.getByLabelText('What needs doing'), 'Tent');
+      await chooseList(user, 'Packing');
+      await submit(user);
+      await waitFor(() =>
+        expect(screen.getByLabelText('What needs doing')).toBeDisabled()
+      );
+
+      answer.release(refusal('TASK_VALIDATION_ERROR', { field: 'text' }));
+
+      expect(await screen.findByText('Refused.')).toBeVisible();
+      await waitFor(() =>
+        expect(screen.getByLabelText('What needs doing')).toHaveFocus()
+      );
+    });
+
     it('leaves a refusal it has no field for to the toast', async () => {
       const { user } = setup({ taskCreates: [refusal('SOMETHING_ELSE')] });
 
@@ -566,6 +667,45 @@ describe('CreateListTaskForm', () => {
         ).toBeEnabled()
       );
       expect(screen.queryByText('Refused.')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('text shared with another form', () => {
+    it('follows the shared text and reports its own edits', async () => {
+      const onChange = jest.fn<void, [string]>();
+      const { user, rerender } = setup({
+        props: { sharedText: { value: 'Tent', onChange } },
+      });
+
+      const text = screen.getByLabelText('What needs doing');
+      expect(text).toHaveValue('Tent');
+
+      await user.type(text, 's');
+      expect(onChange).toHaveBeenLastCalledWith('Tents');
+
+      rerender({ sharedText: { value: '', onChange } });
+      expect(text).toHaveValue('');
+      expect(
+        screen.queryByText('Say what needs doing.')
+      ).not.toBeInTheDocument();
+    });
+
+    it('clears its text error once the shared text fills it', async () => {
+      const onChange = jest.fn<void, [string]>();
+      const { user, rerender } = setup({
+        props: { sharedText: { value: '', onChange } },
+      });
+
+      await submit(user);
+      expect(await screen.findByText('Say what needs doing.')).toBeVisible();
+
+      rerender({ sharedText: { value: 'Tent', onChange } });
+
+      await waitFor(() =>
+        expect(
+          screen.queryByText('Say what needs doing.')
+        ).not.toBeInTheDocument()
+      );
     });
   });
 });
