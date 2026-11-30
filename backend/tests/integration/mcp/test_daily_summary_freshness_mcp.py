@@ -10,11 +10,15 @@ as the REST endpoint would answer.
 
 The clock the DI-built checkers read is pinned so "today" is a fixed date and
 the seeded rows are stale or fresh by construction rather than by luck.
+
+The same stubbed call also captures the prompt, which is how the last class
+shows today's briefing — reached through the tool — follows the Tasks card's
+rules for list tasks.
 """
 
 import json
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -26,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.core.journal.adapters.sql.daily_summary_repository import (
     SqlJournalDailySummaryRepository,
 )
+from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
 from app.core.journal.services import (
     daily_summary_eligibility,
     daily_summary_freshness,
@@ -35,6 +40,12 @@ from app.core.journal.services.daily_summary_service import DailySummaryService
 from app.infrastructure.di.journal import DAILY_SUMMARY_STUB_TEXT
 from tests.integration.mcp.http_helpers import (
     call_mcp_tool,
+)
+from tests.integration.tasks.task_seeding import (
+    OTHER_USER_ID,
+    create_journal,
+    create_list_task,
+    seed_task_list,
 )
 
 USER_ID = "test-user-123"  # the id ``test_user`` authenticates as
@@ -187,3 +198,78 @@ class TestGetDailySummaryInheritsEligibilityAndInvalidation:
         assert "error" not in payload
         assert payload["status"] == "generated"
         assert payload["summary_text"] == DAILY_SUMMARY_STUB_TEXT
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("pinned_clock", "gemini_configured")
+class TestTodaysBriefingCarriesListTasks:
+    """The prompt behind ``get_daily_summary`` names the card's list tasks."""
+
+    @pytest.mark.asyncio
+    async def test_dated_and_overdue_list_tasks_reach_the_prompt(
+        self,
+        authenticated_lifespan_client,
+        clean_database: AsyncConnection,
+        gemini_stub: AsyncMock,
+    ) -> None:
+        """A due date, an overdue chore, and a trip's leftover, each by its list.
+
+        The trip ran 30 Aug to 1 Sep, so its task is overdue and still due in a
+        journal — the line that names both a list and a journal.
+        """
+        chores = await seed_task_list(clean_database, "Chores")
+        assert chores.id is not None
+        trip = await create_journal(
+            SqlJournalRepository(clean_database),
+            title="Coast walk",
+            start=datetime(2026, 8, 30, 9, 0, tzinfo=UTC),
+            end=datetime(2026, 9, 1, 17, 0, tzinfo=UTC),
+        )
+        await create_list_task(
+            clean_database,
+            task_list_id=chores.id,
+            position=0,
+            due_date=TODAY + timedelta(days=2),
+            text="buy the milk",
+        )
+        await create_list_task(
+            clean_database,
+            task_list_id=chores.id,
+            position=1,
+            due_date=TODAY - timedelta(days=1),
+            text="put the bins out",
+        )
+        await create_list_task(
+            clean_database,
+            task_list_id=chores.id,
+            position=2,
+            due_journal_id=trip,
+            text="return the hire car",
+        )
+        theirs = await seed_task_list(clean_database, "Theirs", user_id=OTHER_USER_ID)
+        assert theirs.id is not None
+        await create_list_task(
+            clean_database,
+            task_list_id=theirs.id,
+            due_date=TODAY,
+            text="someone else's errand",
+            user_id=OTHER_USER_ID,
+        )
+
+        async with authenticated_lifespan_client() as client:
+            payload = await call_get_daily_summary(client)
+
+        assert payload["status"] == "generated"
+        gemini_stub.assert_awaited_once()
+        assert gemini_stub.await_args is not None
+        prompt = gemini_stub.await_args.args[0]
+        assert 'Due 05 Sep (in 2 days): buy the milk (on list "Chores")' in prompt
+        assert (
+            'Due 02 Sep (yesterday), now overdue: put the bins out (on list "Chores")'
+            in prompt
+        )
+        assert (
+            "Due 30 Aug (4 days ago), now overdue: return the hire car "
+            '(on list "Chores") (in "Coast walk")'
+        ) in prompt
+        assert "someone else's errand" not in prompt

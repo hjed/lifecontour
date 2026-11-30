@@ -74,7 +74,6 @@ __all__ = [
     "OVERDUE_DASHBOARD_DAYS",
     "UpcomingTasks",
     "UpcomingWindow",
-    "journal_only_upcoming",
     "select_upcoming_tasks",
     "upcoming_task_day",
     "upcoming_window",
@@ -280,23 +279,4 @@ def select_upcoming_tasks(
                 key=lambda model: _sort_key(model, window.first_day),
             )
         ),
-    )
-
-
-def journal_only_upcoming(upcoming: UpcomingTasks) -> UpcomingTasks:
-    """The same answer with every task on a list left out.
-
-    For a reader that can only describe a task by its due journal, which a
-    list task may not have. The window and the order are the selection's, so
-    what is left is still exactly what the dashboard would show of these tasks.
-
-    Args:
-        upcoming: The selection's answer
-
-    Returns:
-        The same window, holding only the tasks on no list.
-    """
-    return UpcomingTasks(
-        window=upcoming.window,
-        tasks=tuple(model for model in upcoming.tasks if model.task_list is None),
     )

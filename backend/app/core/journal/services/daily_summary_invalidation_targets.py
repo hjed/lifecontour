@@ -14,14 +14,16 @@ four defects ITER18-004 Phase 4f recorded against it: the multi-day case and the
 zone.
 
 **A task's days follow its due journal, and the two halves are different
-questions.** The current day's prompt lists the not-done journal-only tasks
-whose due journal *overlaps* ``[today, today + 7]`` and has not ended (the
-listing matches on overlap, the briefing keeps its journal-only tasks through
-``journal_only_upcoming``, and such a task lapses only once its journal's last
-day is over);
-a past day's prompt lists what was due in *that day's* journals, which is the
-overlap set again. So a due span behind the user invalidates the days it covers,
-one ahead of the user invalidates **today**, and one under way invalidates both.
+questions.** The current day's prompt lists what the dashboard's Tasks card
+lists: not-done tasks whose due journal *overlaps* ``[today, today + 7]`` and
+has not ended (a journal-only task lapses only once its journal's last day is
+over), list tasks with a due date in that window, and list tasks overdue for
+up to ``OVERDUE_DASHBOARD_DAYS`` — by their due date or their due journal's
+last day. A past day's prompt lists what was due in *that day's* journals,
+journal-only tasks alone, which is the overlap set again. So a due span behind
+the user invalidates the days it covers, one ahead of the user invalidates
+**today**, one under way invalidates both, and a list task still overdue
+invalidates today as well.
 
 The result is a set of **ranges** rather than dates on purpose: invalidation is
 one guarded ``UPDATE`` per range over rows that already exist, so an unbounded
@@ -33,6 +35,8 @@ from __future__ import annotations
 import datetime
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+
+from core_shared.models.tasks import OVERDUE_DASHBOARD_DAYS
 
 from app.core.journal.services.journal_date_resolver import local_date
 
@@ -152,6 +156,7 @@ def targets_for_task_due_span(
     *,
     today: datetime.date,
     window: UpcomingWindow,
+    stays_overdue: bool = False,
 ) -> frozenset[InvalidationTarget]:
     """The days a change to this task makes stale.
 
@@ -160,21 +165,29 @@ def targets_for_task_due_span(
         due_span: The local day span of the task's **due** journal
         today: Today's date, already resolved in that user's timezone
         window: The week ahead, from the same ``today``
+        stays_overdue: The task is on a list, so once its journal has ended it
+            is overdue rather than lapsed, and stays on today's briefing for
+            :data:`OVERDUE_DASHBOARD_DAYS` after the journal's last day
 
     Returns:
-        At most one target. The past half is the span clipped to the days behind
-        the user; the forward half is today itself, whenever the due journal
-        has not ended and starts no later than the window's last day — the
-        overlap the upcoming listing applies, since a task due in a journal
-        under way is on today's briefing until the journal ends. A journal
-        under way has both halves, and they are one run of days, so they are
-        one range.
+        At most two targets. The past half is the span clipped to the days
+        behind the user; the forward half is today itself, whenever the task is
+        on today's briefing: its due journal starts no later than the window's
+        last day and has not ended — or, for a list task, ended no more than
+        :data:`OVERDUE_DASHBOARD_DAYS` ago. A journal under way has both
+        halves, and they are one run of days, so they are one range; an ended
+        one a list task is overdue in has two, with the days between them left
+        alone.
     """
     past = due_span.clipped_before(today)
-    on_todays_briefing = (
-        due_span.last_day >= today and due_span.first_day <= window.last_day
+    under_way = due_span.last_day >= today
+    still_overdue = (
+        stays_overdue and (today - due_span.last_day).days <= OVERDUE_DASHBOARD_DAYS
     )
-    if past is not None and on_todays_briefing:
+    on_todays_briefing = (under_way or still_overdue) and (
+        due_span.first_day <= window.last_day
+    )
+    if past is not None and under_way:
         # Under way: the days behind the user and today itself, which run on
         # into one another, so one range covers both.
         return frozenset(
@@ -185,8 +198,38 @@ def targets_for_task_due_span(
                 )
             }
         )
+    targets: set[InvalidationTarget] = set()
     if past is not None:
-        return frozenset({InvalidationTarget(user_id=user_id, span=past)})
+        targets.add(InvalidationTarget(user_id=user_id, span=past))
     if on_todays_briefing:
+        targets.add(InvalidationTarget.for_day(user_id, today))
+    return frozenset(targets)
+
+
+def targets_for_list_task_due_date(
+    user_id: str,
+    due_date: datetime.date,
+    *,
+    today: datetime.date,
+    window: UpcomingWindow,
+) -> frozenset[InvalidationTarget]:
+    """The days a change to a list task with a **due date** makes stale.
+
+    Today, while the Tasks card — and so today's briefing — shows it: from
+    :data:`OVERDUE_DASHBOARD_DAYS` overdue to the window's last day. No past
+    day's summary names a due-date task yet.
+
+    Args:
+        user_id: The task's owner
+        due_date: The task's own due date
+        today: Today's date, already resolved in that user's timezone
+        window: The week ahead, from the same ``today``
+
+    Returns:
+        Today's target, or nothing.
+    """
+    if (today - due_date).days <= OVERDUE_DASHBOARD_DAYS and (
+        due_date <= window.last_day
+    ):
         return frozenset({InvalidationTarget.for_day(user_id, today)})
     return frozenset()

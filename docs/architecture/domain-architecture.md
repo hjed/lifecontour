@@ -1108,7 +1108,8 @@ The pieces:
   the task's own list or the builder raises. `TaskReadModel.lapsed` is defined as "there is a
   reason" rather than computed a second way. **Both anchor refs are optional**, since a list task may have no journal or only one;
   `TaskReadModel.require_journal(anchor)` narrows to a ref for the surfaces that only ever see
-  journal-only tasks (the dashboard row, the daily summary's lines). A journal's task groups order
+  journal-only tasks (the past-day summary's lines); the dashboard row and today's briefing name a
+  list task by its list and a due journal only when it has one. A journal's task groups order
   by the due journal's date, else a list task's due date, with undated tasks last, then by id.
 - **`TaskReadService`** (`backend/app/core/tasks/services/task_read_service.py`), request-scoped
   from `TaskProvider`. An anchor the task does not have reads as a `None` ref; a *present* anchor
@@ -1121,9 +1122,9 @@ The pieces:
   window reaching back `OVERDUE_DASHBOARD_DAYS` (an overdue list task stays that long), a
   journal-only task by its due journal overlapping the window alone — against an
   `UpcomingTaskBounds` built by `upcoming_task_bounds`, so `GET /api/tasks/upcoming` and
-  `list_upcoming_tasks` list them, and so does the dashboard's tasks card. Today's briefing still
-  narrows the answer to journal-only tasks through `journal_only_upcoming`, since it describes a
-  task by its due journal. The past-day read (`find_tasks_due_in_journals`) is **journal-only** in SQL
+  `list_upcoming_tasks` list them, and so do the dashboard's tasks card and today's briefing, which
+  takes the same answer whole — the prompt names a list task's list, its due journal when it has
+  one, and "now overdue" on an overdue one. The past-day read (`find_tasks_due_in_journals`) is **journal-only** in SQL
   (`task_list_id IS NULL`).
   The journal list's due-task count does include list tasks. It is **read-only** — no `@transactional`, no lock, no domain event — because
   a read that opened a unit of work would hold a transaction for the length of a page render.
@@ -1650,7 +1651,7 @@ configured timezone, never UTC's date.
 | `JournalTypeAdded` / `JournalTypeRemoved` | The journal's span | `event_count` is derived from types, and removing EVENT takes the journal off the agenda |
 | `ContactSummaryRefreshRequested` **with a `journal_id`** | That journal's span | Attaching or detaching a contact publishes only this, and the summary's contact names and count come from exactly those rows |
 | Journal **tag** events | None | `AgendaEntry` carries no tags and the prompt renders none — checked, and pinned by a negative test, because the dashboard's agenda *card* does show them (**W15**) |
-| `TaskCreated` / `TaskUpdated` / `TaskDueJournalRetargeted` / `TaskJournalLinksRepointed` / `TaskListMembershipChanged` | The **due** journal's span up to today if it is under way; its span if it is behind the user; else **today** if it starts inside the week ahead | The current day's prompt lists the week's tasks; a past day's lists what was due in *its* journals. A retarget names two journals and so marks both days |
+| `TaskCreated` / `TaskUpdated` / `TaskDueJournalRetargeted` / `TaskJournalLinksRepointed` / `TaskListMembershipChanged` | The **due** journal's span up to today if it is under way; its span if it is behind the user; else **today** if it starts inside the week ahead. A **list** task read for the event also marks **today** while it is on the briefing: a due date from `OVERDUE_DASHBOARD_DAYS` overdue to the week's last day, or a due journal that ended no more than that long ago | The current day's prompt lists the Tasks card's tasks; a past day's lists what was due in *its* journals. A retarget names two journals and so marks both days. Due-date changes, list moves and archiving are not yet answered for the day a list task leaves |
 | `TaskDeleted` | **Today** | The payload is deliberately minimal and the row is gone, so no day can be resolved. A past day that named the task keeps doing so — a recorded limitation |
 | `TaskJournalLinked` / `TaskJournalUnlinked` | None | A task's intermediate journals are on the read model and never rendered |
 | `ImportantDateAdded` | **Today**, for each user whose week the date falls in | `update_contact` re-adds every date on every contact save, so without the window test a phone-number edit would cost an AI call for a birthday six months away |

@@ -4015,14 +4015,65 @@ No E2E: no UI.
 - *Phase 4:* remove `journal_only_upcoming` from `DailySummaryInputAssembler._upcoming_tasks_for` and stop narrowing with `require_journal("due")` in `daily_summary_prompt_builder.py` (the forward line and the past-day line); a due-date list task has no due journal, and an overdue one has a negative relative day. Then retire `journal_only_upcoming` if nothing else reads it, and update `TestListTasksStayOutOfTheBriefing` (unit and integration).
 - *Phase 6:* once list tasks are on the briefing, a list task's due-date change, list move and archive/unarchive must refresh today; `_targets_for_task_event` finds no target for a due-date task today.
 
-#### Phase 4: Today's briefing uses the new selection
+#### Phase 4: Today's briefing uses the new selection ✅ DONE
 
+**Status:** ✅ DONE
 **Prerequisites:** Phase 1.
-**Estimated diff:** ~110 production → **~800 tracked**
+**Estimated diff:** ~110 production → **~800 tracked** · re-planned at ~535 with the refresh targeting pulled in · **Actual:** ~145 production (docstrings included), ~550 tests, ~65 docs including this record.
 
 **Acceptance Criteria:**
 
-- [ ] Summary inputs and `get_daily_summary`.
+- [x] Summary inputs and `get_daily_summary`.
+
+**Delivered:**
+- **The briefing takes the card's answer whole.** `DailySummaryInputAssembler._upcoming_tasks_for` returns `read_models_for_upcoming_window` unfiltered:
+  - dated list tasks in the week;
+  - overdue list tasks for seven days, first and oldest first;
+  - journal-only tasks as before.
+
+  Undated and archived-list tasks stay out. `journal_only_upcoming` is retired from core_shared.
+- **The prompt describes a list task** (`DailySummaryPromptBuilder._task_line`):
+  - its list is named as `(on list "…")`, and its journal as `(in "…")` only when it has one;
+  - the day is `upcoming_task_day`, which the card's chip also uses;
+  - an overdue task reads `Due 25 Nov (5 days ago), now overdue:`. It says "now", not "since", because a task becomes overdue only after its date — or after its journal's last day — has ended;
+  - `_relative_day` says `yesterday` and `N days ago`.
+- **The section's wording:**
+  - the header says overdue tasks lead;
+  - the "deliberately absent" sentence names undated list tasks and archived lists;
+  - the overflow note counts "tasks overdue or due in this window".
+- **Today refreshes for a list task on the briefing.** `_targets_for_task_event` reads the task for any event whose payload names no due journal (status, text, flag, a due-date-only edit, membership, a create without a journal). A list task's `TaskUpdated` that moves its due journal is not read; its new due date comes from the same payload's `due_date` pair, so swapping a journal for a date is answered too. Today is marked stale in two cases:
+  - **Due-date task:** `targets_for_list_task_due_date` marks today from seven days overdue to the window's last day.
+  - **Task due in a journal:** `targets_for_task_due_span(stays_overdue=True)` keeps today for seven days after the journal ended. An ended journal gives its own span and today as two targets.
+
+  Ticking off an overdue chore therefore refreshes the briefing (home-dashboard spec §Freshness).
+- **Docs:**
+  - `get_daily_summary` docstring: today's tasks, and the stale past-day claim fixed;
+  - `domain-architecture.md`: `require_journal`, the upcoming read and the invalidation table;
+  - `api-design.md`;
+  - the task-lists spec's *Superseded behaviour* table: one row for the briefing's week.
+
+**Tests:**
+- **Unit:**
+  - `test_daily_summary_prompt_builder.py` › `TestListTasksInTheBriefing`: a due date, a list task in a journal, overdue, yesterday, overdue in an ended trip, and the header. The absent-sentence and overflow-subject assertions are updated.
+  - `test_daily_summary_input_assembler.py` › `test_a_list_task_reaches_the_briefing`.
+  - `test_daily_summary_invalidation_targets.py` › `TestAListTaskStaysOnTodaysBriefingWhileOverdue` and `TestTargetsForAListTaskDueDate`.
+  - `test_daily_summary_invalidation_service.py`: undated or dated creation, completing an overdue due-date task, completing a task overdue in an ended journal, a dated task joining a list (which now also marks today), and a list task swapping its journal for a due date — a distant journal for tomorrow, and an ended journal it was overdue in (both found by the implementation review).
+  - `TestJournalOnlyUpcoming` is removed.
+- **Integration:**
+  - `test_daily_summary_tasks_input.py` › `TestListTasksJoinTheBriefing` (replaces `TestListTasksStayOutOfTheBriefing`): overdue first; a list task due in this week's journal; undated backlog silent.
+  - `test_summary_task_date_invalidation_integration.py` › *ticking off an overdue list chore marks today stale*.
+  - `test_daily_summary_freshness_mcp.py` › `TestTodaysBriefingCarriesListTasks`: the prompt behind MCP `get_daily_summary` carries the due-date, overdue and ended-trip lines, and leaves out a second user's list task.
+- **E2E:** none. The e2e stack answers every summary with the fixed `DAILY_SUMMARY_STUB_TEXT`, and the prompt is never shown, so no UI changes.
+
+**Decisions:**
+- **The past-day line is unchanged**, departing from Phase 3's note ("the forward line and the past-day line"). Its read, `find_tasks_due_in_journals`, is `task_list_id IS NULL` in SQL, so `require_journal("due")` still holds there. Phase 5 teaches it list tasks.
+- **The refresh targeting for list tasks on the briefing was pulled in from Phase 6.** Without it, this phase would have left a completed overdue or due-date chore described as outstanding for the rest of the day (found by the plan review). Phase 6 keeps its own scope: the day a task *leaves*, on a due-date change, a list move, or archive/unarchive.
+- **A full week caps at 20 lines with overdue tasks first**, so the rows dropped are the latest upcoming ones; the overflow note counts them.
+- **The spec's "packing list for tomorrow's trip"** is briefed here only in the sense of a list task due in that journal. The associated-list sense (undated tasks surfaced through a list's journal) is ITER21-005 Phase 10.
+
+**Notes for later phases:**
+- *Phase 5:* `_past_task_line` still calls `require_journal("due")`. Once due-date list tasks reach a past day, name the list and drop that narrowing. `targets_for_list_task_due_date` marks only today, so add the due day's own target at the same time.
+- *Phase 6:* only the **new** side of a change is targeted. A due-date edit's payload carries the pair `changed_fields["due_date"] = (old, new)` as ISO strings, and the old date is ignored. So a task moved **off** today's briefing — re-dated beyond the week, its overdue journal swapped for a distant one, moved, or put on an archived list — still leaves today fresh. Read the old date from that pair. Archive and unarchive need their own targets.
 
 #### Phase 5: Past-day summaries include list tasks
 

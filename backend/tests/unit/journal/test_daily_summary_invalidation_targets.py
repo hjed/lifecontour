@@ -26,6 +26,7 @@ from app.core.journal.services.daily_summary_invalidation_targets import (
     InvalidationTarget,
     day_span_of,
     targets_for_journal,
+    targets_for_list_task_due_date,
     targets_for_task_due_span,
 )
 
@@ -290,3 +291,96 @@ class TestTargetsForATaskChange:
         assert self._targets(span) == frozenset(
             {InvalidationTarget(user_id=USER_ID, span=span)}
         )
+
+
+class TestAListTaskStaysOnTodaysBriefingWhileOverdue:
+    """A list task's ended due journal still reaches today for seven days.
+
+    Once its journal is over a list task is overdue rather than lapsed, and the
+    card — so the briefing — keeps an overdue task for seven days after its
+    journal's last day.
+    """
+
+    window = upcoming_window(TODAY)
+
+    def _targets(self, span: DaySpan) -> frozenset[InvalidationTarget]:
+        return targets_for_task_due_span(
+            USER_ID, span, today=TODAY, window=self.window, stays_overdue=True
+        )
+
+    def test_a_journal_ended_three_days_ago_reaches_its_days_and_today(
+        self,
+    ) -> None:
+        """Two targets: the days between are not the task's and stay fresh."""
+        span = DaySpan(first_day=_day(22), last_day=_day(24))
+
+        assert self._targets(span) == frozenset(
+            {
+                InvalidationTarget(user_id=USER_ID, span=span),
+                InvalidationTarget.for_day(USER_ID, TODAY),
+            }
+        )
+
+    def test_the_seventh_overdue_day_still_reaches_today(self) -> None:
+        span = DaySpan(first_day=_day(20), last_day=_day(20))
+
+        assert InvalidationTarget.for_day(USER_ID, TODAY) in self._targets(span)
+
+    def test_the_eighth_overdue_day_leaves_today_alone(self) -> None:
+        span = DaySpan(first_day=_day(19), last_day=_day(19))
+
+        assert self._targets(span) == frozenset(
+            {InvalidationTarget(user_id=USER_ID, span=span)}
+        )
+
+    def test_a_journal_under_way_is_still_one_range(self) -> None:
+        span = DaySpan(first_day=_day(25), last_day=_day(29))
+
+        assert self._targets(span) == frozenset(
+            {
+                InvalidationTarget(
+                    user_id=USER_ID,
+                    span=DaySpan(first_day=_day(25), last_day=TODAY),
+                )
+            }
+        )
+
+
+class TestTargetsForAListTaskDueDate:
+    """A due date is on today's briefing from seven days overdue to the
+    window's last day — the card's rule — and on no other day's summary yet.
+    """
+
+    window = upcoming_window(TODAY)
+
+    def _targets(self, due_date: datetime.date) -> frozenset[InvalidationTarget]:
+        return targets_for_list_task_due_date(
+            USER_ID, due_date, today=TODAY, window=self.window
+        )
+
+    @pytest.mark.parametrize(
+        "due_date",
+        [
+            TODAY,
+            TODAY + datetime.timedelta(days=7),
+            TODAY - datetime.timedelta(days=1),
+            TODAY - datetime.timedelta(days=7),
+        ],
+        ids=["today", "last-day-of-window", "a-day-overdue", "seven-days-overdue"],
+    )
+    def test_a_date_on_the_briefing_reaches_today(
+        self, due_date: datetime.date
+    ) -> None:
+        assert self._targets(due_date) == frozenset(
+            {InvalidationTarget.for_day(USER_ID, TODAY)}
+        )
+
+    @pytest.mark.parametrize(
+        "due_date",
+        [TODAY + datetime.timedelta(days=8), TODAY - datetime.timedelta(days=8)],
+        ids=["past-the-window", "eight-days-overdue"],
+    )
+    def test_a_date_off_the_briefing_reaches_nothing(
+        self, due_date: datetime.date
+    ) -> None:
+        assert self._targets(due_date) == frozenset()
