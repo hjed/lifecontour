@@ -1,12 +1,14 @@
 'use client';
 
 import { X } from 'lucide-react';
+import type { Control, FieldPathByValue, FieldValues } from 'react-hook-form';
 import { z } from 'zod';
 
 import { ContactSearchCombobox } from '@/components/contacts/ContactSearchCombobox';
 import { Badge } from '@/components/ui/badge';
 import {
   FormDescription,
+  FormField,
   FormItem,
   FormLabel,
   FormMessage,
@@ -22,10 +24,11 @@ export const chosenContactSchema = z.object({
 
 export type ChosenContact = z.infer<typeof chosenContactSchema>;
 
-export interface TaskContactsFieldProps {
+export interface TaskContactsFieldProps<TValues extends FieldValues> {
+  readonly control: Control<TValues>;
+  /** The form's contacts field: a list of `ChosenContact`. */
+  readonly name: FieldPathByValue<TValues, ChosenContact[]>;
   readonly inputId: string;
-  readonly value: readonly ChosenContact[];
-  readonly onChange: (contacts: ChosenContact[]) => void;
   readonly disabled: boolean;
 }
 
@@ -77,14 +80,41 @@ function ContactSearch({
 
 /**
  * A task's optional contacts: the chosen ones as removable badges above a
- * search that adds more. Rendered inside a `FormField` whose value it is.
+ * search that adds more, as the form field `name`.
  */
-export function TaskContactsField({
+export function TaskContactsField<TValues extends FieldValues>({
+  control,
+  name,
+  inputId,
+  disabled,
+}: TaskContactsFieldProps<TValues>) {
+  return (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <ContactsItem
+          inputId={inputId}
+          value={field.value}
+          onChange={field.onChange}
+          disabled={disabled}
+        />
+      )}
+    />
+  );
+}
+
+function ContactsItem({
   inputId,
   value,
   onChange,
   disabled,
-}: TaskContactsFieldProps) {
+}: {
+  readonly inputId: string;
+  readonly value: readonly ChosenContact[];
+  readonly onChange: (contacts: ChosenContact[]) => void;
+  readonly disabled: boolean;
+}) {
   return (
     <FormItem>
       <FormLabel htmlFor={inputId}>Contacts (optional)</FormLabel>
