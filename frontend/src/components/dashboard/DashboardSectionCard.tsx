@@ -15,6 +15,8 @@
  */
 
 import { Children } from 'react';
+import Link from 'next/link';
+import type { Route } from 'next';
 import {
   Card,
   CardContent,
@@ -42,6 +44,8 @@ interface DashboardSectionCardProps {
   /** Rendered in place of the entries while the section holds none. */
   readonly emptyIcon: DecorativeIcon;
   readonly emptyMessage: string;
+  /** A link beside the title to the section's own page, e.g. *All lists*. */
+  readonly headerLink?: { readonly href: Route; readonly label: string };
   /**
    * Rendered instead of the empty line while the section holds no entries
    * for a reason *other* than there being none — the query is still in
@@ -82,6 +86,7 @@ export type DashboardSectionCardCopy = Pick<
   | 'listLabel'
   | 'emptyIcon'
   | 'emptyMessage'
+  | 'headerLink'
 >;
 
 export function DashboardSectionCard({
@@ -92,6 +97,7 @@ export function DashboardSectionCard({
   listLabel,
   emptyIcon,
   emptyMessage,
+  headerLink,
   placeholder,
   footer,
   children,
@@ -117,6 +123,14 @@ export function DashboardSectionCard({
             <Icon className='h-4 w-4' aria-hidden='true' />
           </span>
           <CardTitle className='text-lg'>{title}</CardTitle>
+          {headerLink && (
+            <Link
+              href={headerLink.href}
+              className='text-foreground ml-auto inline-flex items-center text-sm underline underline-offset-4 max-sm:min-h-11'
+            >
+              {headerLink.label}
+            </Link>
+          )}
         </div>
         <CardDescription>{description}</CardDescription>
       </CardHeader>

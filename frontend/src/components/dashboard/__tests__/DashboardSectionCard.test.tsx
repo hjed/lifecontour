@@ -216,4 +216,28 @@ describe('DashboardSectionCard', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(CARD_PROPS.description)).toBeInTheDocument();
   });
+
+  describe('header link', () => {
+    it('links from beside the title when the section names one', () => {
+      render(
+        <DashboardSectionCard
+          {...CARD_PROPS}
+          headerLink={{ href: '/journals', label: 'All journals' }}
+        />
+      );
+
+      const link = screen.getByRole('link', { name: 'All journals' });
+      expect(link).toHaveAttribute('href', '/journals');
+      expect(
+        screen.getByText('Agenda').compareDocumentPosition(link) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
+    it('draws no link when the section names none', () => {
+      render(<DashboardSectionCard {...CARD_PROPS} />);
+
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    });
+  });
 });
