@@ -4019,7 +4019,7 @@ No E2E: no UI.
 
 **Status:** ✅ DONE
 **Prerequisites:** Phase 1.
-**Estimated diff:** ~110 production → **~800 tracked** · re-planned at ~535 with the refresh targeting pulled in · **Actual:** ~145 production (docstrings included), ~550 tests, ~65 docs including this record.
+**Estimated diff:** ~110 production → **~800 tracked** · re-planned at ~535 with the refresh targeting pulled in · **Actual:** ~175 production (docstrings included), ~680 tests, ~70 docs including this record.
 
 **Acceptance Criteria:**
 
@@ -4046,6 +4046,7 @@ No E2E: no UI.
   - **Task due in a journal:** `targets_for_task_due_span(stays_overdue=True)` keeps today for seven days after the journal ended. An ended journal gives its own span and today as two targets.
 
   Ticking off an overdue chore therefore refreshes the briefing (home-dashboard spec §Freshness).
+- **A due journal's change refreshes today too.** `JournalCreated`/`JournalUpdated` also mark today when the journal's span — now or before a move — reaches today's briefing (`reaches_todays_briefing`: from the week's last day back to seven days after it ended) and `count_not_done_tasks_by_due_journal` finds a task due in it. The briefing names each task's journal, so a rename, cancellation or move changes it. This closes the same gap for journal-only tasks due later in the week, which predated the phase (raised by the PR's automated review).
 - **Docs:**
   - `get_daily_summary` docstring: today's tasks, and the stale past-day claim fixed;
   - `domain-architecture.md`: `require_journal`, the upcoming read and the invalidation table;
@@ -4058,10 +4059,12 @@ No E2E: no UI.
   - `test_daily_summary_input_assembler.py` › `test_a_list_task_reaches_the_briefing`.
   - `test_daily_summary_invalidation_targets.py` › `TestAListTaskStaysOnTodaysBriefingWhileOverdue` and `TestTargetsForAListTaskDueDate`.
   - `test_daily_summary_invalidation_service.py`: undated or dated creation, completing an overdue due-date task, completing a task overdue in an ended journal, a dated task joining a list (which now also marks today), and a list task swapping its journal for a due date — a distant journal for tomorrow, and an ended journal it was overdue in (both found by the implementation review).
+  - `test_daily_summary_invalidation_targets.py` › `TestAJournalThatCanHoldTodaysBriefedTasks`; `test_daily_summary_invalidation_service.py` › `TestAJournalChangeReachesTodaysBriefing` (a rename this week, an ended journal a task is overdue in, no open tasks, out of reach and not queried, moved out of the week).
   - `TestJournalOnlyUpcoming` is removed.
 - **Integration:**
   - `test_daily_summary_tasks_input.py` › `TestListTasksJoinTheBriefing` (replaces `TestListTasksStayOutOfTheBriefing`): overdue first; a list task due in this week's journal; undated backlog silent.
   - `test_summary_task_date_invalidation_integration.py` › *ticking off an overdue list chore marks today stale*.
+  - `test_summary_task_date_invalidation_integration.py` › `TestADueJournalChanging`: renaming a journal a list task is due in marks today stale.
   - `test_daily_summary_freshness_mcp.py` › `TestTodaysBriefingCarriesListTasks`: the prompt behind MCP `get_daily_summary` carries the due-date, overdue and ended-trip lines, and leaves out a second user's list task.
 - **E2E:** none. The e2e stack answers every summary with the fixed `DAILY_SUMMARY_STUB_TEXT`, and the prompt is never shown, so no UI changes.
 

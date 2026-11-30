@@ -25,6 +25,7 @@ from app.core.journal.services.daily_summary_invalidation_targets import (
     DaySpan,
     InvalidationTarget,
     day_span_of,
+    reaches_todays_briefing,
     targets_for_journal,
     targets_for_list_task_due_date,
     targets_for_task_due_span,
@@ -384,3 +385,45 @@ class TestTargetsForAListTaskDueDate:
         self, due_date: datetime.date
     ) -> None:
         assert self._targets(due_date) == frozenset()
+
+
+class TestAJournalThatCanHoldTodaysBriefedTasks:
+    """The days a journal's due tasks can be on today's briefing.
+
+    From the week's last day back to seven days ended, where a list task due in
+    it is still overdue on the card. Whether it holds any is the caller's read.
+    """
+
+    window = upcoming_window(TODAY)
+
+    @pytest.mark.parametrize(
+        ("first", "last"),
+        [
+            (_day(30), _day(30)),
+            (TODAY + datetime.timedelta(days=7), TODAY + datetime.timedelta(days=7)),
+            (_day(25), _day(29)),
+            (_day(20), _day(20)),
+        ],
+        ids=["this-week", "last-day-of-window", "under-way", "ended-seven-days-ago"],
+    )
+    def test_a_journal_in_reach_can(
+        self, first: datetime.date, last: datetime.date
+    ) -> None:
+        span = DaySpan(first_day=first, last_day=last)
+
+        assert reaches_todays_briefing(span, today=TODAY, window=self.window)
+
+    @pytest.mark.parametrize(
+        ("first", "last"),
+        [
+            (TODAY + datetime.timedelta(days=8), TODAY + datetime.timedelta(days=8)),
+            (_day(19), _day(19)),
+        ],
+        ids=["past-the-window", "ended-eight-days-ago"],
+    )
+    def test_a_journal_out_of_reach_cannot(
+        self, first: datetime.date, last: datetime.date
+    ) -> None:
+        span = DaySpan(first_day=first, last_day=last)
+
+        assert not reaches_todays_briefing(span, today=TODAY, window=self.window)

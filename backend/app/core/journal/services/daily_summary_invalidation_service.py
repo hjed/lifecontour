@@ -43,6 +43,7 @@ from app.core.journal.services.daily_summary_invalidation_targets import (
     DaySpan,
     InvalidationTarget,
     day_span_of,
+    reaches_todays_briefing,
     targets_for_journal,
     targets_for_list_task_due_date,
     targets_for_task_due_span,
@@ -283,7 +284,12 @@ class DailySummaryInvalidationService:
     async def _targets_for_journal_event(
         self, event_type: str, event_data: Mapping[str, Any]
     ) -> frozenset[InvalidationTarget]:
-        """The journal's days now, plus the days it left when they moved."""
+        """The journal's days now, plus the days it left when they moved.
+
+        And **today**, when the journal holds a not-done task that is — or was,
+        before a move — on today's briefing, which names the journal each task
+        is due in: a rename, a cancellation or a move changes that line.
+        """
         journal_id = event_data.get("journal_id")
         if journal_id is None:
             logger.debug("No journal_id on the event; nothing to invalidate")
@@ -314,7 +320,30 @@ class DailySummaryInvalidationService:
         if previous is not None:
             spans.append(previous)
 
-        return targets_for_journal(journal.user_id, *spans)
+        targets = targets_for_journal(journal.user_id, *spans)
+        today = today_in(tz, _utc_now())
+        if await self._holds_briefed_tasks(
+            journal.user_id, int(journal_id), spans, today
+        ):
+            targets |= {InvalidationTarget.for_day(journal.user_id, today)}
+        return targets
+
+    async def _holds_briefed_tasks(
+        self, user_id: str, journal_id: int, spans: list[DaySpan], today: datetime.date
+    ) -> bool:
+        """Whether a not-done task due in this journal is on today's briefing.
+
+        The span rule first, so a journal no briefing can reach costs no read.
+        """
+        window = upcoming_window(today, DEFAULT_UPCOMING_DAYS_AHEAD)
+        if not any(
+            reaches_todays_briefing(span, today=today, window=window) for span in spans
+        ):
+            return False
+        counts = await self.task_repo.count_not_done_tasks_by_due_journal(
+            [journal_id], user_id
+        )
+        return counts.get(journal_id, 0) > 0
 
     @staticmethod
     def _previous_span(
