@@ -120,6 +120,10 @@ TASK_SPAN_EVENTS = frozenset(
 #: cannot be resolved at all; see :meth:`_targets_for_deleted_task`.
 TASK_DELETED_EVENT = "TaskDeleted"
 
+#: A journal delete detaching a list task. Its row is gone by the time this
+#: runs; see :meth:`_targets_for_detached_task`.
+TASK_JOURNAL_LINKS_REMOVED_EVENT = "TaskJournalLinksRemoved"
+
 #: Important-date events. ``ImportantDateAdded`` is a new date;
 #: ``ImportantDateUpdated`` is a date edited in place — by the per-date endpoint,
 #: or by a whole-contact save that matched it (#1524) — and carries the fields
@@ -171,6 +175,7 @@ HANDLED_EVENT_TYPES = frozenset(
         JOURNAL_DELETED_EVENT,
         JOURNAL_CONTACT_EVENT,
         TASK_DELETED_EVENT,
+        TASK_JOURNAL_LINKS_REMOVED_EVENT,
         IMPORTANT_DATE_ADDED_EVENT,
         IMPORTANT_DATE_UPDATED_EVENT,
         IMPORTANT_DATE_DELETED_EVENT,
@@ -253,6 +258,8 @@ class DailySummaryInvalidationService:
             targets = await self._targets_for_task_event(event_type, event_data)
         elif event_type == TASK_DELETED_EVENT:
             targets = await self._targets_for_deleted_task(event_data)
+        elif event_type == TASK_JOURNAL_LINKS_REMOVED_EVENT:
+            targets = await self._targets_for_detached_task(event_data)
         elif event_type in (
             IMPORTANT_DATE_ADDED_EVENT,
             IMPORTANT_DATE_UPDATED_EVENT,
@@ -490,6 +497,28 @@ class DailySummaryInvalidationService:
         if not isinstance(pair, list | tuple):
             return []
         return [int(journal_id) for journal_id in pair if journal_id is not None]
+
+    async def _targets_for_detached_task(
+        self, event_data: Mapping[str, Any]
+    ) -> frozenset[InvalidationTarget]:
+        """Today, when a journal delete took a list task's **due** anchor.
+
+        The task goes undated and leaves today's briefing. The deleted journal's
+        own days come from its ``JournalDeleted``; the row that would say
+        whether the task was on the briefing is gone, so today is marked, as
+        for a deleted task. A lost creating or intermediate link changes no
+        prompt.
+        """
+        changed_fields = event_data.get("changed_fields") or {}
+        user_id = event_data.get("user_id")
+        if not user_id or not (
+            isinstance(changed_fields, dict) and "due_journal_id" in changed_fields
+        ):
+            return frozenset()
+        today = today_in(
+            await self.date_resolver.timezone_for(str(user_id)), _utc_now()
+        )
+        return frozenset({InvalidationTarget.for_day(str(user_id), today)})
 
     async def _targets_for_deleted_task(
         self, event_data: Mapping[str, Any]

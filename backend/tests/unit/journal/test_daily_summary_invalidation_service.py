@@ -266,6 +266,51 @@ class TestAJournalChangeReachesTodaysBriefing:
         assert (USER_ID, TODAY, TODAY) in _invalidated(summary_repo)
 
 
+class TestAListTaskLosingItsDueJournalToADelete:
+    """A deleted journal takes a list task's due anchor; the task goes undated.
+
+    The journal's own days come from ``JournalDeleted``. The task's line on
+    today's briefing is the other half, and the row that would place it is gone,
+    so today is marked — as for a deleted task.
+    """
+
+    @pytest.mark.asyncio
+    async def test_losing_the_due_journal_marks_today(
+        self, service: DailySummaryInvalidationService, summary_repo: AsyncMock
+    ) -> None:
+        await service.invalidate_for_event(
+            "TaskJournalLinksRemoved",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "journal_id": JOURNAL_ID,
+                "changed_fields": {"due_journal_id": [JOURNAL_ID, None]},
+            },
+        )
+
+        assert _invalidated(summary_repo) == {(USER_ID, TODAY, TODAY)}
+
+    @pytest.mark.asyncio
+    async def test_losing_only_a_mention_marks_nothing(
+        self, service: DailySummaryInvalidationService, summary_repo: AsyncMock
+    ) -> None:
+        """Creating and intermediate journals are never rendered on a briefing."""
+        await service.invalidate_for_event(
+            "TaskJournalLinksRemoved",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "journal_id": JOURNAL_ID,
+                "changed_fields": {"creating_journal_id": [JOURNAL_ID, None]},
+            },
+        )
+
+        summary_repo.invalidate_for_range.assert_not_awaited()
+
+    def test_the_consumer_subscribes_to_it(self) -> None:
+        assert "TaskJournalLinksRemoved" in HANDLED_EVENT_TYPES
+
+
 class TestAJournalChangeInvalidatesItsWholeSpan:
     """A journal is part of every day it overlaps, so a change makes them stale."""
 
