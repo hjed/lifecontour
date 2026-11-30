@@ -110,6 +110,31 @@ function renderCard(list: TaskListSummaryResource = HOUSE) {
   );
 }
 
+/**
+ * Renders a card of `count` tasks and ticks the first, holding the write until
+ * the returned function answers it; the refetch then no longer lists it.
+ */
+async function tickFirstOfHeld(count: number): Promise<() => void> {
+  let answerTick: () => void = () => undefined;
+  let current = tasks(count);
+  answerWith({
+    openTasks: () => Promise.resolve(mockApiResponse(openTasks(...current))),
+    patch: () =>
+      new Promise<Response>(resolve => {
+        answerTick = () => {
+          const [first, ...rest] = current;
+          current = rest;
+          resolve(mockApiResponse({ data: done(first) }));
+        };
+      }),
+  });
+  renderCard();
+  await userEvent.click(
+    await screen.findByRole('checkbox', { name: 'Done: Task 1' })
+  );
+  return () => answerTick();
+}
+
 const previewTexts = () =>
   within(screen.getByRole('list', { name: 'Open tasks on House' }))
     .getAllByRole('checkbox')
@@ -309,27 +334,10 @@ describe('TaskListCard', () => {
     });
 
     it('hands focus from a more link that leaves to the last row shown', async () => {
-      let answerPatch: () => void = () => undefined;
-      let current = tasks(4);
-      answerWith({
-        openTasks: () =>
-          Promise.resolve(mockApiResponse(openTasks(...current))),
-        patch: () =>
-          new Promise<Response>(resolve => {
-            answerPatch = () => {
-              const [first, ...rest] = current;
-              current = rest;
-              resolve(mockApiResponse({ data: done(first) }));
-            };
-          }),
-      });
-      renderCard();
-      await userEvent.click(
-        await screen.findByRole('checkbox', { name: 'Done: Task 1' })
-      );
+      const answerTick = await tickFirstOfHeld(4);
 
       screen.getByRole('link', { name: '1 more task on House' }).focus();
-      answerPatch();
+      answerTick();
 
       await waitFor(() =>
         expect(
@@ -342,28 +350,10 @@ describe('TaskListCard', () => {
     });
 
     it('leaves focus where the user moved it meanwhile', async () => {
-      let answerPatch: () => void = () => undefined;
-      let current = tasks(5);
-      answerWith({
-        openTasks: () =>
-          Promise.resolve(mockApiResponse(openTasks(...current))),
-        patch: () =>
-          new Promise<Response>(resolve => {
-            answerPatch = () => {
-              const [first, ...rest] = current;
-              current = rest;
-              resolve(mockApiResponse({ data: done(first) }));
-            };
-          }),
-      });
-      renderCard();
-      await userEvent.click(
-        await screen.findByRole('checkbox', { name: 'Done: Task 1' })
-      );
-      const more = screen.getByRole('link', { name: '2 more tasks on House' });
+      const answerTick = await tickFirstOfHeld(5);
 
-      more.focus();
-      answerPatch();
+      screen.getByRole('link', { name: '2 more tasks on House' }).focus();
+      answerTick();
 
       await waitFor(() =>
         expect(
