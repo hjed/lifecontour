@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, type RefObject } from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import { Badge } from '@/components/ui/badge';
@@ -34,6 +34,17 @@ function TaskListCardPreview({
   const shown = rows.slice(0, TASK_LIST_PREVIEW_SIZE);
   const more = rows.length - shown.length;
   const { onFocus, onBlur } = useRowFocusHandOff(shown, list, nameLink);
+  const moreLinkFocused = useRef(false);
+
+  useLayoutEffect(() => {
+    if (more > 0 || !moreLinkFocused.current) return;
+    moreLinkFocused.current = false;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const checkboxes =
+      list.current?.querySelectorAll<HTMLElement>('[role="checkbox"]') ?? [];
+    (checkboxes[checkboxes.length - 1] ?? nameLink.current)?.focus();
+  }, [more, nameLink]);
 
   if (rows.length === 0) {
     return <p className='text-muted-foreground text-sm'>No open tasks</p>;
@@ -54,6 +65,12 @@ function TaskListCardPreview({
       {more > 0 && (
         <Link
           href={`/tasks/${listId}` as Route}
+          onFocus={() => {
+            moreLinkFocused.current = true;
+          }}
+          onBlur={event => {
+            if (event.target.isConnected) moreLinkFocused.current = false;
+          }}
           className='text-muted-foreground hover:text-foreground self-start text-sm underline-offset-4 hover:underline'
         >
           {more} more
