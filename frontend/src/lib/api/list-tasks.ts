@@ -34,6 +34,7 @@ import type {
   TaskReadResponse,
   TaskResponse,
 } from '@/types/tasks';
+import type { TaskListResource } from '@/types/task-lists';
 import { REFRESH_CONTACT_HISTORY } from './contact-history-keys';
 import { invalidateAfterMutation } from './invalidate-after-mutation';
 import { moveAfter, orderByIds } from './cached-order';
@@ -44,7 +45,7 @@ import {
   startMove,
   takeRereadNeeded,
 } from './move-sequence';
-import { TASK_LIST_CHANGED } from './task-lists';
+import { TASK_LIST_CHANGED, createTaskListAndRecord } from './task-lists';
 import {
   deferSharedRefresh,
   isLastTaskWrite,
@@ -278,17 +279,87 @@ export function useCreateListTask() {
   return useMutation({
     ...TASK_WRITE,
     mutationFn: createListTask,
-    onSuccess: (_, { contact_ids }) => {
-      // The list's own open tasks are under `onLists()`, which this names, as
-      // is its count on the listings. A due journal's badge moves too, and
-      // each linked contact's feed gains a row.
-      void refreshTaskCollections(
-        queryClient,
-        ...(contact_ids?.length ? [REFRESH_CONTACT_HISTORY] : [])
-      );
-      toast.success(SUCCESS_MESSAGES.TASK_CREATED);
-    },
+    onSuccess: (_, { contact_ids }) =>
+      recordCreatedListTask(queryClient, contact_ids),
     onError: reportFailure,
+    onSettled: () => settleTaskWrite(queryClient, { countsItself: false }),
+  });
+}
+
+/** Refreshes every surface a new list task reaches, and announces it. */
+function recordCreatedListTask(
+  queryClient: QueryClient,
+  contactIds: readonly number[] | undefined
+): void {
+  // The list's own open tasks are under `onLists()`, which this names, as is
+  // its count on the listings. A due journal's badge moves too, and each
+  // linked contact's feed gains a row.
+  void refreshTaskCollections(
+    queryClient,
+    ...(contactIds?.length ? [REFRESH_CONTACT_HISTORY] : [])
+  );
+  toast.success(SUCCESS_MESSAGES.TASK_CREATED);
+}
+
+/** A list task's create attributes, for a list that does not exist yet. */
+export type NewListTaskAttributes = ListTaskCreateInput extends infer Input
+  ? Input extends unknown
+    ? Omit<Input, 'listId'>
+    : never
+  : never;
+
+export interface ListTaskOnNewListInput {
+  /** The new list's name, already trimmed. */
+  readonly listName: string;
+  readonly task: NewListTaskAttributes;
+}
+
+/**
+ * The list was created but its task was refused. `list` is where a retry goes,
+ * so it makes no second list; `refusal` is the task create's own error.
+ */
+export class ListCreatedTaskRefusedError extends Error {
+  constructor(
+    readonly list: TaskListResource,
+    readonly refusal: Error
+  ) {
+    super(refusal.message);
+    this.name = 'ListCreatedTaskRefusedError';
+  }
+}
+
+/**
+ * Creates a list, then a task at its bottom, as one mutation: both writes run
+ * in `mutationFn`, so closing the form between them still creates the task.
+ * The list is recorded as `useCreateTaskList` records it, and the task as
+ * `useCreateListTask` does.
+ */
+export function useCreateListTaskOnNewList() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    ...TASK_WRITE,
+    mutationFn: async ({ listName, task }: ListTaskOnNewListInput) => {
+      const list = await createTaskListAndRecord(queryClient, {
+        name: listName,
+      });
+      try {
+        return await createListTask({ ...task, listId: list.data.id });
+      } catch (refusal) {
+        throw new ListCreatedTaskRefusedError(
+          list.data,
+          refusal instanceof Error
+            ? refusal
+            : new Error(ERROR_MESSAGES.CREATE_FAILED)
+        );
+      }
+    },
+    onSuccess: (_, { task }) =>
+      recordCreatedListTask(queryClient, task.contact_ids),
+    onError: error =>
+      reportFailure(
+        error instanceof ListCreatedTaskRefusedError ? error.refusal : error
+      ),
     onSettled: () => settleTaskWrite(queryClient, { countsItself: false }),
   });
 }

@@ -12,13 +12,18 @@
  * the attributes forbid extras, and the backend's defaults are no due, not
  * flagged, no icon and no contacts.
  *
+ * **A new list is created first, then the task on it**, in one mutation that
+ * finishes even if the form closes between them. If the task create fails,
+ * the choice has already moved to the created list, so a retry makes no
+ * second list.
+ *
  * **Busy is reported before the request leaves**, and idle again when the form
  * unmounts, for the reason `CreateTaskForm` gives.
  */
 
 'use client';
 
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useForm, useWatch, type SubmitErrorHandler } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -36,17 +41,22 @@ import {
   TaskListChoiceField,
   newListNameInputId,
   type ListChoice,
+  type ListOption,
 } from '@/components/tasks/TaskListChoiceField';
 import { FormField } from '@/components/ui/form';
 import { TaskFormFooter } from '@/components/tasks/TaskFormFooter';
 import { TaskFormShell } from '@/components/tasks/TaskFormShell';
 import { TaskTextField } from '@/components/tasks/TaskTextField';
 import { useReportIdleOnLeave } from '@/components/tasks/use-report-idle-on-leave';
-import { useCreateListTask } from '@/lib/api/list-tasks';
+import {
+  ListCreatedTaskRefusedError,
+  useCreateListTask,
+  useCreateListTaskOnNewList,
+  type NewListTaskAttributes,
+} from '@/lib/api/list-tasks';
 import { useTaskLists } from '@/lib/api/task-lists';
 import { taskListFormSchema } from '@/lib/task-list-form';
 import { TASK_ICONS } from '@/types/task-icons';
-import type { ListTaskCreateInput } from '@/types/tasks';
 
 const listChoiceSchema = z.custom<ListChoice>().superRefine((choice, ctx) => {
   if (choice === null) {
@@ -101,13 +111,11 @@ function dueAttributes(
   return {};
 }
 
-/** The create request for the chosen list, naming only what the user set. */
-function createInput(
-  listId: string,
+/** The task's create attributes, naming only what the user set. */
+function taskAttributes(
   values: CreateListTaskFormValues
-): ListTaskCreateInput {
+): NewListTaskAttributes {
   return {
-    listId,
     text: values.text,
     ...dueAttributes(values.due),
     ...(values.flagged ? { flagged: true } : {}),
@@ -161,14 +169,38 @@ export function CreateListTaskForm({
   const flagged = useWatch({ control: form.control, name: 'flagged' });
   const icon = useWatch({ control: form.control, name: 'icon' });
 
+  // A list created by a submit whose task create then failed, and when it was
+  // recorded. It stands in only until a listing is fetched after that: until
+  // then the Select would hold a value it has no option for, and from then on
+  // the listing is the truth, so a list archived elsewhere drops out.
+  const [createdLists, setCreatedLists] = useState<
+    readonly (ListOption & { readonly recordedAt: number })[]
+  >([]);
   const listing = useTaskLists();
-  const lists = listing.data?.data.map(list => ({
-    id: list.id,
-    name: list.attributes.name,
-  }));
+  const standIns = createdLists
+    .filter(created => listing.dataUpdatedAt < created.recordedAt)
+    .map(({ id, name }) => ({ id, name }));
+  // A listing that failed offers New list… alone, beside a retry, rather
+  // than loading forever.
+  const listed =
+    listing.data?.data.map(list => ({
+      id: list.id,
+      name: list.attributes.name,
+    })) ?? (listing.isError ? [] : undefined);
+  // A listing with no data yet still offers the lists this form created: a
+  // query that never succeeded goes back to pending when it refetches.
+  const lists = listed
+    ? [
+        ...listed,
+        ...standIns.filter(created => !listed.some(l => l.id === created.id)),
+      ]
+    : standIns.length > 0
+      ? standIns
+      : undefined;
 
+  const createOnNewList = useCreateListTaskOnNewList();
   const create = useCreateListTask();
-  const busy = create.isPending;
+  const busy = create.isPending || createOnNewList.isPending;
 
   useReportIdleOnLeave(onBusyChange);
 
@@ -190,14 +222,45 @@ export function CreateListTaskForm({
     if (first) document.getElementById(first[1])?.focus();
   };
 
+  const onSaved = {
+    onSuccess: () => onCreated(),
+    onSettled: () => onBusyChange?.(false),
+  };
+
   const onSubmit = (values: CreateListTaskFormValues) => {
-    if (values.list?.kind !== 'existing') return;
+    const choice = values.list;
+    if (choice === null) return;
 
     onBusyChange?.(true);
-    create.mutate(createInput(values.list.listId, values), {
-      onSuccess: () => onCreated(),
-      onSettled: () => onBusyChange?.(false),
-    });
+    if (choice.kind === 'existing') {
+      create.mutate(
+        { listId: choice.listId, ...taskAttributes(values) },
+        onSaved
+      );
+      return;
+    }
+    // The list, then the task, in one mutation that finishes even if the form
+    // closes between them. When only the task is refused, the choice moves to
+    // the created list, so a retry makes no second list.
+    createOnNewList.mutate(
+      { listName: choice.name.trim(), task: taskAttributes(values) },
+      {
+        ...onSaved,
+        onError: error => {
+          if (!(error instanceof ListCreatedTaskRefusedError)) return;
+          const { list } = error;
+          setCreatedLists(previous => [
+            ...previous,
+            { id: list.id, name: list.attributes.name, recordedAt: Date.now() },
+          ]);
+          form.setValue(
+            'list',
+            { kind: 'existing', listId: list.id },
+            { shouldTouch: true }
+          );
+        },
+      }
+    );
   };
 
   return (
@@ -223,8 +286,15 @@ export function CreateListTaskForm({
           <TaskListChoiceField
             inputId={listInputId}
             lists={lists}
+            {...(listing.isError && !listing.isFetching
+              ? { onRetryLoad: () => void listing.refetch() }
+              : {})}
             value={field.value}
-            onChange={field.onChange}
+            onChange={choice => {
+              field.onChange(choice);
+              // Touched is what keeps a late default off the user's choice.
+              field.onBlur();
+            }}
             disabled={busy}
           />
         )}

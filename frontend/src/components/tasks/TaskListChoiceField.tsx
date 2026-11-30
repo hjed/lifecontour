@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   FormControl,
@@ -42,6 +43,11 @@ export interface TaskListChoiceFieldProps {
   readonly value: ListChoice;
   readonly onChange: (choice: ListChoice) => void;
   readonly disabled: boolean;
+  /**
+   * The lists could not be loaded: says so, with a button that loads them
+   * again, so a failed listing never reads as having no lists.
+   */
+  readonly onRetryLoad?: () => void;
 }
 
 /** The id of the new list's name input, beside the Select whose id is `inputId`. */
@@ -63,6 +69,7 @@ export function TaskListChoiceField({
   value,
   onChange,
   disabled,
+  onRetryLoad,
 }: TaskListChoiceFieldProps) {
   const nameInputId = newListNameInputId(inputId);
   const loading = lists === undefined;
@@ -98,6 +105,20 @@ export function TaskListChoiceField({
           <SelectItem value={NEW_LIST}>New list…</SelectItem>
         </SelectContent>
       </Select>
+      {onRetryLoad && (
+        <p className='text-destructive flex flex-wrap items-center gap-2 text-sm'>
+          Your lists could not be loaded.
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            onClick={onRetryLoad}
+            className='min-h-11 md:min-h-8'
+          >
+            Try again
+          </Button>
+        </p>
+      )}
       {value?.kind === 'new' && (
         <>
           <label htmlFor={nameInputId} className='sr-only'>

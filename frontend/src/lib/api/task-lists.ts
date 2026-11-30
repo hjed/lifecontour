@@ -440,6 +440,31 @@ export function useTaskListHistory(
   });
 }
 
+/**
+ * Creates a list and records it as `useCreateTaskList` does. For a write that
+ * makes a list on the way to something else, in one mutation.
+ */
+export async function createTaskListAndRecord(
+  queryClient: QueryClient,
+  input: TaskListCreateInput
+): Promise<TaskListResponse> {
+  const answer = await createTaskList(input);
+  await recordCreatedList(queryClient, answer);
+  return answer;
+}
+
+/** Stores a created list, refreshes the listings and announces it. */
+async function recordCreatedList(
+  queryClient: QueryClient,
+  answer: TaskListResponse
+): Promise<void> {
+  await storeList(queryClient, answer);
+  void invalidateAfterMutation(queryClient, {
+    queryKey: taskListKeys.listings(),
+  });
+  toast.success(SUCCESS_MESSAGES.TASK_LIST_CREATED);
+}
+
 /** Creates a list at the bottom of the user's lists. */
 export function useCreateTaskList() {
   const queryClient = useQueryClient();
@@ -447,13 +472,7 @@ export function useCreateTaskList() {
   return useMutation({
     ...NO_RETRY,
     mutationFn: createTaskList,
-    onSuccess: async answer => {
-      await storeList(queryClient, answer);
-      void invalidateAfterMutation(queryClient, {
-        queryKey: taskListKeys.listings(),
-      });
-      toast.success(SUCCESS_MESSAGES.TASK_LIST_CREATED);
-    },
+    onSuccess: answer => recordCreatedList(queryClient, answer),
     onError: reportFailure,
   });
 }

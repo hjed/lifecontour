@@ -7,17 +7,27 @@
  * it requires before sending, and what it tells its host.
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 
-import { CreateListTaskForm } from '../CreateListTaskForm';
+import {
+  CreateListTaskForm,
+  type CreateListTaskFormProps,
+} from '../CreateListTaskForm';
 import {
   createMockJournal,
   createTestQueryClient,
 } from '@/components/journals/test-helpers';
 import { mockApiResponse } from '@/test-utils';
 import { createMockTaskList } from '@/test-utils/tasks';
+import { taskListKeys } from '@/lib/api/task-list-keys';
 import { addDaysToIsoDate, todayIn } from '@/lib/future-journals';
 
 globalThis.fetch = jest.fn();
@@ -82,13 +92,46 @@ interface Post {
   readonly busyCalls: readonly boolean[];
 }
 
+interface Setup {
+  /** What the listing answers, or answers each time; the two lists by default. */
+  readonly listing?:
+    Promise<Response> | Response | (() => Response | Promise<Response>);
+  /** What the list create answers; a 201 for list 12, "Camping". */
+  readonly listCreate?: Response;
+  /** What each task create answers in turn; a 201 when they run out. */
+  readonly taskCreates?: readonly Response[];
+  /** Answers each task create once `taskCreates` runs out; held unless given. */
+  readonly taskCreateHeld?: Promise<Response>;
+  /** Answers the list create, overriding `listCreate`, when the test holds it. */
+  readonly listCreateHeld?: Promise<Response>;
+  readonly props?: Partial<CreateListTaskFormProps>;
+}
+
+const NEW_LIST_ID = '12';
+/** The listing as it stands with or without the list a submit created. */
+const listingWithCreated = (name: string | null) => ({
+  data: [
+    ...LISTS.data,
+    ...(name ? [createMockTaskList({ id: NEW_LIST_ID, name })] : []),
+  ],
+});
+const createdList = (name: string) => ({
+  data: createMockTaskList({ id: NEW_LIST_ID, name }),
+});
+
 function setup({
-  createResponse,
-}: { readonly createResponse?: Promise<Response> | Response } = {}) {
+  listing,
+  listCreate,
+  listCreateHeld,
+  taskCreates = [],
+  taskCreateHeld,
+  props,
+}: Setup = {}) {
   const onCreated = jest.fn<void, []>();
   const onCancel = jest.fn<void, []>();
   const onBusyChange = jest.fn<void, [boolean]>();
   const posts: Post[] = [];
+  const pendingTaskCreates = [...taskCreates];
 
   mockFetch.mockImplementation(async (input, init) => {
     const url = String(input);
@@ -98,29 +141,61 @@ function setup({
         body: JSON.parse(String(init.body)),
         busyCalls: onBusyChange.mock.calls.map(([busy]) => busy),
       });
-      return createResponse ?? ok(201, CREATED);
+      if (url.endsWith('/api/task-lists')) {
+        return listCreateHeld ?? listCreate ?? ok(201, createdList('Camping'));
+      }
+      return pendingTaskCreates.shift() ?? taskCreateHeld ?? ok(201, CREATED);
     }
     if (url.includes('/api/user-settings')) {
       return ok(200, { data: { attributes: { timezone: 'UTC' } } });
     }
     if (url.includes('/api/search/contacts')) return ok(200, CONTACTS);
-    if (url.includes('/api/task-lists')) return ok(200, LISTS);
+    if (url.includes('/api/task-lists')) {
+      if (typeof listing === 'function') return listing();
+      return listing ?? ok(200, LISTS);
+    }
     if (url.includes('/api/journals')) return ok(200, FUTURE_JOURNALS);
     throw new Error(`unexpected request: ${url}`);
   });
 
-  render(
-    <QueryClientProvider client={createTestQueryClient()}>
+  const client = createTestQueryClient();
+  const formWith = (more: Partial<CreateListTaskFormProps>) => (
+    <QueryClientProvider client={client}>
       <CreateListTaskForm
         onCreated={onCreated}
         onCancel={onCancel}
         onBusyChange={onBusyChange}
+        {...props}
+        {...more}
       />
     </QueryClientProvider>
   );
+  const view = render(formWith({}));
 
-  return { user: userEvent.setup(), onCreated, onCancel, onBusyChange, posts };
+  return {
+    user: userEvent.setup(),
+    unmount: view.unmount,
+    client,
+    onCreated,
+    onCancel,
+    onBusyChange,
+    posts,
+    rerender: (more: Partial<CreateListTaskFormProps>) =>
+      view.rerender(formWith(more)),
+  };
 }
+
+/** A response the test releases when it chooses. */
+function held() {
+  let release: (response: Response) => void = () => undefined;
+  const response = new Promise<Response>(resolve => {
+    release = resolve;
+  });
+  return { response, release };
+}
+
+const refusal = (code: string, meta?: Record<string, string>) =>
+  ok(422, { errors: [{ status: '422', code, detail: 'Refused.', meta }] });
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -279,9 +354,7 @@ describe('CreateListTaskForm', () => {
 
   it('does not report a refused create as created', async () => {
     const { user, onCreated, onBusyChange } = setup({
-      createResponse: ok(422, {
-        errors: [{ status: '422', code: 'SOMETHING_ELSE', detail: 'No.' }],
-      }),
+      taskCreates: [refusal('SOMETHING_ELSE')],
     });
 
     await user.type(screen.getByLabelText('What needs doing'), 'Tent');
@@ -300,5 +373,199 @@ describe('CreateListTaskForm', () => {
 
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(posts).toHaveLength(0);
+  });
+
+  describe('a new list named inline', () => {
+    async function nameNewList(user: User, name: string) {
+      await chooseList(user, 'New list…');
+      await user.type(screen.getByLabelText('New list name'), name);
+    }
+
+    it('creates the list, then the task on it', async () => {
+      const { user, posts, onCreated } = setup();
+
+      await user.type(screen.getByLabelText('What needs doing'), 'Tent');
+      await nameNewList(user, '  Camping ');
+      await submit(user);
+
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+      expect(posts.map(post => post.url)).toEqual([
+        expect.stringMatching(/\/api\/task-lists$/),
+        expect.stringMatching(/\/api\/task-lists\/12\/tasks$/),
+      ]);
+      expect(attributesOf(posts[0])).toEqual({ name: 'Camping' });
+      expect(attributesOf(posts[1])).toEqual({ text: 'Tent' });
+    });
+
+    it('stays busy from the list create until the task create settles', async () => {
+      const { user, posts, onBusyChange, onCreated } = setup();
+
+      await user.type(screen.getByLabelText('What needs doing'), 'Tent');
+      await nameNewList(user, 'Camping');
+      await submit(user);
+
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+      expect(posts[0]?.busyCalls).toEqual([true]);
+      expect(posts[1]?.busyCalls).toEqual([true]);
+      expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it('requires the new list’s name', async () => {
+      const { user, posts } = setup();
+
+      await user.type(screen.getByLabelText('What needs doing'), 'Tent');
+      await chooseList(user, 'New list…');
+      await submit(user);
+
+      expect(await screen.findByText('Name is required')).toBeVisible();
+      expect(posts).toHaveLength(0);
+    });
+
+    it('retries on the list it already created, which the Select shows', async () => {
+      const { user, posts, onCreated } = setup({
+        listing: () =>
+          ok(200, listingWithCreated(posts.length > 0 ? 'Camping' : null)),
+        taskCreates: [refusal('SOMETHING_ELSE')],
+      });
+
+      await user.type(screen.getByLabelText('What needs doing'), 'Tent');
+      await nameNewList(user, 'Camping');
+      await submit(user);
+
+      await waitFor(() => expect(posts).toHaveLength(2));
+      const trigger = screen.getByRole('combobox', { name: 'List' });
+      await waitFor(() => expect(trigger).toHaveTextContent('Camping'));
+      expect(screen.queryByLabelText('New list name')).not.toBeInTheDocument();
+
+      await submit(user);
+
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+      expect(posts.map(post => post.url)).toEqual([
+        expect.stringMatching(/\/api\/task-lists$/),
+        expect.stringMatching(/\/api\/task-lists\/12\/tasks$/),
+        expect.stringMatching(/\/api\/task-lists\/12\/tasks$/),
+      ]);
+    });
+
+    it('stops offering a list it created once a later listing no longer has it', async () => {
+      let createdStillListed = true;
+      const { user, posts, client } = setup({
+        listing: () =>
+          ok(
+            200,
+            listingWithCreated(
+              posts.length > 0 && createdStillListed ? 'Camping' : null
+            )
+          ),
+        taskCreates: [refusal('SOMETHING_ELSE')],
+      });
+
+      await user.type(screen.getByLabelText('What needs doing'), 'Tent');
+      await nameNewList(user, 'Camping');
+      await submit(user);
+      const trigger = screen.getByRole('combobox', { name: 'List' });
+      await waitFor(() => expect(trigger).toHaveTextContent('Camping'));
+
+      // Archived in another tab: the next listing leaves it out.
+      createdStillListed = false;
+      await act(() =>
+        client.invalidateQueries({ queryKey: taskListKeys.listings() })
+      );
+
+      await user.click(trigger);
+      expect(
+        screen.getAllByRole('option').map(option => option.textContent)
+      ).toEqual(['Packing', 'Errands', 'New list…']);
+    });
+
+    it('still creates the task when the form closes between the two writes', async () => {
+      const list = held();
+      const { user, posts, unmount } = setup({ listCreateHeld: list.response });
+
+      await user.type(screen.getByLabelText('What needs doing'), 'Tent');
+      await nameNewList(user, 'Camping');
+      await submit(user);
+      await waitFor(() => expect(posts).toHaveLength(1));
+
+      unmount();
+      list.release(ok(201, createdList('Camping')));
+
+      await waitFor(() => expect(posts).toHaveLength(2));
+      expect(posts[1]?.url).toMatch(/\/api\/task-lists\/12\/tasks$/);
+    });
+  });
+
+  it('says the lists could not be loaded, and loads them again on request', async () => {
+    const answers = [ok(500, { errors: [] }), ok(200, LISTS)];
+    const { user } = setup({
+      listing: () => answers.shift() ?? ok(200, LISTS),
+    });
+
+    expect(
+      await screen.findByText('Your lists could not be loaded.')
+    ).toBeVisible();
+    const trigger = screen.getByRole('combobox', { name: 'List' });
+    expect(trigger).toHaveTextContent('Choose a list');
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Your lists could not be loaded.')
+      ).not.toBeInTheDocument()
+    );
+    await user.click(trigger);
+    expect(
+      screen.getAllByRole('option').map(option => option.textContent)
+    ).toEqual(['Packing', 'Errands', 'New list…']);
+  });
+
+  it('keeps offering a list it created while a failed listing loads again', async () => {
+    const refetch = held();
+    const answers: (Response | Promise<Response>)[] = [
+      ok(500, { errors: [] }),
+      refetch.response,
+    ];
+    const { user } = setup({
+      listing: () => answers.shift() ?? ok(200, LISTS),
+      taskCreates: [refusal('SOMETHING_ELSE')],
+    });
+
+    await screen.findByText('Your lists could not be loaded.');
+    await user.type(screen.getByLabelText('What needs doing'), 'Tent');
+    await chooseList(user, 'New list…');
+    await user.type(screen.getByLabelText('New list name'), 'Camping');
+    await submit(user);
+
+    const trigger = screen.getByRole('combobox', { name: 'List' });
+    await waitFor(() => expect(trigger).toHaveTextContent('Camping'));
+    expect(trigger).toBeEnabled();
+  });
+
+  it('still offers a new list while the lists cannot be loaded', async () => {
+    const { user } = setup({ listing: () => ok(500, { errors: [] }) });
+
+    await screen.findByText('Your lists could not be loaded.');
+    await user.click(screen.getByRole('combobox', { name: 'List' }));
+    expect(
+      screen.getAllByRole('option').map(option => option.textContent)
+    ).toEqual(['New list…']);
+  });
+
+  describe('a refusal', () => {
+    it('leaves a refusal it has no field for to the toast', async () => {
+      const { user } = setup({ taskCreates: [refusal('SOMETHING_ELSE')] });
+
+      await user.type(screen.getByLabelText('What needs doing'), 'Tent');
+      await chooseList(user, 'Packing');
+      await submit(user);
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Create task' })
+        ).toBeEnabled()
+      );
+      expect(screen.queryByText('Refused.')).not.toBeInTheDocument();
+    });
   });
 });
