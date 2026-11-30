@@ -308,6 +308,39 @@ describe('TaskListCard', () => {
       expect(screen.getByText('No open tasks')).toBeInTheDocument();
     });
 
+    it('hands focus from a more link that leaves to the last row shown', async () => {
+      let answerPatch: () => void = () => undefined;
+      let current = tasks(4);
+      answerWith({
+        openTasks: () =>
+          Promise.resolve(mockApiResponse(openTasks(...current))),
+        patch: () =>
+          new Promise<Response>(resolve => {
+            answerPatch = () => {
+              const [first, ...rest] = current;
+              current = rest;
+              resolve(mockApiResponse({ data: done(first) }));
+            };
+          }),
+      });
+      renderCard();
+      await userEvent.click(
+        await screen.findByRole('checkbox', { name: 'Done: Task 1' })
+      );
+
+      screen.getByRole('link', { name: '1 more task on House' }).focus();
+      answerPatch();
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole('checkbox', { name: 'Done: Task 4' })
+        ).toHaveFocus()
+      );
+      expect(
+        screen.queryByRole('link', { name: /more task/ })
+      ).not.toBeInTheDocument();
+    });
+
     it('leaves focus where the user moved it meanwhile', async () => {
       let answerPatch: () => void = () => undefined;
       let current = tasks(5);
