@@ -622,7 +622,7 @@ describe('listCardPreviewNote', () => {
     ).toBe('Next: Pack the stove · Feathertop hut trip · Sat 21 Nov');
   });
 
-  it('says a cancelled due journal is cancelled rather than giving its date', () => {
+  it('treats a task due in a cancelled journal as undated', () => {
     expect(
       listCardPreviewNote([
         task({
@@ -636,8 +636,9 @@ describe('listCardPreviewNote', () => {
             cancelled: true,
           },
         }),
+        task({ id: '2', text: 'Water the garden', due_date: '2026-11-16' }),
       ])
-    ).toBe('Next: Pack the stove · Feathertop hut trip · journal cancelled');
+    ).toBe('Next: Water the garden · Mon 16 Nov');
   });
 
   it('lists the first texts when nothing ahead is dated', () => {

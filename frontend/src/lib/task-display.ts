@@ -431,15 +431,15 @@ export function openTasksSummary(
 /** How many of a list's open tasks a card on the Tasks overview shows. */
 export const TASK_LIST_PREVIEW_SIZE = 3;
 
+/** A task due in a cancelled journal is undated while the journal stays cancelled. */
 function dueWording({
   due_date,
   due_journal,
 }: ListTaskReadResource['attributes']): string | null {
   if (due_journal) {
-    const when = due_journal.cancelled
-      ? 'journal cancelled'
-      : formatIsoShortWeekdayDate(due_journal.date);
-    return `${due_journal.title} · ${when}`;
+    return due_journal.cancelled
+      ? null
+      : `${due_journal.title} · ${formatIsoShortWeekdayDate(due_journal.date)}`;
   }
   return due_date ? formatIsoShortWeekdayDate(due_date) : null;
 }
