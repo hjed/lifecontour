@@ -281,6 +281,10 @@ export type ListTaskCreateInput = {
   listId: string;
   text: string;
   contact_ids?: number[];
+  /** A JSON boolean: the backend refuses `null`. Absent is unflagged. */
+  flagged?: boolean;
+  /** Absent is no icon. */
+  icon?: TaskIcon;
 } & (
   | { due_date?: string; due_journal_id?: never }
   | { due_journal_id?: number; due_date?: never }

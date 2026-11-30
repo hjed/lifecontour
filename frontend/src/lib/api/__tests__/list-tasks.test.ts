@@ -279,6 +279,36 @@ describe('useCreateListTask', () => {
     });
   });
 
+  it('sends the flag and the icon when set, and neither when not', async () => {
+    const { wrapper } = createQueryTestHarness();
+    mockFetch.mockResolvedValue(
+      mockApiResponse({ data: written('8') }, { status: 201 })
+    );
+
+    const { result } = renderHook(() => useCreateListTask(), { wrapper });
+    await act(() =>
+      result.current.mutateAsync({
+        listId: '3',
+        text: 'Tent',
+        flagged: true,
+        icon: 'luggage',
+      })
+    );
+    expect(lastBody()).toEqual({
+      data: {
+        type: 'tasks',
+        attributes: { text: 'Tent', flagged: true, icon: 'luggage' },
+      },
+    });
+
+    await act(() =>
+      result.current.mutateAsync({ listId: '3', text: 'Stove', flagged: false })
+    );
+    expect(lastBody()).toEqual({
+      data: { type: 'tasks', attributes: { text: 'Stove' } },
+    });
+  });
+
   it("refreshes the list's tasks, its count and every surface a new task reaches", async () => {
     const { queryClient, wrapper } = createQueryTestHarness();
     const spy = jest.spyOn(queryClient, 'invalidateQueries');

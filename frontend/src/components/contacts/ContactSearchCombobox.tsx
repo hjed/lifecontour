@@ -7,7 +7,7 @@
 
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search, User } from 'lucide-react';
 import { cn, generateDisplayName } from '@/lib/utils';
@@ -93,6 +93,8 @@ export function ContactSearchCombobox({
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const debouncedQuery = useDebounce(searchQuery, SEARCH_DEBOUNCE_MS);
   const blurTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  // Per instance: a dialog can hold two searches at once.
+  const resultsId = useId();
 
   // Search query
   const {
@@ -190,7 +192,7 @@ export function ContactSearchCombobox({
           role='combobox'
           aria-expanded={showResults}
           aria-haspopup='listbox'
-          aria-controls={showResults ? 'contact-search-results' : undefined}
+          aria-controls={showResults ? resultsId : undefined}
           aria-invalid={invalid}
           aria-describedby={describedById}
         />
@@ -223,7 +225,7 @@ export function ContactSearchCombobox({
 
             {!isLoading && !error && filteredContacts.length > 0 && (
               <ul
-                id='contact-search-results'
+                id={resultsId}
                 role='listbox'
                 // Named, because a screen reader meeting an unnamed listbox
                 // has only its options to go on — and this control is now

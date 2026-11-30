@@ -126,6 +126,8 @@ async function createListTask({
   due_date,
   due_journal_id,
   contact_ids,
+  flagged,
+  icon,
 }: ListTaskCreateInput): Promise<TaskResponse> {
   const response = await fetch(API_ENDPOINTS.TASK_LISTS.TASKS(listId), {
     method: 'POST',
@@ -140,6 +142,8 @@ async function createListTask({
           ...(due_date !== undefined ? { due_date } : {}),
           ...(due_journal_id !== undefined ? { due_journal_id } : {}),
           ...(contact_ids?.length ? { contact_ids } : {}),
+          ...(flagged ? { flagged } : {}),
+          ...(icon !== undefined ? { icon } : {}),
         },
       },
     }),

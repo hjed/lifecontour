@@ -14,6 +14,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Plus, XIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { SegmentedSwitch } from '@/components/ui/segmented-switch';
 import {
   Dialog,
   DialogClose,
@@ -135,6 +136,17 @@ function NewDialogContent({ types, onClose }: NewDialogContentProps) {
     [types]
   );
 
+  const switchOptions = useMemo(
+    () =>
+      types.map(({ id, label, icon }) => ({
+        value: id,
+        label,
+        icon,
+        controls: panelId(id),
+      })),
+    [types]
+  );
+
   return (
     <DialogContent
       showCloseButton={false}
@@ -173,34 +185,15 @@ function NewDialogContent({ types, onClose }: NewDialogContentProps) {
         {UI_TEXT.NEW_DESCRIPTION}
       </DialogDescription>
 
-      <div
-        role='group'
-        aria-label={UI_TEXT.NEW_TYPE_SWITCH}
-        className='bg-muted grid auto-cols-fr grid-flow-col gap-1 rounded-lg p-1'
-      >
-        {types.map(({ id, label, icon: Icon }) => {
-          const pressed = id === selected;
-          return (
-            <button
-              key={id}
-              type='button'
-              aria-pressed={pressed}
-              aria-controls={panelId(id)}
-              disabled={locked && !pressed}
-              onClick={() => setSelected(id)}
-              className={cn(
-                'focus-visible:ring-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9',
-                pressed
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              <Icon aria-hidden='true' className='size-4' />
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      {selected !== undefined && (
+        <SegmentedSwitch<NewEntityId>
+          label={UI_TEXT.NEW_TYPE_SWITCH}
+          options={switchOptions}
+          value={selected}
+          onChange={setSelected}
+          locked={locked}
+        />
+      )}
 
       <p role='status' className='sr-only'>
         {locked ? UI_TEXT.NEW_SAVING : ''}

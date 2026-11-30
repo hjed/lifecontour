@@ -47,9 +47,7 @@ import { useEffect, useEffectEvent, useId } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { X } from 'lucide-react';
 
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import {
@@ -60,10 +58,12 @@ import {
   FormItem,
   FormLabel,
   FormMessage,
-  useFormField,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import { ContactSearchCombobox } from '@/components/contacts/ContactSearchCombobox';
+import {
+  chosenContactSchema,
+  TaskContactsField,
+} from '@/components/tasks/TaskContactsField';
 import {
   CreatingJournalField,
   type ChosenJournal,
@@ -77,7 +77,6 @@ import {
   taskValidationField,
   useCreateTask,
 } from '@/lib/api/tasks';
-import { generateDisplayName } from '@/lib/utils';
 
 /**
  * The chosen journal, carried whole rather than as a bare id — the same shape
@@ -96,12 +95,6 @@ const dueJournalSchema = z.object({
 const creatingJournalSchema = z.object({
   id: z.string(),
   title: z.string(),
-});
-
-/** A chosen contact: the id the request needs, and the name the badge shows. */
-const contactSchema = z.object({
-  id: z.string(),
-  name: z.string(),
 });
 
 const createTaskSchema = z.object({
@@ -134,7 +127,7 @@ const createTaskSchema = z.object({
         });
       }
     }),
-  contacts: z.array(contactSchema),
+  contacts: z.array(chosenContactSchema),
 });
 
 type CreateTaskFormValues = z.infer<typeof createTaskSchema>;
@@ -185,52 +178,6 @@ export interface CreateTaskFormProps {
    * keeps the form mounted while hidden must not have it take focus.
    */
   readonly autoFocusText?: boolean;
-}
-
-/**
- * The contact search, wired to the form field by hand: `ContactSearchCombobox`
- * owns its input, so it cannot sit inside `FormControl`.
- */
-function ContactsField({
-  inputId,
-  chosen,
-  onChoose,
-  disabled,
-}: {
-  readonly inputId: string;
-  readonly chosen: CreateTaskFormValues['contacts'];
-  readonly onChoose: (contact: { id: string; name: string }) => void;
-  readonly disabled: boolean;
-}) {
-  const { error, formDescriptionId, formMessageId } = useFormField();
-
-  // Both, and in that order: the description is true whether or not the field
-  // is in error, and `FormControl` — which this control cannot be wrapped in,
-  // for the reason above — is what would otherwise have assembled the pair.
-  const describedBy = [formDescriptionId, error ? formMessageId : null]
-    .filter(Boolean)
-    .join(' ');
-
-  return (
-    <ContactSearchCombobox
-      inputId={inputId}
-      placeholder='Search your contacts…'
-      disabled={disabled}
-      excludeContactIds={chosen.map(contact => contact.id)}
-      describedById={describedBy}
-      invalid={Boolean(error)}
-      onSelect={contact =>
-        onChoose({
-          id: contact.id,
-          name:
-            generateDisplayName(
-              contact.attributes.first_name,
-              contact.attributes.last_name ?? ''
-            ) || `Contact ${contact.id}`,
-        })
-      }
-    />
-  );
 }
 
 /** The creating journal a source starts the form with. */
@@ -464,53 +411,12 @@ export function CreateTaskForm({
           control={form.control}
           name='contacts'
           render={({ field }) => (
-            <FormItem>
-              <FormLabel htmlFor={contactsInputId}>
-                Contacts (optional)
-              </FormLabel>
-              {field.value.length > 0 && (
-                <ul className='flex flex-wrap gap-1'>
-                  {field.value.map(contact => (
-                    <li key={contact.id}>
-                      <Badge variant='secondary' className='text-xs'>
-                        {contact.name}
-                        <button
-                          type='button'
-                          className='hover:text-destructive ml-1'
-                          aria-label={`Remove ${contact.name}`}
-                          disabled={busy}
-                          onClick={() =>
-                            field.onChange(
-                              field.value.filter(
-                                chosenContact => chosenContact.id !== contact.id
-                              )
-                            )
-                          }
-                        >
-                          <X aria-hidden='true' className='h-3 w-3' />
-                        </button>
-                      </Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <ContactsField
-                inputId={contactsInputId}
-                chosen={field.value}
-                disabled={busy}
-                onChoose={contact => {
-                  if (field.value.some(chosen => chosen.id === contact.id)) {
-                    return;
-                  }
-                  field.onChange([...field.value, contact]);
-                }}
-              />
-              <FormDescription>
-                Anyone this commitment involves. They are named on the task
-                wherever it appears, and can be changed later.
-              </FormDescription>
-              <FormMessage />
-            </FormItem>
+            <TaskContactsField
+              inputId={contactsInputId}
+              value={field.value}
+              onChange={field.onChange}
+              disabled={busy}
+            />
           )}
         />
 
