@@ -37,10 +37,14 @@ const ROUTE_LABELS: Record<string, string> = {
 };
 
 /**
- * Pages that draw a breadcrumb of their own, naming what the pathname cannot
- * (a task list's name), so this one would only repeat it with an id.
+ * Pages this breadcrumb would only repeat: a task list draws its own, naming
+ * what the pathname cannot (the list's name), and the Tasks overview is one
+ * step from Home under its own heading.
  */
-const ROUTES_WITH_OWN_BREADCRUMB: readonly RegExp[] = [/^\/tasks\/\d+$/];
+const ROUTES_WITH_OWN_BREADCRUMB: readonly RegExp[] = [
+  /^\/tasks\/\d+$/,
+  /^\/tasks$/,
+];
 
 /**
  * Generate a human-readable label for dynamic route segments.

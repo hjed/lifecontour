@@ -1011,13 +1011,15 @@ describe('HomePage — the dashboard shell', () => {
       await renderHomePage();
       await screen.findByRole('link', { name: 'Standup' });
 
-      expect(await tabThrough(user, 8)).toEqual([
+      expect(await tabThrough(user, 9)).toEqual([
         // The headline and its one control first (W5, W6).
         'Regenerate',
         // Then the agenda: the entry, then the disclosure beneath it (W19).
         'Standup',
         'Tomorrow — Thursday, 30 July, 0 events',
-        // Then the tasks section: each row's action, then where it came from.
+        // Then the tasks section: its header link to every list, then each
+        // row's action, then where it came from.
+        'All lists',
         'Mark done',
         'Friday planning',
         // Then the upcoming dates.

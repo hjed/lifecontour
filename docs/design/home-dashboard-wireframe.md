@@ -67,7 +67,7 @@ wireframe and the specification disagree, the specification wins and the diverge
 
 | Id | Element | Detail |
 |---|---|---|
-| **W21** | Card header | Clipboard icon in a filled `bg-chart-2` chip, title **"Tasks"**, description *"Overdue and due in the next seven days, soonest first. Tick them off here."* (ITER21-004 Phase 2; the wireframe drew *"Due in the next seven days, …"* before overdue list tasks joined the card). |
+| **W21** | Card header | Clipboard icon in a filled `bg-chart-2` chip, title **"Tasks"**, description *"Overdue and due in the next seven days, soonest first. Tick them off here."* (ITER21-004 Phase 2; the wireframe drew *"Due in the next seven days, …"* before overdue list tasks joined the card). An underlined *"All lists"* link to `/tasks` follows the title (ITER21-002 Phase 7), 44px tall on phones. |
 | **W22** | Task rows | At most five rows — overdue tasks first, oldest first, then everything else by its day, soonest first — each a bordered rounded row with a left accent bar and hover shadow (same row idiom as W17). |
 | **W23** | Task text | The task text as a prominent non-link line (`font-medium`). The task itself has no detail route — see the specification's *Where tasks appear*. A task's icon sits before the text and its flag first in the right-hand cluster, as on the list page's task row (ITER21-002 Phase 18; not drawn in the original wireframe). |
 | **W24** | Inline done action | An `outline` `size="sm"` **"Done"** button with a check icon on every row, top-right of the text row, wrapping under the text when the column is narrow. Acting on it must not navigate away. |
@@ -270,4 +270,5 @@ Recorded so implementation does not have to guess. Each is resolved in the itera
     canvas's *"Overdue and due in the next seven days"* / *"Tasks overdue or due in the next seven
     days"*, **W29** reads *"Nothing overdue or due in the next seven days."*, and **W28** names
     *"Show all ‹n› tasks"* rather than the canvas's *"Show 2 more"*, keeping W28's whole-count rule.
-    The canvas's header *"All lists"* link waits for the `/tasks` overview (ITER21-002 Phase 7).
+    The canvas's header *"All lists"* link to the `/tasks` overview landed with that overview
+    (ITER21-002 Phase 7): **W21**'s header carries it after the title, and the unavailable card keeps it.

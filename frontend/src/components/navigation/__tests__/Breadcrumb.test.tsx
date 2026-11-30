@@ -55,6 +55,13 @@ describe('Breadcrumb', () => {
       expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     });
 
+    it('does not render on the Tasks overview, which has its own heading', () => {
+      mockUsePathname.mockReturnValue('/tasks');
+      render(<Breadcrumb />);
+
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
     it.each(['/tasks/templates', '/journals/5'])(
       'still renders on %s',
       pathname => {

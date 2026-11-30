@@ -9,10 +9,7 @@ function Separator() {
   return <ChevronRight aria-hidden='true' className='size-4 shrink-0' />;
 }
 
-/**
- * Home › Tasks › the list. "Tasks" is text until the Tasks overview exists to
- * link to.
- */
+/** Home › Tasks › the list. "Tasks" links to the Tasks overview. */
 export function TaskListBreadcrumb({ name }: TaskListBreadcrumbProps) {
   return (
     <nav aria-label='Breadcrumb' className='text-muted-foreground text-sm'>
@@ -28,7 +25,12 @@ export function TaskListBreadcrumb({ name }: TaskListBreadcrumbProps) {
         </li>
         <li className='flex items-center gap-1'>
           <Separator />
-          <span>Tasks</span>
+          <Link
+            href='/tasks'
+            className='hover:text-foreground inline-flex items-center justify-center transition-colors max-sm:min-h-11 max-sm:min-w-11'
+          >
+            Tasks
+          </Link>
         </li>
         <li className='flex min-w-0 items-center gap-1'>
           <Separator />

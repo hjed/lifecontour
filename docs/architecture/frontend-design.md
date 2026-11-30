@@ -440,8 +440,9 @@ send no `If-Match` and share no write scope. A new edit hook:
 
 `JournalTasksSection` (`components/journals/JournalTasksSection.tsx`) renders a
 journal's tasks in the three groups the specification names — due, created and
-mentioned — with `JournalTaskRow` for each entry. It is one of only two surfaces
-where tasks are worked with; there is no `/tasks` route.
+mentioned — with `JournalTaskRow` for each entry. Journals are where a
+journal's tasks are worked with; list tasks are worked with on `/tasks` and
+`/tasks/[id]` (see *The Tasks Overview* and *The List Page*).
 
 - **The grouping comes from `meta.groups`, never from `link_roles`.** A task
   holding two roles in the same journal (both anchors, or a due journal it
@@ -1399,11 +1400,13 @@ reordering to it.
   a refetch answering `TASK_LIST_NOT_FOUND` (the list deleted while open)
   turns it into *List not found*.
 - **Its own breadcrumb.** `TaskListBreadcrumb` reads Home › Tasks › the list,
-  with the list as `aria-current="page"`. *Tasks* is text until the overview
-  exists to link to (Phase 7). The layout's pathname `Breadcrumb` is hidden
-  on `/tasks/<digits>` (`ROUTES_WITH_OWN_BREADCRUMB`), since all it can say
-  there is "tasks › #12". `/journals/[id]` still shows both; other `/tasks`
-  routes keep the layout's until their own phases decide.
+  with the list as `aria-current="page"`. *Tasks* links to the overview,
+  44px each way on phones, like *Home*. The layout's pathname `Breadcrumb` is
+  hidden on `/tasks/<digits>` (`ROUTES_WITH_OWN_BREADCRUMB`), since all it can
+  say there is "tasks › #12", and on `/tasks` itself, one step from Home under
+  its own `h1`, where its 16px links would miss the phone rule.
+  `/journals/[id]` still shows both; other `/tasks` routes keep the layout's
+  until their own phases decide.
 - **Header.** The icon in a 44px tile (no tile without one), the name as the
   page's `h1`, and `openTasksSummary`'s "7 open · 1 overdue". The counts are
   taken from rows with `status === not_done` rather than the row count,
@@ -2134,7 +2137,10 @@ elements are numbered **W1**–**W33**.
     anniversaries are named in full rather than both shortened to
     *"Anniversary"*, and the occurrence reuses `formatIsoWeekdayDate` rather
     than a formatter differing from it by one comma.
-- **Tasks card**: `TasksCard` (**W21**–**W27**) reads `useHomeDashboard()`
+- **Tasks card**: `TasksCard` (**W21**–**W27**) carries an *All lists* link
+  to `/tasks` in its header, through the shell's `headerLink` copy, so the
+  unavailable fallback (which spreads the same `TASKS_SECTION`) keeps it too.
+  It reads `useHomeDashboard()`
   itself and maps `tasks.data.tasks` to one `DashboardTaskRow` each, **in the
   server's order** — overdue tasks first, oldest first, then by placed day
   soonest first, ties broken by task id, is the backend's rule

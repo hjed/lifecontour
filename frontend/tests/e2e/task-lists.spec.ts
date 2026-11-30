@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 
-import { TestDataManager } from './data-management';
+import type { TaskListsResponse } from '../../src/types/task-lists';
+import { TestDataManager, utcDayOffset } from './data-management';
 import { test, expect } from './fixtures';
 import {
   expectNoHorizontalScroll,
@@ -10,6 +11,7 @@ import {
 import {
   addTask,
   addTaskRow,
+  cardTaskTexts,
   completeTask,
   completedRegion,
   completedTaskCheckbox,
@@ -18,7 +20,11 @@ import {
   editTaskText,
   expandCompleted,
   gotoTaskList,
+  gotoTasksOverview,
   listActionsTrigger,
+  listCard,
+  listLinkCard,
+  newListButton,
   openListActions,
   openListForm,
   openTaskTexts,
@@ -27,14 +33,17 @@ import {
   taskCheckbox,
   taskTextButton,
   taskTextEditor,
+  waitForCardsReady,
 } from './utils/task-lists';
 
 /**
- * Task lists in the web app: the list page, `/tasks/[id]`.
+ * Task lists in the web app: the Tasks overview, `/tasks`, and the list page,
+ * `/tasks/[id]`.
  *
  * Every test makes its own list and tasks through the API, with a unique
- * name, so nothing here can be satisfied by another test's data. No control
- * reaches a list page yet, so each test opens it by URL. The icon picker's own
+ * name, so nothing here can be satisfied by another test's data. The list
+ * page tests open a list by URL; the overview's tests reach it from the
+ * dashboard and the overview. The icon picker's own
  * browser behaviour (search, keyboard, scrolling, phone layout) is tested here,
  * in the list form it ships in.
  */
@@ -80,7 +89,10 @@ test.describe('Task list page', () => {
       'Tasks',
       list.name,
     ]);
-    await expect(breadcrumb.getByRole('link')).toHaveCount(1);
+    await expect(breadcrumb.getByRole('link')).toHaveCount(2);
+    await expect(
+      breadcrumb.getByRole('link', { name: 'Tasks' })
+    ).toHaveAttribute('href', '/tasks');
     await expect(breadcrumb.getByText(list.name)).toHaveAttribute(
       'aria-current',
       'page'
@@ -846,6 +858,320 @@ test.describe('List form', () => {
         clientWidth: el.clientWidth,
       }));
       expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+    });
+  });
+});
+
+/**
+ * The Tasks overview, `/tasks`: a card per active list from `sm` up, with its
+ * first open tasks tickable in place, and a link row per list on a phone.
+ *
+ * The shared e2e user always has other tests' lists, so every test finds its
+ * own lists by id and never counts the cards.
+ */
+test.describe('Tasks overview', () => {
+  /** The calendar date `days` from today, as the backend judges days: UTC. */
+  const utcIsoDate = (days: number) => utcDayOffset(days).slice(0, 10);
+
+  /** `TaskRow`'s short date, "Sat 5 Dec", for a UTC calendar date. */
+  const shortWeekdayDate = (isoDate: string) => {
+    const date = new Date(`${isoDate}T12:00:00Z`);
+    const part = (option: Intl.DateTimeFormatOptions) =>
+      date.toLocaleDateString('en-US', { ...option, timeZone: 'UTC' });
+    return `${part({ weekday: 'short' })} ${date.getUTCDate()} ${part({ month: 'short' })}`;
+  };
+
+  test.describe('on a desktop', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test("creates a list, reached from the dashboard's All lists", async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      // The header's New list shows beside existing lists; with none, the
+      // empty state's invitation stands in for it (tested on a phone below).
+      await data.createTaskList(unique('Errands'));
+      const name = unique('Camping');
+
+      await page.goto('/');
+      await expect(page.getByTestId('home-dashboard-ready')).toBeVisible();
+      await page
+        .getByTestId('tasks-card')
+        .getByRole('link', { name: 'All lists' })
+        .click();
+      await expect(page).toHaveURL(/\/tasks$/);
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Tasks' })
+      ).toBeVisible();
+
+      await newListButton(page).click();
+      const form = page.getByRole('dialog', { name: 'New list' });
+      await expect(form).toBeVisible();
+      await form.getByRole('textbox', { name: 'Name' }).fill(name);
+      await form.getByRole('searchbox', { name: 'Search icons' }).fill('tent');
+      await form
+        .getByRole('radiogroup', { name: 'Icon' })
+        .getByRole('radio', { name: 'Tent', exact: true })
+        .click();
+      const created = page.waitForResponse(
+        response =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/task-lists'
+      );
+      await form.getByRole('button', { name: 'Create list' }).click();
+      const response = await created;
+      expect(response.status()).toBe(201);
+      const listId = ((await response.json()) as { data: { id: string } }).data
+        .id;
+      data.trackTaskList(listId);
+
+      await expect(page).toHaveURL(new RegExp(`/tasks/${listId}$`));
+      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+
+      await page
+        .getByRole('navigation', { name: 'Breadcrumb' })
+        .getByRole('link', { name: 'Tasks' })
+        .click();
+      await expect(page).toHaveURL(/\/tasks$/);
+      const card = listCard(page, listId);
+      await waitForCardsReady(page, card);
+      await expect(card.getByRole('heading', { level: 2 })).toHaveText(name);
+      await expect(card.getByTestId('task-list-card-icon')).toBeVisible();
+      await expect(card.getByText('0 open')).toBeVisible();
+      await expect(card.getByText('No open tasks')).toBeVisible();
+    });
+
+    test('previews the first three open tasks and links to the rest', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('House'), {
+        icon: 'house',
+      });
+      const texts = ['Gutters', 'Plumber', 'Fence', 'Garden'].map(unique);
+      for (const text of texts) {
+        await data.createListTask({ taskListId: list.id, text });
+      }
+
+      await gotoTasksOverview(page);
+      const card = listCard(page, list.id);
+      await waitForCardsReady(page, card);
+
+      await expect(cardTaskTexts(card)).toHaveText(texts.slice(0, 3));
+      await expect(card.getByText('4 open')).toBeVisible();
+      await expect(listLinkCard(page, list.id)).toBeHidden();
+
+      await card
+        .getByRole('link', { name: `1 more task on ${list.name}` })
+        .click();
+      await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
+
+      await gotoTasksOverview(page);
+      await waitForCardsReady(page, card);
+      await card.getByRole('link', { name: list.name, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
+    });
+
+    test('completes a task in place, bringing the next one into view', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Errands'));
+      const texts = ['Post', 'Bank', 'Chemist', 'Library'].map(unique);
+      for (const text of texts) {
+        await data.createListTask({ taskListId: list.id, text });
+      }
+
+      await gotoTasksOverview(page);
+      const card = listCard(page, list.id);
+      await waitForCardsReady(page, card);
+
+      await completeTask(page, texts[1], card);
+
+      await expect(cardTaskTexts(card)).toHaveText([
+        texts[0],
+        texts[2],
+        texts[3],
+      ]);
+      await expect(card.getByText('3 open')).toBeVisible();
+
+      await page.reload();
+      await waitForCardsReady(page, card);
+      await expect(cardTaskTexts(card)).toHaveText([
+        texts[0],
+        texts[2],
+        texts[3],
+      ]);
+    });
+
+    test('ticks a preview by keyboard and keeps focus in the card', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Packing'));
+      const texts = ['Tent', 'Stove', 'Torch'].map(unique);
+      for (const text of texts) {
+        await data.createListTask({ taskListId: list.id, text });
+      }
+
+      await gotoTasksOverview(page);
+      const card = listCard(page, list.id);
+      await waitForCardsReady(page, card);
+      const first = taskCheckbox(page, texts[0], card);
+
+      await expect(async () => {
+        const stillOpen =
+          (await first.count()) > 0 &&
+          (await first.getAttribute('aria-checked')) === 'false';
+        if (stillOpen) {
+          await first.focus({ timeout: 2_000 });
+          await page.keyboard.press('Space');
+        }
+        await expect(first).toBeHidden({ timeout: 3_000 });
+      }).toPass({ timeout: 15_000 });
+
+      await expect(taskCheckbox(page, texts[1], card)).toBeFocused();
+    });
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('rows say what is next and go to the list, with nothing to tick', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const house = await data.createTaskList(unique('House'), {
+        icon: 'house',
+      });
+      // No write makes a task due in the past, so the first task is made due
+      // in a future journal and the journal is then moved back.
+      const journal = await data.createFutureJournal({
+        title: 'Inspection',
+        daysAhead: 2,
+      });
+      await data.createListTask({
+        taskListId: house.id,
+        text: unique('Gutters'),
+        dueJournalId: journal.id,
+      });
+      expect((await data.moveJournalToPast(journal.id, 2)).status()).toBe(200);
+      const garden = unique('Water the garden');
+      const gardenDay = utcIsoDate(5);
+      await data.createListTask({
+        taskListId: house.id,
+        text: garden,
+        dueDate: gardenDay,
+      });
+      const groceries = await data.createTaskList(unique('Groceries'));
+      const items = ['Oat milk', 'Coffee beans', 'Bread', 'Eggs'].map(unique);
+      for (const text of items) {
+        await data.createListTask({ taskListId: groceries.id, text });
+      }
+
+      await gotoTasksOverview(page);
+
+      const houseRow = listLinkCard(page, house.id);
+      await expect(houseRow.getByText('1 overdue')).toBeVisible();
+      await expect(
+        houseRow.getByText(`Next: ${garden} · ${shortWeekdayDate(gardenDay)}`)
+      ).toBeVisible();
+      await expect(
+        listLinkCard(page, groceries.id).getByText(
+          `${items.slice(0, 3).join(', ')}…`
+        )
+      ).toBeVisible();
+      await expect(listCard(page, house.id)).toBeHidden();
+      await expect(page.getByRole('checkbox')).toHaveCount(0);
+
+      await houseRow.click();
+      await expect(page).toHaveURL(new RegExp(`/tasks/${house.id}$`));
+    });
+
+    test('fits the width, with 44px targets in and out of it', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(
+        unique('Averyveryverylongunbrokenlistnamethatmustwrap')
+      );
+      await data.createListTask({
+        taskListId: list.id,
+        text: unique('Anequallylongunbrokentasktextthatthenotemusttruncate'),
+      });
+
+      await gotoTasksOverview(page);
+      const row = listLinkCard(page, list.id);
+      await expect(row.getByText(/^Anequally/)).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      await expectTouchTarget(row);
+      expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(72);
+
+      await expectTouchTarget(newListButton(page));
+      await newListButton(page).click();
+      await expect(
+        page.getByRole('dialog', { name: 'New list' })
+      ).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: 'New list' })).toBeHidden();
+
+      await row.click();
+      await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
+      await expectTouchTarget(
+        page
+          .getByRole('navigation', { name: 'Breadcrumb' })
+          .getByRole('link', { name: 'Tasks' })
+      );
+
+      await page.goto('/');
+      await expect(page.getByTestId('home-dashboard-ready')).toBeVisible();
+      await expectTouchTarget(
+        page.getByTestId('tasks-card').getByRole('link', { name: 'All lists' })
+      );
+    });
+
+    test('invites the first list when there are none', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      // The shared e2e user always has other tests' lists, so the active
+      // listing is answered empty.
+      const empty = { data: [] } satisfies TaskListsResponse;
+      testCleanup(async () => {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+      });
+      await page.route(
+        url =>
+          url.pathname === '/api/task-lists' &&
+          url.searchParams.get('archived') === 'active',
+        route => route.fulfill({ json: empty })
+      );
+
+      await page.goto('/tasks');
+      await expect(page.getByText('No lists yet')).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      const invite = page.getByRole('button', {
+        name: 'Create your first list',
+      });
+      await expectTouchTarget(invite);
+      await expect(newListButton(page)).toHaveCount(0);
+
+      await invite.click();
+      await expect(
+        page.getByRole('dialog', { name: 'New list' })
+      ).toBeVisible();
     });
   });
 });

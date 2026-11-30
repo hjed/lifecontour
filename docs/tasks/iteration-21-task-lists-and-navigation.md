@@ -3455,8 +3455,82 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 
 **Acceptance Criteria:**
 
-- [ ] Cards with previews completable in place; New list; empty state.
-- [ ] E2E: create a list.
+- [x] Cards with previews completable in place; New list; empty state.
+- [x] E2E: create a list.
+
+**What landed:**
+- **`/tasks`** (`app/tasks/page.tsx`): a server page (title *Tasks*) rendering `TasksOverview` under `AuthGuard`.
+- **`TasksOverview`:**
+  - `h1` *Tasks* with `tasksOverviewSummary` ("4 lists · 26 open tasks").
+  - A `<ul aria-label="Lists">` of the active lists in the user's order, one keyed `<li>` each. It is a `minmax(min(100%,20rem),1fr)` grid from `sm` and a stack below.
+  - **New list**: the header's from `sm` up, a dashed full-width one below `sm`, and the empty state's *Create your first list* (the only one while there are no lists). All three open one `TaskListFormDialog` in create mode, which goes to `/tasks/{id}` once the list is created.
+- **Two layouts per list, switched by CSS:**
+  - **`TaskListCard`** (from `sm`): an `<article>` named by its `h2` name link, an "N open" badge, the first three open tasks as tickable `TaskRow`s, and "N more" (named "4 more tasks on House"). `useRowFocusHandOff` on the preview `<ul>` falls back to the name link.
+  - **`TaskListLinkCard`** (below `sm`): one 72px link named by the list. It is described by "N open", a red "N overdue" line, and `listCardPreviewNote`'s note ("Next: Water the garden · Mon 16 Nov", or the first three texts with "…"). There are no checkboxes.
+  - Both cards read **`useTaskListCardRows`**: one `useTaskListOpenTasks` read per list, shared by the two. It counts open and overdue rows by status, falls back to `open_task_count`, and has a `gone` state for a list deleted since the listing.
+- **Entry points:**
+  - The dashboard Tasks card's *All lists*: a new optional `headerLink` in `DashboardSectionCardCopy`, so the unavailable fallback keeps it.
+  - *Tasks* in `TaskListBreadcrumb` is now a link (44px on phones).
+  - The layout's pathname `Breadcrumb` is hidden on `/tasks`.
+- **Test support:**
+  - `createMockTaskListSummary`, which `task-lists.test.ts`'s helper now builds on.
+  - `TestDataManager.trackTaskList`.
+  - Overview helpers in `tests/e2e/utils/task-lists.ts`.
+  - `taskCheckbox` and `completeTask` take a scope.
+- **Docs:**
+  - `frontend-design.md`: *The Tasks Overview*, the List Page breadcrumb, the journal task surface's "no `/tasks` route" line, and the Tasks card bullet.
+  - `home-dashboard-wireframe.md`: W21 and its gap note.
+
+**Tests:**
+- **Unit:**
+  - `task-display.test.ts`: `listCardPreviewNote` (none open; dated first; the artboard's House, an overdue first task passed over; a due journal; a cancelled one; the joined form with and without "…"; a row ticked done before the refetch) and `tasksOverviewSummary` (0, singular, plural).
+  - `useTaskListCardRows.test.tsx`: loading, ready, failed and gone; the count from every row; the overdue count; a tick drops both; the listing fallback.
+  - `DashboardSectionCard.test`: `headerLink` present and absent.
+  - `TaskListBreadcrumb.test`: *Tasks* links to `/tasks` (inverted).
+  - `Breadcrumb.test`: hidden on `/tasks`.
+  - `app/tasks/__tests__/page.test.tsx`: route and title.
+  - `TasksCard.test`: *All lists*, kept when the section is unavailable.
+  - `app/__tests__/page.test.tsx`: the dashboard's tab order gains *All lists*.
+- **Frontend integration** (real `QueryClient`):
+  - `TaskListLinkCard.test.tsx`, 7 cases: name and description, overdue line, no checkbox, and the loading, failed and gone states.
+  - `TaskListCard.test.tsx`, 15 cases: structure; count over every row; the first three; "N more" and its full name; empty; loading, failed and gone; the exact PATCH; the focus hand-off to the next row, to the joining row and to the name; focus left where the user moved it.
+  - `TasksOverview.test.tsx`, 11 cases: loading; `archived=active`; the error and *Try again*; a failed refetch keeps the cards; order with both cards per `<li>` and the summary; one read per list; one list's failure isolated; the empty state as the only create control; header create with the exact POST, then `push('/tasks/12')`; Cancel returns focus to the dashed button; a tick refreshes the summary.
+- **E2E** (`task-lists.spec.ts`, *Tasks overview*, Firefox and Mobile Chrome):
+  - Desktop, 1280×800:
+    - create a list from the dashboard's *All lists* (the AC), back through the breadcrumb to its card;
+    - previews and "1 more";
+    - complete in place, persisting across a reload;
+    - a keyboard tick hands focus to the next row.
+  - Phone, 390×844:
+    - link rows with "1 overdue" and the "Next" note on UTC dates, the joined note, no checkboxes, a tap goes to the list;
+    - no sideways scroll, with 44px for the row, the dashed *New list*, the *Tasks* crumb and *All lists*;
+    - the empty state by a typed route mock.
+
+  *Task list page*'s breadcrumb test now expects *Tasks* as a link.
+- **Gates run locally:**
+  - `pnpm quality:check` (0 errors), the full Jest suite and pre-commit on every layer: 3,887 tests on layer 5.
+  - *Tasks overview* with `--repeat-each 3`: 43 passed.
+  - `task-lists.spec.ts` and `home-dashboard.spec.ts` in full: 155 passed, after fixing the list page's breadcrumb test.
+  - The full Playwright suite: 854 passed, 14 skipped, 1 failed. The failure was `contact-important-dates.spec.ts` on Mobile Chrome, which this phase does not touch. Its page-wide `getByText('1985')` also matches a sidebar tag another spec leaves behind (`NewTag-1796036198505`), so it fails alone too, and is left to its own fix.
+  - No Python or `core_shared` changed, so no backend gate applies.
+
+**Decisions:**
+- **Previews are one existing open-tasks read per card** (User Decision 1). There is no backend or MCP change. The two layouts share the query key, so each list costs one read.
+- **On a phone, lists are link rows, as the artboard draws them** (User Decision 2): this screen is for preview and navigation. Tasks are ticked on the list page there.
+- **Dashboard *All lists* built here** (User Decision 3). This closes ITER21-004 Phase 2's note that it waits for `/tasks`.
+- **CSS, not a JS media query, switches the layouts.** `display:none` keeps the hidden card out of the accessibility tree and the tab order, and there is no first-paint flash.
+- **The note's "Next"** is the first open task that is dated and **not overdue**, as the artboard's House reads. Texts keep their case: the artboard lower-cases them, but that would break proper nouns.
+- **The desktop badge is a bare "N open"**, as the artboard draws it. Each overdue preview row carries `TaskRow`'s own Overdue badge.
+- **The layout breadcrumb is hidden on `/tasks`.** Its 16px links would miss the phone rule, and the canvas draws none there.
+- **The empty-state E2E answers the listing by route mock.** The create-a-list E2E seeds one list of its own, because the header's *New list* shows only beside existing lists. On a fresh stack the shared E2E user can have none, as the first run here showed.
+
+**Notes for later phases:**
+- *Phase 8:* the sidebar's *New list* can mount `TaskListFormDialog` the same way. Its *All lists* goes to `/tasks`.
+- *Phase 9:* wrap each `<li>` in `TasksOverview`'s `ul[aria-label="Lists"]`. Each holds both cards, so a drag handle belongs on the `<li>` or in both cards.
+- *Phase 13:* the *Archived lists* link goes under the rows. The phone artboard puts it after the dashed *New list*.
+- *ITER21-005 Phase 4:* a list's associated journal is the third note the phone artboard draws ("Feathertop hut trip · Sat 21 Nov"). `listCardPreviewNote` is the place to add it.
+- *ITER21-007:* the overview relies on `archived=active` never returning template lists. The Templates link belongs beside *New list*.
+- *ITER21-003 Phase 6:* the phone Tasks tab points at `/tasks`. The artboard's header Search and **+** are that chrome's.
 
 #### Phase 8: Sidebar Tasks section
 

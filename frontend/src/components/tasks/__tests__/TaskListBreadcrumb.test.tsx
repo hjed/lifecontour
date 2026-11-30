@@ -33,11 +33,13 @@ describe('TaskListBreadcrumb', () => {
     );
   });
 
-  it('does not link Tasks while there is no Tasks page to go to', () => {
+  it('links Tasks to the Tasks overview', () => {
     const nav = renderBreadcrumb();
 
-    expect(within(nav).getAllByRole('link')).toHaveLength(1);
-    expect(within(nav).getByText('Tasks')).not.toHaveAttribute('href');
+    expect(within(nav).getByRole('link', { name: 'Tasks' })).toHaveAttribute(
+      'href',
+      '/tasks'
+    );
   });
 
   it('marks the list as the current page', () => {

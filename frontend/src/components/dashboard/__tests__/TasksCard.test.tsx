@@ -221,6 +221,31 @@ describe('TasksCard', () => {
     mockFetch.mockReset();
   });
 
+  describe('All lists', () => {
+    it('links from its header to the Tasks overview', async () => {
+      serveReady(SIX_TASKS);
+
+      renderWithProviders(<TasksCard />);
+
+      const card = await screen.findByTestId('tasks-card');
+      expect(
+        within(card).getByRole('link', { name: 'All lists' })
+      ).toHaveAttribute('href', '/tasks');
+    });
+
+    it("keeps the way to the lists when the week's tasks are unavailable", async () => {
+      routeFetch(() => Promise.reject(new Error('network')));
+
+      renderWithProviders(<TasksCard />);
+
+      await screen.findByTestId('tasks-unavailable');
+      expect(screen.getByRole('link', { name: 'All lists' })).toHaveAttribute(
+        'href',
+        '/tasks'
+      );
+    });
+  });
+
   describe('with tasks in the window', () => {
     it('carries its wireframe title and description (W21)', async () => {
       serveReady(SIX_TASKS);
