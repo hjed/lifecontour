@@ -1648,7 +1648,7 @@ configured timezone, never UTC's date.
 
 | Change | Days | Why |
 |---|---|---|
-| `JournalCreated` / `JournalUpdated` | The journal's span, **plus the span it left** when its dates moved | The day a journal moved off keeps counters that still include it |
+| `JournalCreated` / `JournalUpdated` | The journal's span, **plus the span it left** when its dates moved; and **today** when either span reaches today's briefing (from the week's last day back to `OVERDUE_DASHBOARD_DAYS` after it ended) and a not-done task is due in it | The day a journal moved off keeps counters that still include it. Today's briefing names the journal each task is due in, so a rename, cancellation or move changes it |
 | `JournalDeleted` | The span carried **on the event** | The row is gone by the time a consumer runs, so nothing else can answer |
 | `JournalTypeAdded` / `JournalTypeRemoved` | The journal's span | `event_count` is derived from types, and removing EVENT takes the journal off the agenda |
 | `ContactSummaryRefreshRequested` **with a `journal_id`** | That journal's span | Attaching or detaching a contact publishes only this, and the summary's contact names and count come from exactly those rows |

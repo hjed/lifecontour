@@ -23,6 +23,7 @@ from core_shared.models.contacts.important_date_types import (
     DatePrecision,
     ImportantDateType,
 )
+from core_shared.models.history import Provenance
 from core_shared.models.journals.daily_summary import JournalDailySummary
 from core_shared.models.tasks import Task, TaskStatus
 from core_shared.stream_client import StreamClient
@@ -56,6 +57,7 @@ from tests.integration.tasks.task_seeding import (
     seed_task_list_id,
     service_on,
 )
+from tests.journal_service_factory import build_journal_service
 
 USER_ID = "user-task-invalidation"
 GROUP_NAME = "summary-invalidation"
@@ -431,6 +433,43 @@ class TestRetargetingATask:
         await _relay_and_invalidate(stream_client, test_stream_name, async_connection)
 
         assert await _status_on(summary_repo, today) == SummaryStatus.GENERATED
+
+
+@pytest.mark.integration
+class TestADueJournalChanging:
+    """Today's briefing names the journal a task is due in."""
+
+    @pytest.mark.asyncio
+    async def test_renaming_a_journal_a_list_task_is_due_in_marks_today_stale(
+        self,
+        journal_repository: SqlJournalRepository,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        """The journal is days ahead; the briefing naming it is today's."""
+        today = _today()
+        due = await create_journal(
+            journal_repository, title="Coast walk", days_offset=3, user_id=USER_ID
+        )
+        list_id = await seed_task_list_id(async_connection, user_id=USER_ID)
+        await create_list_task(
+            async_connection, task_list_id=list_id, due_journal_id=due, user_id=USER_ID
+        )
+        await _seed_generated_summary(summary_repo, today)
+
+        journal = await journal_repository.find_by_id(due)
+        assert journal is not None
+        journal.title = "Coastal walk"
+        await build_journal_service(async_connection).update_journal(
+            journal, async_connection, changed_by="ui", source=Provenance.UI
+        )
+        await _relay_and_invalidate(
+            stream_client, test_stream_name, async_connection, "test-rename"
+        )
+
+        assert await _status_on(summary_repo, today) == SummaryStatus.PENDING
 
 
 @pytest.mark.integration

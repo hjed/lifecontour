@@ -98,6 +98,7 @@ def task_repo() -> AsyncMock:
         creating_journal_id=JOURNAL_ID,
         due_journal_id=JOURNAL_ID,
     )
+    repo.count_not_done_tasks_by_due_journal.return_value = {}
     return repo
 
 
@@ -145,6 +146,124 @@ def _invalidated(
         (call.args[0], call.args[1], call.args[2])
         for call in summary_repo.invalidate_for_range.call_args_list
     }
+
+
+class TestAJournalChangeReachesTodaysBriefing:
+    """Today's briefing names the journal each task is due in.
+
+    So renaming, cancelling or moving a journal that holds a task on it makes
+    today stale as well as the journal's own days.
+    """
+
+    @pytest.mark.asyncio
+    async def test_renaming_a_journal_with_a_task_due_this_week_marks_today(
+        self,
+        service: DailySummaryInvalidationService,
+        journal_repo: AsyncMock,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        journal_repo.find_by_id.return_value = _journal(
+            start=_instant(30), end=_instant(30, 10)
+        )
+        task_repo.count_not_done_tasks_by_due_journal.return_value = {JOURNAL_ID: 1}
+
+        await service.invalidate_for_event(
+            "JournalUpdated",
+            {"journal_id": JOURNAL_ID, "changed_fields": {"title": ["Old", "New"]}},
+        )
+
+        task_repo.count_not_done_tasks_by_due_journal.assert_awaited_once_with(
+            [JOURNAL_ID], USER_ID
+        )
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 30), datetime.date(2026, 4, 30)),
+            (USER_ID, TODAY, TODAY),
+        }
+
+    @pytest.mark.asyncio
+    async def test_renaming_an_ended_journal_a_task_is_overdue_in_marks_today(
+        self,
+        service: DailySummaryInvalidationService,
+        journal_repo: AsyncMock,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        journal_repo.find_by_id.return_value = _journal(
+            start=_instant(24), end=_instant(24, 10)
+        )
+        task_repo.count_not_done_tasks_by_due_journal.return_value = {JOURNAL_ID: 2}
+
+        await service.invalidate_for_event("JournalUpdated", {"journal_id": JOURNAL_ID})
+
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 24), datetime.date(2026, 4, 24)),
+            (USER_ID, TODAY, TODAY),
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_journal_with_no_open_tasks_leaves_today_alone(
+        self,
+        service: DailySummaryInvalidationService,
+        journal_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        journal_repo.find_by_id.return_value = _journal(
+            start=_instant(30), end=_instant(30, 10)
+        )
+
+        await service.invalidate_for_event("JournalUpdated", {"journal_id": JOURNAL_ID})
+
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 30), datetime.date(2026, 4, 30))
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_journal_out_of_reach_is_not_asked_about(
+        self,
+        service: DailySummaryInvalidationService,
+        journal_repo: AsyncMock,
+        task_repo: AsyncMock,
+    ) -> None:
+        """Past the week and long over: no task in it can be on the briefing."""
+        journal_repo.find_by_id.return_value = _journal(
+            start=_instant(27) + datetime.timedelta(days=9),
+            end=_instant(27, 10) + datetime.timedelta(days=9),
+        )
+
+        await service.invalidate_for_event("JournalUpdated", {"journal_id": JOURNAL_ID})
+
+        task_repo.count_not_done_tasks_by_due_journal.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_journal_moved_out_of_the_week_marks_today(
+        self,
+        service: DailySummaryInvalidationService,
+        journal_repo: AsyncMock,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """Its tasks leave the briefing; the span it left is what reached it."""
+        moved_to = _instant(27) + datetime.timedelta(days=20)
+        journal_repo.find_by_id.return_value = _journal(
+            start=moved_to, end=moved_to + datetime.timedelta(hours=1)
+        )
+        task_repo.count_not_done_tasks_by_due_journal.return_value = {JOURNAL_ID: 1}
+
+        await service.invalidate_for_event(
+            "JournalUpdated",
+            {
+                "journal_id": JOURNAL_ID,
+                "changed_fields": {
+                    "event_date_range": [
+                        _range_string(_instant(29), _instant(29, 10)),
+                        _range_string(moved_to, moved_to + datetime.timedelta(hours=1)),
+                    ]
+                },
+            },
+        )
+
+        assert (USER_ID, TODAY, TODAY) in _invalidated(summary_repo)
 
 
 class TestAJournalChangeInvalidatesItsWholeSpan:

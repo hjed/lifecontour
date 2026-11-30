@@ -150,6 +150,21 @@ def targets_for_journal(user_id: str, *spans: DaySpan) -> frozenset[Invalidation
     return frozenset(InvalidationTarget(user_id=user_id, span=span) for span in spans)
 
 
+def reaches_todays_briefing(
+    span: DaySpan, *, today: datetime.date, window: UpcomingWindow
+) -> bool:
+    """Whether a task due in a journal over this span can be on today's briefing.
+
+    From the window's last day back to :data:`OVERDUE_DASHBOARD_DAYS` after the
+    journal ended, where a list task due in it is still overdue on the Tasks
+    card. Whether the journal holds such a task is the caller's read.
+    """
+    return (
+        span.first_day <= window.last_day
+        and (today - span.last_day).days <= OVERDUE_DASHBOARD_DAYS
+    )
+
+
 def targets_for_task_due_span(
     user_id: str,
     due_span: DaySpan,
