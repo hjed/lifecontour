@@ -14,6 +14,7 @@
 
 import { formatIsoDayMonth, formatIsoShortWeekdayDate } from '@/lib/date-utils';
 import { LapseReason, TaskLinkRole, TaskStatus } from '@/types/tasks';
+import type { TaskListSummaryResource } from '@/types/task-lists';
 import type {
   ListTaskReadResource,
   TaskAttributes,
@@ -469,4 +470,19 @@ export function listCardPreviewNote(
     .map(task => task.attributes.text)
     .join(', ');
   return open.length > TASK_LIST_PREVIEW_SIZE ? `${shown}…` : shown;
+}
+
+function counted(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/** The Tasks overview's line under its heading, e.g. "4 lists · 26 open tasks". */
+export function tasksOverviewSummary(
+  lists: readonly TaskListSummaryResource[]
+): string {
+  const open = lists.reduce(
+    (sum, list) => sum + list.attributes.open_task_count,
+    0
+  );
+  return `${counted(lists.length, 'list')} · ${counted(open, 'open task')}`;
 }
