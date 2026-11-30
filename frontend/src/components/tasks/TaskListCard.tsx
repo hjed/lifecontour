@@ -96,7 +96,7 @@ export function TaskListCard({ list }: TaskListCardProps) {
     <article
       aria-labelledby={headingId}
       data-testid={`task-list-card-${list.id}`}
-      className='bg-card text-card-foreground flex min-w-0 flex-col gap-3 rounded-xl border p-4'
+      className='bg-card text-card-foreground flex h-full min-w-0 flex-col gap-3 rounded-xl border p-4'
     >
       <div className='flex items-center gap-3'>
         {icon && (
