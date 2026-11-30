@@ -48,18 +48,17 @@ import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 
-import { Button } from '@/components/ui/button';
-import { DialogFooter } from '@/components/ui/dialog';
 import {
   Form,
-  FormControl,
   FormDescription,
   FormField,
   FormItem,
   FormLabel,
   FormMessage,
 } from '@/components/ui/form';
-import { Input } from '@/components/ui/input';
+import { TaskFormFooter } from '@/components/tasks/TaskFormFooter';
+import { TaskTextField } from '@/components/tasks/TaskTextField';
+import { useReportIdleOnLeave } from '@/components/tasks/use-report-idle-on-leave';
 import {
   chosenContactSchema,
   TaskContactsField,
@@ -236,10 +235,7 @@ export function CreateTaskForm({
   const create = useCreateTask();
   const busy = create.isPending;
 
-  // An effect event, so a host passing a fresh callback each render is not
-  // told "idle" on every one of them.
-  const reportIdleOnLeave = useEffectEvent(() => onBusyChange?.(false));
-  useEffect(() => () => reportIdleOnLeave(), []);
+  useReportIdleOnLeave(onBusyChange);
 
   // Explicit rather than left to a host's "first tabbable node", which a
   // control added above the text field later would change silently.
@@ -337,25 +333,13 @@ export function CreateTaskForm({
         aria-busy={busy}
         noValidate
       >
-        <FormField
+        <TaskTextField
           control={form.control}
           name='text'
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel htmlFor={textInputId}>What needs doing</FormLabel>
-              <FormControl>
-                <Input
-                  {...field}
-                  id={textInputId}
-                  autoComplete='off'
-                  placeholder='Print the permit before the meeting'
-                  disabled={busy}
-                  data-testid='create-task-text'
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
+          inputId={textInputId}
+          placeholder='Print the permit before the meeting'
+          disabled={busy}
+          testId='create-task-text'
         />
 
         {choosesCreatingJournal && (
@@ -407,42 +391,23 @@ export function CreateTaskForm({
           )}
         />
 
-        <FormField
+        <TaskContactsField
           control={form.control}
           name='contacts'
-          render={({ field }) => (
-            <TaskContactsField
-              inputId={contactsInputId}
-              value={field.value}
-              onChange={field.onChange}
-              disabled={busy}
-            />
-          )}
+          inputId={contactsInputId}
+          disabled={busy}
         />
 
-        {/* `DialogFooter` is a plain flex row needing no dialog around it.
-            The test ids keep their historical `dialog` names. */}
-        <DialogFooter>
-          <Button
-            type='button'
-            variant='outline'
-            onClick={onCancel}
-            disabled={busy}
-            // A full touch target on phones, where the New sheet shows it.
-            className='min-h-11 md:min-h-9'
-            data-testid='create-task-dialog-cancel'
-          >
-            Cancel
-          </Button>
-          <Button
-            type='submit'
-            disabled={!canSubmit}
-            className='min-h-11 md:min-h-9'
-            data-testid='create-task-dialog-submit'
-          >
-            Create task
-          </Button>
-        </DialogFooter>
+        {/* The test ids keep their historical `dialog` names. */}
+        <TaskFormFooter
+          onCancel={onCancel}
+          busy={busy}
+          submitDisabled={!canSubmit}
+          testIds={{
+            cancel: 'create-task-dialog-cancel',
+            submit: 'create-task-dialog-submit',
+          }}
+        />
       </form>
     </Form>
   );

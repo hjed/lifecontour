@@ -44,6 +44,9 @@ export interface TaskListChoiceFieldProps {
   readonly disabled: boolean;
 }
 
+/** The id of the new list's name input, beside the Select whose id is `inputId`. */
+export const newListNameInputId = (inputId: string) => `${inputId}-new-name`;
+
 function selectValue(choice: ListChoice): string {
   if (choice === null) return '';
   return choice.kind === 'new' ? NEW_LIST : choice.listId;
@@ -61,7 +64,7 @@ export function TaskListChoiceField({
   onChange,
   disabled,
 }: TaskListChoiceFieldProps) {
-  const nameInputId = `${inputId}-new-name`;
+  const nameInputId = newListNameInputId(inputId);
   const loading = lists === undefined;
 
   return (
