@@ -13,6 +13,7 @@ import {
   deleteTaskDescription,
   lapseWording,
   linkRemovable,
+  listCardPreviewNote,
   openTasksSummary,
   overdueWording,
   retargetAction,
@@ -569,5 +570,112 @@ describe('openTasksSummary', () => {
 
   it('says none are open for an empty list', () => {
     expect(openTasksSummary([])).toBe('0 open');
+  });
+});
+
+describe('listCardPreviewNote', () => {
+  const task = createMockListTaskRead;
+
+  it('says nothing is open on an empty list', () => {
+    expect(listCardPreviewNote([])).toBe('No open tasks');
+  });
+
+  it('names the first open task with a date as the next one', () => {
+    expect(
+      listCardPreviewNote([
+        task({ id: '1', text: 'Water the garden', due_date: '2026-11-16' }),
+        task({ id: '2', text: 'Fix the gate' }),
+      ])
+    ).toBe('Next: Water the garden · Mon 16 Nov');
+  });
+
+  it('passes over an overdue task, which the overdue line already counts', () => {
+    expect(
+      listCardPreviewNote([
+        task({
+          id: '1',
+          text: 'Clean the gutters',
+          due_date: '2026-11-10',
+          overdue: true,
+        }),
+        task({ id: '2', text: 'Book the plumber' }),
+        task({ id: '3', text: 'Water the garden', due_date: '2026-11-16' }),
+      ])
+    ).toBe('Next: Water the garden · Mon 16 Nov');
+  });
+
+  it('names a due journal as the task row does', () => {
+    expect(
+      listCardPreviewNote([
+        task({
+          id: '1',
+          text: 'Pack the stove',
+          due_journal_id: 4,
+          due_journal: {
+            id: 4,
+            title: 'Feathertop hut trip',
+            date: '2026-11-21',
+            cancelled: false,
+          },
+        }),
+      ])
+    ).toBe('Next: Pack the stove · Feathertop hut trip · Sat 21 Nov');
+  });
+
+  it('says a cancelled due journal is cancelled rather than giving its date', () => {
+    expect(
+      listCardPreviewNote([
+        task({
+          id: '1',
+          text: 'Pack the stove',
+          due_journal_id: 4,
+          due_journal: {
+            id: 4,
+            title: 'Feathertop hut trip',
+            date: '2026-11-21',
+            cancelled: true,
+          },
+        }),
+      ])
+    ).toBe('Next: Pack the stove · Feathertop hut trip · journal cancelled');
+  });
+
+  it('lists the first texts when nothing ahead is dated', () => {
+    expect(
+      listCardPreviewNote([
+        task({ id: '1', text: 'Oat milk' }),
+        task({
+          id: '2',
+          text: 'Coffee beans',
+          due_date: '2026-11-10',
+          overdue: true,
+        }),
+        task({ id: '3', text: 'Dishwasher tablets' }),
+      ])
+    ).toBe('Oat milk, Coffee beans, Dishwasher tablets');
+  });
+
+  it('trails off when more than three are open', () => {
+    expect(
+      listCardPreviewNote(
+        ['Oat milk', 'coffee beans', 'Dishwasher tablets', 'Bread'].map(
+          (text, index) => task({ id: String(index + 1), text })
+        )
+      )
+    ).toBe('Oat milk, coffee beans, Dishwasher tablets…');
+  });
+
+  it('leaves out a task ticked done before the refetch drops it', () => {
+    expect(
+      listCardPreviewNote([
+        task({
+          id: '1',
+          text: 'Water the garden',
+          due_date: '2026-11-16',
+          status: TaskStatus.DONE,
+        }),
+        task({ id: '2', text: 'Fix the gate' }),
+      ])
+    ).toBe('Fix the gate');
   });
 });

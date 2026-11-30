@@ -3447,10 +3447,11 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 - *Phase 15:* the picker's Enter fix has landed, so its estimate drops by that share.
 - *ITER21-005 Phase 3:* `createMockTaskList` is the one fixture to extend with `associated_journal_id`.
 
-#### Phase 7: `/tasks` overview
+#### Phase 7: `/tasks` overview 🚧 IN PROGRESS
 
+**Status:** 🚧 IN PROGRESS — a native stack of five layers.
 **Prerequisites:** Phase 6.
-**Estimated diff:** ~220 production → **~1,100 tracked**
+**Estimated diff:** ~220 production → **~1,100 tracked** · re-estimated in planning at ~2,770 tracked with a 10% buffer (layers ~385, ~395, ~660, ~670, ~660). The rise comes from the phone layout drawn to the *Mobile: Tasks tab* artboard (~400), the dashboard's *All lists* link (~110), and pricing the tests per RTL case as Phase 6 measured.
 
 **Acceptance Criteria:**
 
