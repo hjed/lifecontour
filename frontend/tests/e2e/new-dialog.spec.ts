@@ -8,13 +8,20 @@ import {
   createContactFromDialog,
   createJournalFromDialog,
   creatingJournalField,
+  listTaskForm,
+  listTaskListField,
   newButton,
   newTypeButton,
   openNewDialog,
   selectNewType,
+  selectTaskDestination,
+  submitListTaskFromDialog,
   submitTaskFromDialog,
+  taskDestinationButton,
   taskPanel,
 } from './utils/new-dialog';
+import { selectRadixOption } from './utils/radix-select';
+import { gotoTaskList, openTasksRegion } from './utils/task-lists';
 import { chooseDueJournal } from './utils/retarget-dialog';
 import {
   expectNoHorizontalScroll,
@@ -53,6 +60,18 @@ function createdHere(page: Page): Locator {
   return page
     .getByTestId('journal-tasks-group-created')
     .getByTestId('journal-task-text');
+}
+
+/** A day `days` ahead, as a date input takes it. The E2E user's zone is UTC. */
+function isoDayAhead(days: number): string {
+  return new Date(Date.now() + days * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** The row of one task on the list page being shown. */
+function listTaskRow(page: Page, taskId: string): Locator {
+  return openTasksRegion(page).getByTestId(`task-row-${taskId}`);
 }
 
 /** Two journals for a task: today's, where it arises, and a future one. */
@@ -180,6 +199,8 @@ test.describe('New dialog — desktop', () => {
     await page.goto('/contacts');
     const dialog = await openNewDialog(page);
     const panel = taskPanel(dialog);
+    // Away from a journal page the panel opens on a list.
+    await selectTaskDestination(dialog, 'In a journal');
 
     // Away from a journal there is nothing to pre-fill, and nothing is sent
     // until the user chooses.
@@ -219,6 +240,128 @@ test.describe('New dialog — desktop', () => {
     await expect(page).toHaveURL(/\/contacts$/);
     await openJournal(page, creating);
     await expect(createdHere(page)).toHaveText(text);
+  });
+
+  test('creates a flagged task with an icon and a due date on the list being viewed', async ({
+    authenticatedPage: page,
+    isMobile,
+    testCleanup,
+  }) => {
+    if (isMobile) test.skip();
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const list = await dataManager.createTaskList(
+      uniqueName('Newdialog list ')
+    );
+    const text = uniqueName('Pack the tent ');
+
+    await gotoTaskList(page, list.id);
+    const dialog = await openNewDialog(page);
+    const form = listTaskForm(dialog);
+
+    // On a list page the task goes on that list, ready to type.
+    await expect(taskDestinationButton(dialog, 'On a list')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await expect(form.getByLabel('What needs doing')).toBeFocused();
+    await expect(listTaskListField(dialog)).toHaveText(list.name);
+
+    await form.getByLabel('What needs doing').fill(text);
+    await form.getByRole('button', { name: 'On a date' }).click();
+    await form.getByLabel('Due date').fill(isoDayAhead(5));
+    await form.getByRole('button', { name: 'Flag' }).click();
+    await expect(form.getByRole('button', { name: 'Flag' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    const iconButton = form.getByRole('button', { name: /^Icon/ });
+    await iconButton.click();
+    await page.getByRole('radio', { name: 'Luggage' }).click();
+    await iconButton.click();
+    await expect(iconButton).toHaveAccessibleName('Icon: Luggage');
+
+    const { listId, taskId } = await submitListTaskFromDialog(page, dialog);
+
+    expect(listId).toBe(list.id);
+    // Quick capture: the user stays on the list, which shows the new task.
+    await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
+    const row = listTaskRow(page, taskId);
+    await expect(row.getByTestId('task-row-text')).toHaveText(text);
+    await expect(row.getByTestId('task-flag')).toBeVisible();
+    await expect(row.getByTestId('task-row-icon')).toBeVisible();
+    await expect(row.getByTestId('task-row-due-date')).toBeVisible();
+  });
+
+  test('creates a task on a new list named in New', async ({
+    authenticatedPage: page,
+    isMobile,
+    testCleanup,
+  }) => {
+    if (isMobile) test.skip();
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const listName = uniqueName('Newdialog new list ');
+    const text = uniqueName('Buy fuel ');
+
+    await page.goto('/contacts');
+    const dialog = await openNewDialog(page);
+    const form = listTaskForm(dialog);
+
+    await form.getByLabel('What needs doing').fill(text);
+    await selectRadixOption(page, listTaskListField(dialog), 'New list…');
+    await form.getByLabel('New list name').fill(listName);
+    // Tracked from the list create's own answer, so the list is cleaned up
+    // even if the task create after it fails.
+    page.on('response', async response => {
+      if (
+        new URL(response.url()).pathname === '/api/task-lists' &&
+        response.request().method() === 'POST' &&
+        response.status() === 201
+      ) {
+        const body = (await response.json()) as { data: { id: string } };
+        dataManager.trackTaskList(String(body.data.id));
+      }
+    });
+    const { listId, taskId } = await submitListTaskFromDialog(page, dialog);
+
+    await expect(page).toHaveURL(/\/contacts$/);
+    await gotoTaskList(page, listId);
+    await expect(
+      page.getByRole('heading', { level: 1, name: listName })
+    ).toBeVisible();
+    await expect(
+      listTaskRow(page, taskId).getByTestId('task-row-text')
+    ).toHaveText(text);
+  });
+
+  test('creates a list task due in a future journal', async ({
+    authenticatedPage: page,
+    isMobile,
+    testCleanup,
+  }) => {
+    if (isMobile) test.skip();
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const list = await dataManager.createTaskList(
+      uniqueName('Newdialog list ')
+    );
+    const { due } = await taskJournals(dataManager);
+    const text = uniqueName('Book the campsite ');
+
+    await gotoTaskList(page, list.id);
+    const dialog = await openNewDialog(page);
+    const form = listTaskForm(dialog);
+
+    await form.getByLabel('What needs doing').fill(text);
+    await expect(listTaskListField(dialog)).toHaveText(list.name);
+    await form.getByRole('button', { name: 'In a journal' }).click();
+    await chooseDueJournal(form, due);
+    const { taskId } = await submitListTaskFromDialog(page, dialog);
+
+    await expect(
+      listTaskRow(page, taskId).getByTestId('task-row-due-journal')
+    ).toContainText(due.title);
   });
 
   test('closes from Cancel and Escape without navigating', async ({
@@ -346,6 +489,7 @@ test.describe('New dialog — phone', () => {
       'aria-pressed',
       'true'
     );
+    await selectTaskDestination(dialog, 'In a journal');
 
     await panel.getByTestId('create-task-text').fill(text);
     await chooseCreatingJournal(dialog, creating);
@@ -366,5 +510,52 @@ test.describe('New dialog — phone', () => {
     expect(journalId).toBe(String(creating.id));
     await openJournal(page, creating);
     await expect(createdHere(page)).toHaveText(text);
+  });
+
+  test('creates a task on a list from the New sheet', async ({
+    authenticatedPage: page,
+    isMobile,
+    testCleanup,
+  }) => {
+    if (!isMobile) test.skip();
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const list = await dataManager.createTaskList(uniqueName('Newsheet list '));
+    const text = uniqueName('Charge the torch ');
+
+    await gotoTaskList(page, list.id);
+    const dialog = await openNewDialog(page);
+    const form = listTaskForm(dialog);
+
+    await form.getByLabel('What needs doing').fill(text);
+    await expect(listTaskListField(dialog)).toHaveText(list.name);
+    await form.getByRole('button', { name: 'Flag' }).click();
+    await form.getByRole('button', { name: 'On a date' }).click();
+    await form.getByLabel('Due date').fill(isoDayAhead(3));
+
+    // The list form fits the 390px sheet, and its controls are full touch
+    // targets.
+    expect(
+      await dialog.evaluate(sheet => sheet.scrollWidth <= sheet.clientWidth)
+    ).toBe(true);
+    await expectNoHorizontalScroll(page);
+    for (const target of [
+      taskDestinationButton(dialog, 'On a list'),
+      taskDestinationButton(dialog, 'In a journal'),
+      listTaskListField(dialog),
+      form.getByRole('button', { name: 'No date' }),
+      form.getByLabel('Due date'),
+      form.getByRole('button', { name: 'Flag' }),
+      form.getByRole('button', { name: /^Icon/ }),
+      form.getByRole('button', { name: 'Create task' }),
+    ]) {
+      await expectTouchTarget(target, { retry: true });
+    }
+
+    const { taskId } = await submitListTaskFromDialog(page, dialog);
+
+    const row = listTaskRow(page, taskId);
+    await expect(row.getByTestId('task-row-text')).toHaveText(text);
+    await expect(row.getByTestId('task-flag')).toBeVisible();
   });
 });

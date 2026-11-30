@@ -3849,12 +3849,23 @@ No E2E: no UI.
 
 #### Phase 3: New → Task on a list
 
+**Status:** ✅ Complete. The design-sync `NewDialog` card text is updated and `SegmentedSwitch` joins the kit, but nothing is republished: run `/design-sync`.
 **Prerequisites:** Phase 1, ITER21-002 Phase 6.
-**Estimated diff:** ~200 production → **~1,000 tracked**
+**Estimated diff:** ~200 production → **~1,000 tracked**. Re-estimated at planning, priced per test case, to ~3,480 tracked.
+**Actual diff:** **~4,610 tracked**, shipped as a native stack of seven PRs, each with its own tests: backend flag and icon on create (~457), shared fields (~633), list, due and flag-and-icon fields (~825), the list-task form for an existing list with the parts both create forms share (~862), a new list in one mutation, retry and a failed listing (~621), refusals, focus, defaults and shared text (~473), the destination switch with E2E and docs (~729). The first estimate priced neither the backend widening below nor the tests of a form this size; review then added the shared form parts (a Sonar duplication gate), announced field errors, one mutation for a new list's two writes and focus after a late refusal (Greptile), then focus on the first field a submit refuses, a locked icon picker, created lists kept through a refetch and stale messages cleared (auggie).
+
+**Departures from the delivery rules:**
+- **The phase widened the backend create.** A task could be flagged and given an icon only by an edit (Phase 28 of ITER21-001 delivered "set and cleared on any task" as `PATCH` and MCP `update_task`), so a create that set them would have been two writes and two history lines. Both REST create bodies (`POST /api/journals/{id}/tasks` and `POST /api/task-lists/{id}/tasks`) and MCP `create_task` now take optional `flagged` (a real boolean) and `icon`, and `TaskCreated` carries both with no default.
+- **One phase, seven PRs.** Rule 2's one PR per phase would have been ~4,600 lines; the stack keeps each layer near or under ~800 and each safe to merge alone. The user chose to split only the new-list layer after review, keeping the field and form layers at ~825 and ~862.
 
 **Acceptance Criteria:**
 
-- [ ] Existing list or a new one named inline; due date or due journal; flag; icon; contacts; list pre-filled when viewing one.
+- [x] Existing list or a new one named inline; due date or due journal; flag; icon; contacts; list pre-filled when viewing one.
+  - **`NewTaskPanel` asks "Where does it live?"** with an *On a list | In a journal* switch (`SegmentedSwitch`, extracted from the dialog's type switch). *In a journal* is Phase 5's `CreateTaskForm`, unchanged; *On a list* is the new `CreateListTaskForm`. Both stay mounted and share their text. The switch locks while either saves.
+  - **The destination follows the page:** *In a journal* on a journal page, *On a list* everywhere else, with the list being viewed (`taskListIdFromPath`) chosen once a settled listing shows it active.
+  - **A new list is created first, then the task.** A retry after a failed task create reuses the created list.
+  - **Refusals land on their fields** (due, contacts, list, text), with focus; anything else stays with the toast.
+  - **E2E in `new-dialog.spec.ts`:** a flagged task with an icon and a due date from the list being viewed, a task on a new list named in New from `/contacts`, a list task due in a future journal (desktop), and a list task from the phone sheet (Mobile Chrome: no sideways scroll, 44px targets).
 
 #### Phase 4: Lift the create-task fields out of their dialog
 

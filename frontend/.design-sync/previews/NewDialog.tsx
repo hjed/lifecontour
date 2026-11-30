@@ -13,10 +13,12 @@ import { NewDialog } from 'lifecontour-frontend';
  *
  * The switch across the top lists the types the dialog can create, in the
  * specification's order: Task, Journal, then Contact. Each type's panel is the
- * app's own create form (`CreateTaskForm`, `JournalCreateForm`,
- * `ContactForm`), so the card shows the task form with its creating-journal
- * search empty (there is no journal being viewed); Journal and Contact are one
- * press away on the switch.
+ * app's own create forms. The Task panel asks "Where does it live?" with an
+ * *On a list | In a journal* switch over `CreateListTaskForm` and
+ * `CreateTaskForm`; the card opens on *On a list*, as the app does away from a
+ * journal page, with no list chosen (the listing read fails offline, so only
+ * New list… is offered). Journal and Contact are one press away on the type
+ * switch.
  */
 export function Open() {
   const ref = useRef<HTMLDivElement>(null);

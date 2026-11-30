@@ -187,7 +187,12 @@ The top bar's **New** button (`components/layout/new-dialog/`) opens one dialog 
 - **The switch locks while a save runs.** `NewEntityPanelProps` also carries `onBusyChange(busy)`; a panel reports its save starting and settling (`CreateContactForm` from `useCreateContact`'s `isPending`, the Journal panel from `JournalCreateForm`'s `onPendingChange`, which follows react-hook-form's `isSubmitting` and so covers GPX uploads too). While any panel is busy the other switch buttons are `disabled` and a polite sr-only status says so. Without the lock, a save that finished while the user had moved to another type would close the dialog and navigate away, discarding that type's draft.
 - **One component at every width.** Below `md` the dialog is a sheet pinned to the top of the screen, full width, with a 44px New trigger, type switch and close button (the panel's own form keeps its usual control sizes); from `md` up it is the centred dialog. The switch is CSS only (mobile-first base classes with `md:` overrides on `DialogContent`), with no JavaScript media query.
 - **Panels reuse the page forms.** The Contact panel is `CreateContactForm`, which `/contacts/new` also renders: it runs `useCreateContact`, then on success calls `onCreated` and opens the new contact, but only while it is still mounted: a create that settles after the dialog was closed (or the page left) does not navigate. A failed create leaves the form as it was and the mutation's toast explains why. The Journal panel is `NewJournalPanel` (`components/journals/`), which renders `JournalCreateForm` unchanged. The form runs the create itself (journal, then any GPX tracks) and hands the new id to `onSuccess`, which replaces its own navigation. The panel then calls `onCreated` and opens `/journals/<id>`, again only while still mounted. `/journals/new` renders the form directly and is unaffected. In both panels a create the user abandons by closing the dialog mid-save still creates the entity; it just does not navigate to it.
-- **The Task panel is a task in a journal.** `NewTaskPanel` (`components/tasks/`) renders `CreateTaskForm` with the creating journal as a choice (`creatingJournal: { kind: 'choose' }`), pre-filled with the journal being viewed: `journalIdFromPath(usePathname())` (`lib/viewed-journal.ts`) matches only `/journals/{id}`, and the title comes from `useJournal`. A read that lands after the form mounted is applied only to a field the user has not touched. After a create the dialog closes and the user stays where they were. *On a list* is the other destination and arrives as a switch inside this panel.
+- **The Task panel asks where the task lives.** `NewTaskPanel` (`components/tasks/`) puts an *On a list | In a journal* `SegmentedSwitch` ("Where does it live?") above two forms, both kept mounted with the inactive one `hidden`. *On a list* is `CreateListTaskForm`; *In a journal* is `CreateTaskForm` with the creating journal as a choice (`creatingJournal: { kind: 'choose' }`).
+  - **The default and pre-fill come from the path, worked out at render.** On `/journals/{id}` (`journalIdFromPath`, `lib/viewed-journal.ts`) the destination is *In a journal*, with that journal, titled through `useJournal`, as the creating journal. Everywhere else it is *On a list*, and on `/tasks/{id}` (`taskListIdFromPath`, `lib/task-list-id.ts`) that list is chosen, but only once a **settled** active-lists listing shows it, so an archived list, which refuses creates, is never pre-chosen. A pre-fill that lands after the form mounted is applied only to a field the user has not touched.
+  - **The text is shared.** The panel holds it and passes `sharedText` to both forms; each reports its edits and follows the shared value, re-validating only when the field already shows an error, so a stale message clears and a fresh one never appears on the hidden form. The journal page's `CreateTaskDialog` passes nothing and keeps its own text.
+  - **The destination switch locks while either form saves.** The panel forwards each form's `onBusyChange` as it arrives, not after a render, so the dialog still hears "busy" before the request leaves.
+  - After a create the dialog closes and the user stays where they were.
+- **`SegmentedSwitch`** (`components/ui/segmented-switch.tsx`) is the dialog's type switch, extracted: a `role="group"` of `aria-pressed` buttons on a muted track, 44px below `md`, named by `label` or a visible label's id (`labelledBy`). `locked` disables every button but the pressed one. The type switch, the Task destination switch and a list task's due kind all use it.
 - `NewDialog` accepts a `types` prop, defaulting to the registry, so tests can drive the shell with several fake types.
 
 ### State Management
@@ -1014,6 +1019,56 @@ ids keep their historical `create-task-dialog-*` names.
   the form mounted while hidden, as the New dialog keeps its panels, must not
   have it take focus. `CreateTaskForm.test.tsx` covers what a host relies on,
   and `CreateTaskDialog.test.tsx` covers the rules through the dialog.
+
+#### Creating a task on a list
+
+`CreateListTaskForm` (`components/tasks/CreateListTaskForm.tsx`) is the New
+dialog's *On a list* destination: "an existing list or a new one named inline,
+with optional due date or due journal, flag, icon and contacts". It keeps
+`CreateTaskForm`'s host contract (`onCreated`, `onCancel`, `onBusyChange`
+reported before the request leaves, idle on unmount, opt-in `autoFocusText`,
+optional `sharedText`) and is built from one field per part:
+
+- `TaskListChoiceField`: a Select of the active lists ending in *New list…*,
+  which then asks for the name below it. The value is a `ListChoice` union
+  (`existing` with an id, `new` with a name, or `null`), and the name rule is
+  `taskListFormSchema`'s, so a list-name refusal cannot happen. It shows
+  *Loading lists…* until the listing arrives, and starts on *New list…* once a
+  settled listing is empty.
+- `ListTaskDueField`: a `ListTaskDue` union (`none`, `date` with a day, or
+  `journal`), so a due date and a due journal together cannot be represented.
+  The day is a native date input with `min` set to today in the user's zone;
+  the journal is `DueJournalFormField`.
+- `TaskContactsField`: the contacts block extracted from `CreateTaskForm`,
+  which both forms now render. `ContactSearchCombobox` gives each instance its
+  own results listbox id (`useId`), because the dialog mounts two.
+- `TaskFlagIconFields`: a Flag `Toggle` and an Icon button opening
+  `TaskIconPicker` in a popover. Both travel on the create itself, never a
+  follow-up `PATCH`.
+
+**A new list is created first, then the task, in one mutation.**
+`useCreateListTaskOnNewList` (`lib/api/list-tasks.ts`) runs both writes in its
+`mutationFn`, so closing the dialog between them still creates the task; a
+per-call `mutate` callback would be skipped once the form unmounted. When only
+the task is refused it throws `ListCreatedTaskRefusedError`, naming the
+created list: the choice moves to it, marked touched, and the Select offers
+it until the listing's refetch includes it, so a retry makes no second list
+and the Select never holds a value it has no option for.
+
+**Refusals land on their fields, with focus:** `TASK_DUE_DATE_IN_PAST`,
+`TASK_DUE_JOURNAL_NOT_FUTURE` and a `due` anchor go to the due field;
+`CONTACT_NOT_FOUND` to contacts; `TASK_LIST_NOT_FOUND` and
+`TASK_LIST_ARCHIVED` to the list; a `TASK_VALIDATION_ERROR` on `text`,
+`due_date` or `due_journal_id` to that field. Anything else stays with the
+toast. Focus moves once the save has settled (`useFocusWhenIdle`), because a
+refusal can arrive while the field is still disabled and `focus()` on a
+disabled control does nothing; `CreateTaskForm` moves focus the same way.
+
+**The parts both create forms share are components, not copies:**
+`TaskTextField`, `TaskContactsField` (each rendering its own `FormField`),
+`TaskFormFooter` and `useReportIdleOnLeave`. An input that reads
+`useFormField` sits inside its own `FormItem`, so its `aria-describedby`
+names the message that item renders.
 
 #### Attaching a mention
 

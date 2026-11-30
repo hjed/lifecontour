@@ -62,14 +62,15 @@ Repo-specific gotchas for future syncs. Read this before re-running.
   the API and React Query, not design-system parts.
 - `auth/AuthGuard` is excluded on purpose: a redirect gate that renders nothing.
 - Exception by import, not by listing: `NewDialog`'s registry renders the
-  app's own create forms as its panels, so `CreateTaskForm`,
-  `JournalCreateForm` (with the Tiptap editor) and `ContactForm` reach the
-  bundle through it. They are not exported or carded. The NewDialog card opens
-  on Task, the first type, and its API reads fail offline; the forms fall back
-  to their empty defaults. `NewTaskPanel` reads `usePathname`, which the
+  app's own create forms as its panels, so `CreateListTaskForm`,
+  `CreateTaskForm`, `JournalCreateForm` (with the Tiptap editor) and
+  `ContactForm` reach the bundle through it. They are not exported or carded.
+  The NewDialog card opens on Task, the first type, on its _On a list_
+  destination, and its API reads fail offline; the forms fall back to their
+  empty defaults, and the list Select offers only New list…. `NewTaskPanel` reads `usePathname`, which the
   preview providers' mock router supplies.
-- The 41 in-scope files export **159** components (shadcn compounds ship all
-  their parts). All 159 are in the bundle and importable from `window.Lifecontour`; only
+- The 42 in-scope files export **160** components (shadcn compounds ship all
+  their parts). All 160 are in the bundle and importable from `window.Lifecontour`; only
   the 49 primaries get cards and `.d.ts` contracts, with parts composed into
   their parent's preview.
 
@@ -120,7 +121,7 @@ contract at all. `prepare.mjs` runs a declaration-only `tsc`
 `findTypesRoot()` discovers by convention.
 
 Deliberately: `exportedNames()` reads only `<pkg>/index.d.ts`, which does not
-exist, so this does **not** balloon the component list from 49 primaries to some 160 exported names.
+exist, so this does **not** balloon the component list from 49 to 160.
 
 The tsconfig excludes test helpers (`__tests__`, `__mocks__`, `test-utils/`,
 `*test-helpers*`); without those exclusions tsc exits non-zero on missing `jest`
