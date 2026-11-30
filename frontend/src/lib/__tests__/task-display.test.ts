@@ -21,8 +21,12 @@ import {
   statusChangeWording,
   statusWording,
   tasksDueWording,
+  tasksOverviewSummary,
 } from '@/lib/task-display';
-import { createMockListTaskRead } from '@/test-utils/tasks';
+import {
+  createMockListTaskRead,
+  createMockTaskListSummary,
+} from '@/test-utils/tasks';
 import { LapseReason, TaskLinkRole, TaskStatus } from '@/types/tasks';
 
 describe('statusWording', () => {
@@ -678,5 +682,22 @@ describe('listCardPreviewNote', () => {
         task({ id: '2', text: 'Fix the gate' }),
       ])
     ).toBe('Fix the gate');
+  });
+});
+
+describe('tasksOverviewSummary', () => {
+  const list = (id: string, open_task_count: number) =>
+    createMockTaskListSummary({ id, open_task_count });
+
+  it.each([
+    [[], '0 lists · 0 open tasks'],
+    [[list('1', 1)], '1 list · 1 open task'],
+    [[list('1', 0)], '1 list · 0 open tasks'],
+    [
+      [list('1', 7), list('2', 12), list('3', 4), list('4', 3)],
+      '4 lists · 26 open tasks',
+    ],
+  ])('words %j as "%s"', (lists, expected) => {
+    expect(tasksOverviewSummary(lists)).toBe(expected);
   });
 });

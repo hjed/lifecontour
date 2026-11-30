@@ -1,0 +1,354 @@
+/**
+ * @jest-environment jsdom
+ *
+ * The Tasks overview over a real `QueryClient`, with `fetch` routed by URL.
+ * Both layouts render in Jest (no CSS), so each card is found by its test id.
+ */
+
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
+import { createTestQueryClient } from '@/components/journals/test-helpers';
+import { taskListKeys } from '@/lib/api/task-list-keys';
+import { mockApiResponse } from '@/test-utils';
+import { createMockAppRouter } from '@/test-utils/mock-router';
+import {
+  createMockListTaskRead,
+  createMockTaskList,
+  createMockTaskListSummary,
+} from '@/test-utils/tasks';
+import type {
+  TaskListSummaryResource,
+  TaskListsResponse,
+} from '@/types/task-lists';
+import {
+  TaskStatus,
+  type ListTaskReadResource,
+  type ListTasksResponse,
+} from '@/types/tasks';
+import { TasksOverview } from '../TasksOverview';
+
+jest.mock('@/lib/constants', () => jest.requireActual('@/lib/constants'));
+
+const mockPush = jest.fn();
+const mockRouter = { ...createMockAppRouter(), push: mockPush };
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => mockRouter,
+}));
+
+const LISTING_URL = '/api/task-lists?archived=active';
+
+const HOUSE = createMockTaskListSummary({
+  id: '7',
+  name: 'House',
+  icon: 'house',
+  open_task_count: 2,
+});
+const GROCERIES = createMockTaskListSummary({
+  id: '8',
+  name: 'Groceries',
+  open_task_count: 1,
+});
+
+const GUTTERS = createMockListTaskRead({ id: '1', text: 'Clean the gutters' });
+const PLUMBER = createMockListTaskRead({ id: '2', text: 'Book the plumber' });
+const MILK = createMockListTaskRead({ id: '3', text: 'Oat milk' });
+
+function listing(...lists: TaskListSummaryResource[]): TaskListsResponse {
+  return { data: lists };
+}
+
+function openTasks(...rows: ListTaskReadResource[]): ListTasksResponse {
+  return { data: rows, meta: { total: rows.length } };
+}
+
+function serverError(): Response {
+  return mockApiResponse(
+    { errors: [{ status: '500', detail: 'Boom' }] },
+    { status: 500 }
+  );
+}
+
+interface Answers {
+  readonly listing: () => Response | Promise<Response>;
+  readonly tasks?: Readonly<Record<string, () => Response>>;
+  readonly post?: () => Response;
+  readonly patch?: () => Response;
+}
+
+const DEFAULT_TASKS: Readonly<Record<string, () => Response>> = {
+  '7': () => mockApiResponse(openTasks(GUTTERS, PLUMBER)),
+  '8': () => mockApiResponse(openTasks(MILK)),
+};
+
+function answerWith(answers: Answers): jest.Mock {
+  const tasks = answers.tasks ?? DEFAULT_TASKS;
+  const fetchMock = jest.fn((url: string, init?: RequestInit) => {
+    if (init?.method === 'POST' && url === '/api/task-lists') {
+      return Promise.resolve(answers.post?.() ?? serverError());
+    }
+    if (init?.method === 'PATCH') {
+      return Promise.resolve(answers.patch?.() ?? serverError());
+    }
+    if (url === LISTING_URL) return Promise.resolve(answers.listing());
+    const listId = /^\/api\/task-lists\/(\d+)\/tasks$/.exec(url)?.[1];
+    const answer = listId ? tasks[listId] : undefined;
+    if (answer) return Promise.resolve(answer());
+    return Promise.reject(new Error(`Unexpected request: ${url}`));
+  });
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
+}
+
+function requestsTo(fetchMock: jest.Mock, url: string): number {
+  return fetchMock.mock.calls.filter(([called]) => called === url).length;
+}
+
+/**
+ * A list's tasks read retries a server failure whatever the client's default,
+ * so the test client spends no time between attempts.
+ */
+function renderOverview(): QueryClient {
+  const queryClient = createTestQueryClient();
+  queryClient.setDefaultOptions({
+    ...queryClient.getDefaultOptions(),
+    queries: { ...queryClient.getDefaultOptions().queries, retryDelay: 0 },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <TasksOverview />
+    </QueryClientProvider>
+  );
+  return queryClient;
+}
+
+const listsRegion = () => screen.getByRole('list', { name: 'Lists' });
+const headerNewList = () => screen.getByTestId('tasks-overview-new-list');
+const phoneNewList = () => screen.getByTestId('tasks-overview-new-list-phone');
+
+describe('TasksOverview', () => {
+  beforeEach(() => mockPush.mockReset());
+
+  it('holds a loading state until the lists arrive', async () => {
+    answerWith({ listing: () => mockApiResponse(listing(HOUSE)) });
+    renderOverview();
+
+    expect(
+      screen.getByRole('status', { name: 'Loading lists' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Tasks' })
+    ).toBeInTheDocument();
+    expect(await screen.findByTestId('task-list-card-7')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('status', { name: 'Loading lists' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('reads only the active lists', async () => {
+    const fetchMock = answerWith({
+      listing: () => mockApiResponse(listing(HOUSE)),
+    });
+    renderOverview();
+
+    await screen.findByTestId('task-list-card-7');
+    expect(requestsTo(fetchMock, LISTING_URL)).toBe(1);
+  });
+
+  it('says the lists failed to load, and tries again on request', async () => {
+    let answer = serverError;
+    answerWith({ listing: () => answer() });
+    renderOverview();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't load your lists");
+
+    answer = () => mockApiResponse(listing(HOUSE));
+    await userEvent.click(
+      within(alert).getByRole('button', { name: 'Try again' })
+    );
+
+    expect(await screen.findByTestId('task-list-card-7')).toBeInTheDocument();
+  });
+
+  it('keeps the lists it has when a refetch fails', async () => {
+    let answer = () => mockApiResponse(listing(HOUSE));
+    answerWith({ listing: () => answer() });
+    const queryClient = renderOverview();
+    await screen.findByTestId('task-list-card-7');
+
+    answer = serverError;
+    await queryClient
+      .invalidateQueries({ queryKey: taskListKeys.listings() })
+      .catch(() => undefined);
+
+    expect(screen.getByTestId('task-list-card-7')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows each list in order, as a card and a phone row, under a summary', async () => {
+    answerWith({ listing: () => mockApiResponse(listing(HOUSE, GROCERIES)) });
+    renderOverview();
+
+    await screen.findByTestId('task-list-card-7');
+    const items = Array.from(listsRegion().children) as HTMLElement[];
+    expect(items).toHaveLength(2);
+    expect(
+      within(items[0]).getByTestId('task-list-card-7')
+    ).toBeInTheDocument();
+    expect(
+      within(items[0]).getByTestId('task-list-link-card-7')
+    ).toBeInTheDocument();
+    expect(
+      within(items[1]).getByTestId('task-list-card-8')
+    ).toBeInTheDocument();
+    expect(
+      within(items[1]).getByTestId('task-list-link-card-8')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('tasks-overview-summary')).toHaveTextContent(
+      '2 lists · 3 open tasks'
+    );
+  });
+
+  it("reads each list's tasks once, though two cards show them", async () => {
+    const fetchMock = answerWith({
+      listing: () => mockApiResponse(listing(HOUSE, GROCERIES)),
+    });
+    renderOverview();
+
+    expect(
+      await screen.findByRole('checkbox', { name: 'Done: Oat milk' })
+    ).toBeInTheDocument();
+    expect(requestsTo(fetchMock, '/api/task-lists/7/tasks')).toBe(1);
+    expect(requestsTo(fetchMock, '/api/task-lists/8/tasks')).toBe(1);
+  });
+
+  it("keeps the other lists whole when one list's tasks fail", async () => {
+    answerWith({
+      listing: () => mockApiResponse(listing(HOUSE, GROCERIES)),
+      tasks: { ...DEFAULT_TASKS, '7': serverError },
+    });
+    renderOverview();
+
+    expect(
+      await screen.findByRole('checkbox', { name: 'Done: Oat milk' })
+    ).toBeInTheDocument();
+    expect(
+      await within(screen.getByTestId('task-list-card-7')).findByText(
+        "Couldn't load this list's tasks."
+      )
+    ).toBeInTheDocument();
+  });
+
+  describe('with no lists', () => {
+    it('invites the first list, as the one way to create one', async () => {
+      answerWith({ listing: () => mockApiResponse(listing()) });
+      renderOverview();
+
+      expect(await screen.findByText('No lists yet')).toBeInTheDocument();
+      expect(
+        screen.queryByTestId('tasks-overview-new-list')
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('tasks-overview-new-list-phone')
+      ).not.toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Create your first list' })
+      );
+
+      expect(screen.getByRole('dialog', { name: 'New list' })).toBeVisible();
+      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+    });
+  });
+
+  it('creates a list from the header and goes to it', async () => {
+    const fetchMock = answerWith({
+      listing: () => mockApiResponse(listing(HOUSE)),
+      post: () =>
+        mockApiResponse(
+          { data: createMockTaskList({ id: '12', name: 'Camping' }) },
+          { status: 201 }
+        ),
+    });
+    renderOverview();
+    await screen.findByTestId('task-list-card-7');
+
+    await userEvent.click(headerNewList());
+    const dialog = screen.getByRole('dialog', { name: 'New list' });
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: 'Name' }),
+      'Camping'
+    );
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Create list' })
+    );
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/tasks/12'));
+    const post = fetchMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'POST'
+    );
+    expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({
+      data: { type: 'task-lists', attributes: { name: 'Camping' } },
+    });
+  });
+
+  it("gives focus back to the phone's New list when the form is cancelled", async () => {
+    answerWith({ listing: () => mockApiResponse(listing(HOUSE)) });
+    renderOverview();
+    await screen.findByTestId('task-list-card-7');
+
+    await userEvent.click(phoneNewList());
+    const dialog = screen.getByRole('dialog', { name: 'New list' });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+
+    await waitFor(() => expect(phoneNewList()).toHaveFocus());
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('brings the summary up to date after a task is ticked', async () => {
+    let houseCount = 2;
+    let houseTasks = [GUTTERS, PLUMBER];
+    answerWith({
+      listing: () =>
+        mockApiResponse(
+          listing(
+            createMockTaskListSummary({
+              ...HOUSE.attributes,
+              id: '7',
+              open_task_count: houseCount,
+            }),
+            GROCERIES
+          )
+        ),
+      tasks: {
+        ...DEFAULT_TASKS,
+        '7': () => mockApiResponse(openTasks(...houseTasks)),
+      },
+      patch: () => {
+        houseCount = 1;
+        houseTasks = [PLUMBER];
+        return mockApiResponse({
+          data: {
+            ...GUTTERS,
+            attributes: { ...GUTTERS.attributes, status: TaskStatus.DONE },
+          },
+        });
+      },
+    });
+    renderOverview();
+
+    await userEvent.click(
+      await screen.findByRole('checkbox', { name: 'Done: Clean the gutters' })
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('tasks-overview-summary')).toHaveTextContent(
+        '2 lists · 2 open tasks'
+      )
+    );
+  });
+});

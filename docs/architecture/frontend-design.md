@@ -1564,6 +1564,54 @@ no adapter as there is for the two tag domains' `TagFormDialog`.
   (`showCloseButton={false}` and a `size-11 md:size-8` close, as in the New
   dialog) are 44px below `sm`; the content scrolls within `max-h-[90dvh]`.
 
+### The Tasks Overview
+
+`TasksOverview` (`components/tasks/`) lists every **active** list in the
+user's order (`useTaskLists()`, which reads `archived=active`; template lists
+never come back from it). It has an `h1` *Tasks*, a summary line,
+`tasksOverviewSummary` ("4 lists · 26 open tasks", summed from the listing's
+`open_task_count`), and a `<ul aria-label="Lists">` with one keyed `<li>` per
+list, which is what Phase 9's reorder wraps.
+
+- **Two layouts, switched by CSS.** Each `<li>` holds both a `TaskListCard`
+  (wrapped `max-sm:hidden`) and a `TaskListLinkCard` (wrapped `sm:hidden`).
+  `display:none` takes the hidden one out of the accessibility tree and the tab
+  order, so each width exposes one, and there is no first-paint flash, which a
+  JS media query would cause. Jest applies no CSS, so suites find each card by
+  its test id (`task-list-card-{id}`, `task-list-link-card-{id}`). The `<ul>`
+  is a `minmax(min(100%,20rem),1fr)` grid from `sm` up and a stack below it.
+- **The desktop card** (`TaskListCard`, the *Tasks overview* artboard) is an
+  `<article>` named by its `h2`, whose link is the list's name. An "N open"
+  badge sits beside it, then the first `TASK_LIST_PREVIEW_SIZE` (3) open tasks
+  as the shared `TaskRow`, tickable in place, then an "N more" link whose
+  visually hidden text names it in full ("4 more tasks on House").
+  `useRowFocusHandOff` sits on the preview `<ul>`, with the name link as its
+  fallback, so a keyboard tick hands focus to the next preview row.
+- **The phone row** (`TaskListLinkCard`, the *Mobile: Tasks tab* artboard) is
+  one 72px link, with no checkboxes: on a phone this screen is for preview and
+  navigation. It is named by the list's name and described by "N open", an
+  "N overdue" line and a one-line note. The note comes from `listCardPreviewNote`:
+  - the first open task, in list order, that is dated and **not overdue**,
+    reads "Next: {text} · {when}" (the overdue line already counts overdue
+    tasks);
+  - otherwise, the first three texts, with "…" when more are open.
+- **One read per list.** Both cards call `useTaskListCardRows`, which wraps
+  `useTaskListOpenTasks(id)`. The two share one query key, so a list costs one
+  `GET /api/task-lists/{id}/tasks`. The hook counts open and overdue rows by
+  `status`, so an optimistic tick drops the count at once. It falls back to
+  `open_task_count` while loading or after a failed read, and reports `gone`
+  for a list deleted since the listing (`TASK_LIST_NOT_FOUND`). A gone card
+  says so and stops linking. A task write invalidates every list's open tasks
+  and the listings, so one tick re-reads each card and the summary.
+- **Creating.** One `TaskListFormDialog` in create mode is opened by:
+  - the header's *New list* (from `sm` up);
+  - a dashed full-width *New list* under the rows (below `sm`);
+  - the empty state's *Create your first list*.
+
+  The empty state is the only one of the three that shows while there are no
+  lists. `onCreated` goes to `/tasks/{id}`, and Cancel gives focus back to
+  whichever button opened the form.
+
 ### TypeScript Integration
 
 - Define interfaces for all component props
