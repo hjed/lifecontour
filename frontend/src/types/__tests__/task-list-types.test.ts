@@ -51,6 +51,12 @@ describe('request types', () => {
         text: 'Tent',
         due_journal_id: 4,
       } satisfies ListTaskCreateInput,
+      {
+        listId: '1',
+        text: 'Tent',
+        flagged: true,
+        icon,
+      } satisfies ListTaskCreateInput,
       { taskId: '1', flagged: true } satisfies TaskUpdateInput,
       { taskId: '1', icon: null } satisfies TaskUpdateInput,
       { taskId: '1', due_date: null } satisfies TaskUpdateInput,
@@ -62,7 +68,7 @@ describe('request types', () => {
       } satisfies TaskUpdateInput,
     ];
 
-    expect(inputs).toHaveLength(12);
+    expect(inputs).toHaveLength(13);
   });
 
   it('refuses the shapes the backend refuses', () => {
@@ -85,6 +91,16 @@ describe('request types', () => {
         due_journal_id: 4,
         // @ts-expect-error -- due_date and due_journal_id are exclusive
       } satisfies ListTaskCreateInput,
+      // A task created with its flag null: the backend wants a real boolean.
+      {
+        listId: '1',
+        text: 'Tent',
+        // @ts-expect-error -- flagged is a boolean
+        flagged: null,
+      } satisfies ListTaskCreateInput,
+      // A task created with an icon outside the fixed set.
+      // @ts-expect-error -- not a TaskIcon key
+      { listId: '1', text: 'Tent', icon: 'flag' } satisfies ListTaskCreateInput,
       // A task update naming no change.
       // @ts-expect-error -- at least one change is required
       { taskId: '1' } satisfies TaskUpdateInput,
@@ -103,6 +119,6 @@ describe('request types', () => {
       { taskId: '1', acknowledge_reopen: true } satisfies TaskUpdateInput,
     ];
 
-    expect(refused).toHaveLength(8);
+    expect(refused).toHaveLength(10);
   });
 });

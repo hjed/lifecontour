@@ -1,0 +1,129 @@
+'use client';
+
+import { X } from 'lucide-react';
+import { z } from 'zod';
+
+import { ContactSearchCombobox } from '@/components/contacts/ContactSearchCombobox';
+import { Badge } from '@/components/ui/badge';
+import {
+  FormDescription,
+  FormItem,
+  FormLabel,
+  FormMessage,
+  useFormField,
+} from '@/components/ui/form';
+import { generateDisplayName } from '@/lib/utils';
+
+/** A chosen contact: the id the request needs, and the name the badge shows. */
+export const chosenContactSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+
+export type ChosenContact = z.infer<typeof chosenContactSchema>;
+
+export interface TaskContactsFieldProps {
+  readonly inputId: string;
+  readonly value: readonly ChosenContact[];
+  readonly onChange: (contacts: ChosenContact[]) => void;
+  readonly disabled: boolean;
+}
+
+/**
+ * The contact search, wired to the form field by hand: `ContactSearchCombobox`
+ * owns its input, so it cannot sit inside `FormControl`.
+ */
+function ContactSearch({
+  inputId,
+  chosen,
+  onChoose,
+  disabled,
+}: {
+  readonly inputId: string;
+  readonly chosen: readonly ChosenContact[];
+  readonly onChoose: (contact: ChosenContact) => void;
+  readonly disabled: boolean;
+}) {
+  const { error, formDescriptionId, formMessageId } = useFormField();
+
+  // Both, and in that order: the description is true whether or not the field
+  // is in error, and `FormControl` — which this control cannot be wrapped in,
+  // for the reason above — is what would otherwise have assembled the pair.
+  const describedBy = [formDescriptionId, error ? formMessageId : null]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <ContactSearchCombobox
+      inputId={inputId}
+      placeholder='Search your contacts…'
+      disabled={disabled}
+      excludeContactIds={chosen.map(contact => contact.id)}
+      describedById={describedBy}
+      invalid={Boolean(error)}
+      onSelect={contact =>
+        onChoose({
+          id: contact.id,
+          name:
+            generateDisplayName(
+              contact.attributes.first_name,
+              contact.attributes.last_name ?? ''
+            ) || `Contact ${contact.id}`,
+        })
+      }
+    />
+  );
+}
+
+/**
+ * A task's optional contacts: the chosen ones as removable badges above a
+ * search that adds more. Rendered inside a `FormField` whose value it is.
+ */
+export function TaskContactsField({
+  inputId,
+  value,
+  onChange,
+  disabled,
+}: TaskContactsFieldProps) {
+  return (
+    <FormItem>
+      <FormLabel htmlFor={inputId}>Contacts (optional)</FormLabel>
+      {value.length > 0 && (
+        <ul className='flex flex-wrap gap-1'>
+          {value.map(contact => (
+            <li key={contact.id}>
+              <Badge variant='secondary' className='text-xs'>
+                {contact.name}
+                <button
+                  type='button'
+                  className='hover:text-destructive ml-1'
+                  aria-label={`Remove ${contact.name}`}
+                  disabled={disabled}
+                  onClick={() =>
+                    onChange(value.filter(chosen => chosen.id !== contact.id))
+                  }
+                >
+                  <X aria-hidden='true' className='h-3 w-3' />
+                </button>
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ContactSearch
+        inputId={inputId}
+        chosen={value}
+        disabled={disabled}
+        onChoose={contact => {
+          if (value.some(chosen => chosen.id === contact.id)) return;
+          onChange([...value, contact]);
+        }}
+      />
+      <FormDescription>
+        Anyone this commitment involves. They are named on the task wherever it
+        appears, and can be changed later.
+      </FormDescription>
+      <FormMessage />
+    </FormItem>
+  );
+}

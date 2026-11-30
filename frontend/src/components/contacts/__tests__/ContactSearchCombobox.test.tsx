@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ContactSearchCombobox } from '../ContactSearchCombobox';
@@ -356,5 +356,36 @@ describe('ContactSearchCombobox', () => {
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('gives each instance its own results listbox', async () => {
+    const user = userEvent.setup();
+    const Wrapper = createWrapper();
+    mockFetch.mockImplementation(createMockFetchResponse(mockContacts));
+
+    render(
+      <Wrapper>
+        <div data-testid='first'>
+          <ContactSearchCombobox onSelect={jest.fn()} />
+        </div>
+        <div data-testid='second'>
+          <ContactSearchCombobox onSelect={jest.fn()} />
+        </div>
+      </Wrapper>
+    );
+
+    const openResults = async (testId: string) => {
+      const instance = within(screen.getByTestId(testId));
+      const input = instance.getByRole('combobox');
+      await user.type(input, 'J');
+      const list = await instance.findByRole('listbox');
+      expect(input).toHaveAttribute('aria-controls', list.id);
+      return list.id;
+    };
+
+    const firstId = await openResults('first');
+    const secondId = await openResults('second');
+
+    expect(firstId).not.toBe(secondId);
   });
 });

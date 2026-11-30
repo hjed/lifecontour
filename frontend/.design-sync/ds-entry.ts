@@ -32,6 +32,7 @@ export * from '../src/components/ui/loading';
 export * from '../src/components/ui/popover';
 export * from '../src/components/ui/radio-group';
 export * from '../src/components/ui/scroll-area';
+export * from '../src/components/ui/segmented-switch';
 export * from '../src/components/ui/select';
 export * from '../src/components/ui/separator';
 export * from '../src/components/ui/sheet';

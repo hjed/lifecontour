@@ -38,6 +38,7 @@
   "componentSrcMap": {
     "Button": "src/components/ui/button.tsx",
     "Toggle": "src/components/ui/toggle.tsx",
+    "SegmentedSwitch": "src/components/ui/segmented-switch.tsx",
     "ThemeToggle": "src/components/ui/theme-toggle.tsx",
     "Input": "src/components/ui/input.tsx",
     "Textarea": "src/components/ui/textarea.tsx",
@@ -89,6 +90,7 @@
   "docsMap": {
     "Button": ".design-sync/docs/Button.md",
     "Toggle": ".design-sync/docs/Toggle.md",
+    "SegmentedSwitch": ".design-sync/docs/SegmentedSwitch.md",
     "ThemeToggle": ".design-sync/docs/ThemeToggle.md",
     "Input": ".design-sync/docs/Input.md",
     "Textarea": ".design-sync/docs/Textarea.md",
