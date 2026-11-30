@@ -3483,7 +3483,7 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 
 **Tests:**
 - **Unit:**
-  - `task-display.test.ts`: `listCardPreviewNote` (none open; dated first; the artboard's House, an overdue first task passed over; a due journal; a cancelled one; the joined form with and without "…"; a row ticked done before the refetch) and `tasksOverviewSummary` (0, singular, plural).
+  - `task-display.test.ts`: `listCardPreviewNote` (none open; dated first; the artboard's House, an overdue first task passed over; a due journal; a cancelled due journal passed over as undated; the joined form with and without "…"; a row ticked done before the refetch) and `tasksOverviewSummary` (0, singular, plural).
   - `useTaskListCardRows.test.tsx`: loading, ready, failed and gone; the count from every row; the overdue count; a tick drops both; the listing fallback.
   - `DashboardSectionCard.test`: `headerLink` present and absent.
   - `TaskListBreadcrumb.test`: *Tasks* links to `/tasks` (inverted).
@@ -3529,10 +3529,11 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
     - the E2E ready-wait now also waits for the phone rows' loading notes, and the phone tests use it before tapping (a row above gaining its overdue line could shift a tap);
     - desktop cards fill their grid cell.
   - Not applied:
-    - "Next" uses `TaskRow`'s due-journal wording, so a cancelled journal reads "journal cancelled" and a multi-day journal under way names its first day, as its row does;
+    - "Next" names a due journal as `TaskRow` does, so a multi-day journal under way names its first day, as its row does;
     - "Next" is the first dated task in list order, not the soonest, because the list's order is the user's own priority;
     - the summary keeps counting a list deleted while the page is open, until the listing's next refetch;
     - a tick re-reads every card's tasks. That comes from the existing task-write invalidation (User Decision 1's stated cost).
+  - Auggie's review of the first PR: applied. A task due in a **cancelled** journal is undated (the spec's *Journal changes*, Cancel row), so "Next" passes over it. The plan had worded it "journal cancelled", which hid a genuinely dated task behind it.
   - Auggie's review of the desktop-card PR: applied. Ticking a card down to three open tasks removes its "N more" link, and if that link had focus, focus fell to the page. Focus now moves to the last preview row's checkbox, or to the list's name when none are left (`TaskListCard.test`, 16 cases).
   - ITER21-004 Phase 2's own "All lists" decision line is left as it stands: phases record progress only in their own sections, and this section closes it.
 
