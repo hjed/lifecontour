@@ -47,7 +47,10 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ClipboardList } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DashboardSectionBoundary } from './DashboardSectionBoundary';
-import { DashboardSectionCard } from './DashboardSectionCard';
+import {
+  DashboardSectionCard,
+  type DashboardSectionCardCopy,
+} from './DashboardSectionCard';
 import {
   DashboardSectionPlaceholder,
   DashboardUnavailableSection,
@@ -72,7 +75,8 @@ export const TASKS_SECTION = {
   listLabel: 'Tasks overdue or due in the next seven days',
   emptyIcon: CheckCircle2,
   emptyMessage: 'Nothing overdue or due in the next seven days.',
-} as const;
+  headerLink: { href: '/tasks', label: 'All lists' },
+} as const satisfies DashboardSectionCardCopy;
 
 /** What the card says while it has no list to draw. Not shell props. */
 const TASKS_PLACEHOLDER_COPY = {

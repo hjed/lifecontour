@@ -74,10 +74,13 @@ export async function editTaskText(
   await expect(taskTextButton(page, to)).toBeVisible();
 }
 
-export function taskCheckbox(page: Page, text: string): Locator {
-  return openTasksRegion(page).getByRole('checkbox', {
-    name: `Done: ${text}`,
-  });
+/** A task's checkbox in `scope`: the list page's open tasks by default. */
+export function taskCheckbox(
+  page: Page,
+  text: string,
+  scope: Locator = openTasksRegion(page)
+): Locator {
+  return scope.getByRole('checkbox', { name: `Done: ${text}` });
 }
 
 /**
@@ -86,8 +89,12 @@ export function taskCheckbox(page: Page, text: string): Locator {
  * The click is repeated only while the box is still unticked, so a click lost
  * to a re-render is retried and a landed one is never undone by a second.
  */
-export async function completeTask(page: Page, text: string): Promise<void> {
-  const checkbox = taskCheckbox(page, text);
+export async function completeTask(
+  page: Page,
+  text: string,
+  scope: Locator = openTasksRegion(page)
+): Promise<void> {
+  const checkbox = taskCheckbox(page, text, scope);
   await expect(async () => {
     const stillOpen =
       (await checkbox.count()) > 0 &&
@@ -200,4 +207,50 @@ export async function reopenTask(page: Page, text: string): Promise<void> {
     if (stillClosed) await checkbox.click({ timeout: 2_000 });
     await expect(checkbox).toBeHidden({ timeout: 3_000 });
   }).toPass({ timeout: 15_000 });
+}
+
+/**
+ * The Tasks overview (`/tasks`). Its list of lists renders once the listing
+ * has loaded; each card then reads its own tasks.
+ */
+export async function gotoTasksOverview(page: Page): Promise<void> {
+  await page.goto('/tasks');
+  await expect(page.getByRole('list', { name: 'Lists' })).toBeVisible();
+}
+
+/** A list's desktop card on the overview, shown from `sm` up. */
+export function listCard(page: Page, listId: string): Locator {
+  return page.getByTestId(`task-list-card-${listId}`);
+}
+
+/** A list's phone link row on the overview, shown below `sm`. */
+export function listLinkCard(page: Page, listId: string): Locator {
+  return page.getByTestId(`task-list-link-card-${listId}`);
+}
+
+/**
+ * Wait until no card is still loading its tasks, then until `card` shows
+ * rows. Cards load at different times and each one's arrival moves the grid,
+ * so a click taken sooner can land on a shifted target.
+ */
+export async function waitForCardsReady(
+  page: Page,
+  card: Locator
+): Promise<void> {
+  await expect(
+    page.getByRole('status', { name: /^Loading .*'s tasks$/ })
+  ).toHaveCount(0);
+  await expect(card).toBeVisible();
+}
+
+export function cardTaskTexts(card: Locator): Locator {
+  return card.getByTestId('task-row-text');
+}
+
+/**
+ * The overview's *New list*: the header's from `sm` up, the dashed one below
+ * it. Only one is visible at each width.
+ */
+export function newListButton(page: Page): Locator {
+  return page.getByRole('button', { name: 'New list', exact: true });
 }

@@ -211,6 +211,14 @@ export class TestDataManager {
   }
 
   /**
+   * Delete a task list the test created some other way (e.g. through the UI)
+   * during cleanup, as if this manager had created it.
+   */
+  trackTaskList(listId: string): void {
+    this.createdTaskListIds.push(listId);
+  }
+
+  /**
    * Create a test contact via API
    */
   async createContact(contactData: ContactCreateRequest): Promise<TestContact> {
