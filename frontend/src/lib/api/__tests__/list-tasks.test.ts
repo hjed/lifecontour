@@ -7,7 +7,9 @@ import { toast } from 'sonner';
 import {
   TASK_LIST_REMOVAL_NEEDS_JOURNALS,
   TASK_REORDER_KEY,
+  ListCreatedTaskRefusedError,
   useCreateListTask,
+  useCreateListTaskOnNewList,
   useMoveTaskToList,
   useRemoveTaskFromList,
   useReorderListTask,
@@ -30,6 +32,7 @@ import { homeDashboardKeys } from '../home-dashboard';
 import { journalKeys } from '../journal-keys';
 import { createElement, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { SUCCESS_MESSAGES } from '@/lib/constants';
 import { QUERY_CLIENT_DEFAULT_OPTIONS } from '@/lib/query-client-options';
 import { createQueryTestHarness, mockApiResponse } from '@/test-utils';
 import {
@@ -412,6 +415,132 @@ describe('useCreateListTask', () => {
     expect((error as TaskApiError).code).toBe('TASK_DUE_DATE_IN_PAST');
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(toast.error).toHaveBeenCalledWith('Pick today or later');
+  });
+});
+
+describe('useCreateListTaskOnNewList', () => {
+  const newList = {
+    data: {
+      type: 'task-lists',
+      id: '12',
+      attributes: {
+        name: 'Camping',
+        icon: null,
+        position: 4,
+        archived: false,
+        archived_at: null,
+        associated_journal_id: null,
+        created_at: null,
+        updated_at: null,
+      },
+    },
+  };
+
+  function answer(listResponse: Response, taskResponse: Response) {
+    mockFetch.mockImplementation(async input =>
+      String(input).endsWith('/api/task-lists') ? listResponse : taskResponse
+    );
+  }
+
+  const posted = () =>
+    mockFetch.mock.calls.map(([url, init]) => ({
+      url: String(url),
+      body: JSON.parse(String(init?.body)),
+    }));
+
+  it('creates the list, then the task on it', async () => {
+    const { queryClient, wrapper } = createQueryTestHarness();
+    answer(
+      mockApiResponse(newList, { status: 201 }),
+      mockApiResponse({ data: written('8') }, { status: 201 })
+    );
+
+    const { result } = renderHook(() => useCreateListTaskOnNewList(), {
+      wrapper,
+    });
+    await act(() =>
+      result.current.mutateAsync({
+        listName: 'Camping',
+        task: { text: 'Tent', flagged: true },
+      })
+    );
+
+    expect(posted()).toEqual([
+      {
+        url: '/api/task-lists',
+        body: { data: { type: 'task-lists', attributes: { name: 'Camping' } } },
+      },
+      {
+        url: '/api/task-lists/12/tasks',
+        body: {
+          data: { type: 'tasks', attributes: { text: 'Tent', flagged: true } },
+        },
+      },
+    ]);
+    expect(queryClient.getQueryData(taskListKeys.detail('12'))).toEqual(
+      newList
+    );
+    expect(toast.success).toHaveBeenCalledWith(
+      SUCCESS_MESSAGES.TASK_LIST_CREATED
+    );
+    expect(toast.success).toHaveBeenCalledWith(SUCCESS_MESSAGES.TASK_CREATED);
+  });
+
+  it('names the list it made when the task create is refused', async () => {
+    const { wrapper } = createQueryTestHarness();
+    answer(
+      mockApiResponse(newList, { status: 201 }),
+      mockApiResponse(
+        { errors: [{ status: '422', code: 'TASK_DUE_DATE_IN_PAST' }] },
+        { status: 422 }
+      )
+    );
+
+    const { result } = renderHook(() => useCreateListTaskOnNewList(), {
+      wrapper,
+    });
+    let error: unknown;
+    await act(async () => {
+      error = await result.current
+        .mutateAsync({ listName: 'Camping', task: { text: 'Tent' } })
+        .catch((caught: unknown) => caught);
+    });
+
+    expect(error).toBeInstanceOf(ListCreatedTaskRefusedError);
+    const refused = error as ListCreatedTaskRefusedError;
+    expect(refused.list.id).toBe('12');
+    expect(refused.refusal).toBeInstanceOf(TaskApiError);
+    expect((refused.refusal as TaskApiError).code).toBe(
+      'TASK_DUE_DATE_IN_PAST'
+    );
+  });
+
+  it('finishes both writes when the caller has gone', async () => {
+    const { wrapper } = createQueryTestHarness();
+    let releaseList: (response: Response) => void = () => undefined;
+    const listResponse = new Promise<Response>(resolve => {
+      releaseList = resolve;
+    });
+    mockFetch.mockImplementation(async input =>
+      String(input).endsWith('/api/task-lists')
+        ? listResponse
+        : mockApiResponse({ data: written('8') }, { status: 201 })
+    );
+
+    const { result, unmount } = renderHook(() => useCreateListTaskOnNewList(), {
+      wrapper,
+    });
+    act(() =>
+      result.current.mutate({ listName: 'Camping', task: { text: 'Tent' } })
+    );
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    unmount();
+    releaseList(mockApiResponse(newList, { status: 201 }));
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+    expect(String(mockFetch.mock.calls[1]?.[0])).toBe(
+      '/api/task-lists/12/tasks'
+    );
   });
 });
 
