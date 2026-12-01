@@ -3716,15 +3716,17 @@ No E2E: no UI.
 - [ ] E2E: archive then unarchive.
 - [ ] Lands after the page that can undo it.
 
-#### Phase 15: Task details: due, flag, icon
+#### Phase 15: Task details: due, flag, icon ✅ DONE
 
+**Status:** ✅ DONE — a native stack of three PRs, each mergeable alone: (1) the change set and the due field's edit support, (2) the panel, not yet mounted, (3) the panel on list and journal rows, with E2E and docs.
 **Prerequisites:** Phase 4, Phase 2.
-**Estimated diff:** ~190 production → **~950 tracked** · re-estimated in Phase 18's planning at **~1,150 tracked**, once opening the panel from journal task rows moved here (about 200 lines: the journal-row trigger, the picker's Enter fix, the switch's 44px hit area and a journal-page E2E).
+**Estimated diff:** ~190 production → **~950 tracked** · re-estimated in Phase 18's planning at **~1,150 tracked**, once opening the panel from journal task rows moved here (about 200 lines: the journal-row trigger, the picker's Enter fix, the switch's 44px hit area and a journal-page E2E). Re-estimated in planning at ~1,595 tracked with a 10% buffer (layers ~365, ~660, ~570), Cancel task included. **Actual:** about 1,650 tracked, of which this document is about 60: layer 1 534 (about 160 production), layer 2 608 (about 240 production, 370 tests), layer 3 about 505 (about 10 production, 345 tests and E2E support, 150 docs). It came in just over the planning estimate, the independent review's fixes and tests making the difference, and ran ×1.4 on Phase 18's.
 
 **Acceptance Criteria:**
 
-- [ ] Side panel.
-- [ ] The details panel also opens from journal task rows, so flag and icon are editable from the journal page (moved from Phase 18 by user decision).
+- [x] Side panel.
+- [x] The details panel also opens from journal task rows, so flag and icon are editable from the journal page (moved from Phase 18 by user decision).
+- [x] *Cancel task* from the panel (added in plan review, by user decision).
 
 **Notes from Phase 18's planning:**
 - **Trigger on a journal row:** an icon-only ghost "Task details" button in the `JournalTaskActions` group, before delete, taking `disabled={writing}` — the prop pattern `RetargetTaskDialog` and `DetachMentionButton` use, so the per-task lock is tested once, at the group.
@@ -3735,6 +3737,49 @@ No E2E: no UI.
 - **Enter in `TaskIconPicker`'s search** submits an enclosing form (see Phase 6); fix it in the picker if Phase 6 has not.
 - **E2E:** wait for the Sheet to open on the trigger's `aria-expanded`, not `isVisible()` (the slide-in race). The journal-page E2E belongs in `journal-tasks.spec.ts`, beside the journal rows it opens from.
 - The row's icon and flag markers stay: the row shows state, the panel changes it.
+
+**What landed:**
+- **`components/tasks/TaskDetailsSheet.tsx`** — its own trigger (*Task details: {text}*, 44px on phones) and a right `Sheet` (`w-full sm:max-w-[480px]`, scrolling, a 44px Close). It is a `TaskFormShell` form with:
+  - the due, for a list task only;
+  - a Flag `Switch` whose `after:` hit area is 44px tall;
+  - `TaskIconPicker` inline;
+  - **Cancel task** (not-done tasks, sent with any edits held) and **Save**.
+  The form lives in the sheet's content, so each opening starts from the task as it reads then. While a write is out the panel cannot be dismissed. The content carries the task's `data-task-id`, so a list's focus hand-off counts the panel as its row.
+- **`lib/task-details.ts`** — `detailsFormValues`, `dueJournalOption` and `taskDetailsChanges`, which returns a `TaskChangeSet` (now exported from `types/tasks.ts`; `TaskUpdateInput` is built from it) or `null`, without a cast. It diffs against the values the panel opened with.
+- **`lib/list-task-due.ts`** — `ListTaskDue` and `listTaskDueSchema`, moved out of `ListTaskDueField` / `CreateListTaskForm`.
+- **`ListTaskDueField`** — takes the due the task `opened` with (restored on switching back) and its `currentDueJournal`, which it names while it is the value: *Currently due in …*, or *journal cancelled*. The picker still offers it, so the user can go back to it.
+- **Mounts** — the last child of `TaskRow` (held by `useTaskWriteInFlight`) and in `JournalTaskActions` before delete (held by `writing`).
+- **E2E support** — `taskDetailsTrigger`, `taskDetailsPanel`, `openTaskDetails` (gated on `aria-expanded`, then waits out the slide-in) and `submitTaskDetails` in `utils/task-lists.ts`.
+- **Docs** — `frontend-design.md` *The Task Details Panel*, plus lines in *Inline status actions*, *The List Task Row* and *The task icon picker*.
+- No backend, MCP or history change: `PATCH /api/tasks/{id}` and `update_task` already took every field (ITER21-001 Phases 22, 23, 28).
+
+**Tests:**
+- **Unit:** `task-details.test.ts` — opening values for every due kind and a journal-only task; the change-set matrix (nothing, flag, icon set and cleared, a day set and moved and cleared, a journal cleared, day ⇄ journal, an unchanged journal, everything at once, a journal-only task never naming a due).
+- **RTL:**
+  - `ListTaskDueField.test.tsx` — the opened day and journal restored; *Currently due in* (including a cancelled journal) and its absence once another journal is the value.
+  - `TaskDetailsSheet.test.tsx` (15) — the opening values; no due on a journal-only task; a flag + icon PATCH, with focus back on the trigger; only the user's change sent when the task is refetched while open; a journal PATCH; an overdue task's past journal named, with a flag-only PATCH; an unchanged Save; a refusal keeping the edits; fields held and Escape and Close refused while the save is out; unsaved edits forgotten on close, with focus back on the trigger; Cancel task, alone and with held edits, and none on a done or cancelled task; the trigger disabled.
+  - `TaskRow.test.tsx` and `JournalTaskActions.test.tsx` — the trigger opens the panel and is held during a write. The group's order tests now place it before delete.
+- **E2E** (Firefox and Mobile Chrome, new tests at `--repeat-each 4`):
+  - `task-lists.spec.ts` › *Task details*: a day, the flag and an icon kept after a reload; a journal, then no date; Cancel task into *Completed*, with focus handed to the next row; 390px with no sideways scroll and 44px trigger, Close, due segments, switch hit area, Save and Cancel task. The keyboard test's Tab walk now passes the row's details button.
+  - `journal-tasks.spec.ts` › *task details*: a journal-only task's flag and icon from its journal row.
+  - `journal-delete-blocked`, `task-activity-history`, `home-dashboard` and `tasks-overview` pass unchanged.
+
+**Decisions:**
+- **User decision in plan review: Cancel task is built here** (OQ1 B). No later phase owned it, and a list task could not be cancelled anywhere in the web app.
+- **Flag is a `Switch` and the picker sits inline**, as the canvas draws the panel, rather than reusing `TaskFlagIconFields` (a toggle with the picker in a popover).
+- **Due only on list tasks**; a journal-only task's due journal stays with the journal row's Reschedule.
+- **Diff against the opened values**, not the live task.
+- **No client past-day rule**, following the create form; the input's `min` and the server's refusal cover it.
+- **No text field** (text is edited inline) **and no form-level Cancel** (Close discards).
+- **The trigger lives in `TaskRow`**, so it shows wherever the row does, the `/tasks` card previews included.
+- **The switch's hit area is `-inset-y-3.5`**, not 13px: the pseudo-element is placed from inside the 1px border, as the checkbox found.
+- **Independent review after implementation.** Applied: the panel counts as its row for the list's focus hand-off; it cannot be dismissed while a write is out; Cancel task carries the held edits; the picker no longer refuses the current journal (it trapped a user who picked another); a refetch-while-open test, focus-return assertions, the E2E focus check after Cancel task, and an exact match on the panel's name. Not applied: a focus fallback on the journal page, which has no hand-off for any row that changes group (Reschedule has the same gap); see the note below.
+
+**Notes for later phases:**
+- *Phase 16:* add the List field to `TaskDetailsSheet`: one more key in `TaskDetailsValues` and one more branch in `taskDetailsChanges`, or a separate move request if the move stays its own endpoint. Remove belongs beside Cancel task in the footer.
+- *Phase 17:* Contacts and the History link go in the same form and footer.
+- *Phase 19:* withhold the details trigger on archived-list rows, in both `TaskRow` and `JournalTaskActions`; the backend already refuses the write. The journal page also has no focus hand-off, so a row that changes group after a details Save or a Reschedule drops focus to the page; `useRowFocusHandOff` is the precedent if a journal-page phase takes it on.
+- *ITER21-006 Phase 9:* Repeat joins the same form.
 
 #### Phase 16: Task details: move and remove
 

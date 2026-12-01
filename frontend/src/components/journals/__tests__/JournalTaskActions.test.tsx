@@ -646,6 +646,7 @@ describe('JournalTaskActions', () => {
         'Mark done',
         'Cancel task',
         'Reschedule task onto a new due journal',
+        'Task details: Print the permit',
         'Delete task',
       ];
       for (const name of expected) {
@@ -691,7 +692,7 @@ describe('JournalTaskActions', () => {
   });
 
   describe('delete is the exception, not the ordinary action', () => {
-    it('places delete last, after cancel', () => {
+    it('places delete last, after cancel and the details', () => {
       renderActions();
 
       const names = within(actionGroup())
@@ -702,6 +703,7 @@ describe('JournalTaskActions', () => {
         'Mark done',
         'Cancel task',
         'Reschedule task onto a new due journal',
+        'Task details: Print the permit',
         'Delete task',
       ]);
     });
@@ -914,7 +916,7 @@ describe('JournalTaskActions', () => {
       }
     );
 
-    it('sits after the status actions and before the delete', () => {
+    it('sits after the status actions and before the details and the delete', () => {
       renderActions(createMockJournalTask({ status: TaskStatus.NOT_DONE }));
 
       const order = within(actionGroup())
@@ -925,6 +927,7 @@ describe('JournalTaskActions', () => {
         'journal-task-action-done',
         'journal-task-action-cancel',
         'journal-task-action-retarget',
+        'task-details-trigger',
         'journal-task-action-delete',
       ]);
     });
@@ -1077,7 +1080,7 @@ describe('JournalTaskActions', () => {
       expect(remove.className).not.toContain('bg-destructive');
     });
 
-    it('sits after the retarget and before the delete, which stays last', () => {
+    it('sits after the retarget and before the details and the delete, which stays last', () => {
       renderActions(createMockJournalTask(), TaskLinkRole.MENTIONED);
 
       const order = within(actionGroup())
@@ -1089,6 +1092,7 @@ describe('JournalTaskActions', () => {
         'journal-task-action-cancel',
         'journal-task-action-retarget',
         'journal-task-action-detach',
+        'task-details-trigger',
         'journal-task-action-delete',
       ]);
     });
@@ -1152,6 +1156,38 @@ describe('JournalTaskActions', () => {
       // Still there *and* still pressable: a failure leaves the link in place,
       // so the way to try again must not have been locked away with it.
       expect(screen.getByRole('button', { name: REMOVE })).toBeEnabled();
+    });
+  });
+
+  describe('task details', () => {
+    it('opens the task’s details from the group', async () => {
+      renderActions(createMockJournalTask({ text: 'Book the hut' }));
+
+      await userEvent.click(
+        within(actionGroup()).getByRole('button', {
+          name: 'Task details: Book the hut',
+        })
+      );
+
+      expect(screen.getByRole('dialog', { name: 'Task' })).toBeInTheDocument();
+    });
+
+    it('is locked while a write against the task is in flight', async () => {
+      let release: () => void = () => undefined;
+      mockFetch.mockImplementationOnce(
+        () =>
+          new Promise<Response>(resolve => {
+            release = () => resolve(okResponse(TaskStatus.DONE));
+          })
+      );
+      renderActions();
+      const details = screen.getByRole('button', { name: /^Task details: / });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Mark done' }));
+
+      await waitFor(() => expect(details).toBeDisabled());
+      release();
+      await waitFor(() => expect(details).toBeEnabled());
     });
   });
 });

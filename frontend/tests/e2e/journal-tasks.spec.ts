@@ -25,6 +25,11 @@ import type { TaskReadResponse } from '../../src/types/tasks';
 import { TestDataManager, utcDayOffset } from './data-management';
 import { test, expect, type TestJournal } from './fixtures';
 import { chooseDueJournal, submitRetarget } from './utils/retarget-dialog';
+import {
+  openTaskDetails,
+  submitTaskDetails,
+  taskDetailsTrigger,
+} from './utils/task-lists';
 import { expectInsideRow, expectTextNotClipped } from './utils/task-row-layout';
 
 /** A task's text, made unique so a leftover row can never satisfy an assertion. */
@@ -1157,6 +1162,51 @@ test.describe('Journal Task Surface — flag and icon', () => {
     await expect(plainRow.getByRole('img', { name: 'Flagged' })).toHaveCount(0);
 
     await expectFitsPhoneWithoutErrors(page, pageErrors);
+  });
+});
+
+/**
+ * Editing a journal-only task's flag and icon from its journal row, through
+ * the task details panel. Its due journal moves by Reschedule, so the panel
+ * offers it no due.
+ */
+test.describe('Journal Task Surface — task details', () => {
+  test('flags a journal-only task and gives it an icon from its row', async ({
+    authenticatedPage,
+    testCleanup,
+  }) => {
+    const page = authenticatedPage;
+    const dataManager = new TestDataManager(page);
+    testCleanup(async () => await dataManager.cleanup());
+
+    const [creating, due] = await dataManager.createTaskAnchorJournals('Edit');
+    const task = await dataManager.createTask({
+      creatingJournalId: creating.id,
+      dueJournalId: due.id,
+      text: taskText('Book the hut'),
+    });
+    const row = () =>
+      page
+        .getByTestId('journal-tasks-group-created')
+        .getByTestId(`journal-task-${task.id}`);
+
+    await openJournal(page, creating);
+    const panel = await openTaskDetails(
+      page,
+      taskDetailsTrigger(row(), task.text)
+    );
+    await expect(
+      panel.getByRole('group', { name: 'Due (optional)' })
+    ).toHaveCount(0);
+    await panel.getByRole('switch', { name: 'Flag' }).click();
+    await panel.getByRole('radio', { name: 'Tent' }).click();
+    await submitTaskDetails(page);
+
+    await page.reload();
+    await expect(row().getByTestId('journal-task-icon')).toHaveText(
+      'Tent icon'
+    );
+    await expect(row().getByRole('img', { name: 'Flagged' })).toBeVisible();
   });
 });
 

@@ -5,12 +5,14 @@ import { CalendarDays } from 'lucide-react';
 import { ContactAvatarStack } from '@/components/contacts/ContactAvatarStack';
 import { Badge } from '@/components/ui/badge';
 import { formatIsoShortWeekdayDate } from '@/lib/date-utils';
+import { useTaskWriteInFlight } from '@/lib/api/tasks';
 import { overdueWording } from '@/lib/task-display';
 import {
   TaskStatus,
   type ListTaskReadResource,
   type TaskJournalRef,
 } from '@/types/tasks';
+import { TaskDetailsSheet } from './TaskDetailsSheet';
 import { TaskFlagMarker } from './TaskFlagMarker';
 import { TaskIconMarker } from './TaskIconMarker';
 import { TaskRowText } from './TaskRowText';
@@ -48,6 +50,7 @@ export function TaskRow({ task }: TaskRowProps) {
   const { status, icon, flagged, due_date, due_journal, overdue, contacts } =
     task.attributes;
   const cancelledId = useId();
+  const writing = useTaskWriteInFlight(task.id);
   const cancelled = status === TaskStatus.CANCELLED;
   const overdueMarker =
     overdue && status === TaskStatus.NOT_DONE
@@ -106,6 +109,7 @@ export function TaskRow({ task }: TaskRowProps) {
         noun={CONTACT_NOUN}
         testId='task-row-contacts'
       />
+      <TaskDetailsSheet task={task} disabled={writing} />
     </li>
   );
 }

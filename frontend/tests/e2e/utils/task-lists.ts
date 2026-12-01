@@ -258,3 +258,68 @@ export function cardTaskTexts(card: Locator): Locator {
 export function newListButton(page: Page): Locator {
   return page.getByRole('button', { name: 'New list', exact: true });
 }
+
+/**
+ * A task's *Task details* button, on any row that shows the task. Found even
+ * while the panel is open, when the modal hides the page behind it.
+ */
+export function taskDetailsTrigger(
+  scope: Page | Locator,
+  text: string
+): Locator {
+  return scope.getByRole('button', {
+    name: `Task details: ${text}`,
+    includeHidden: true,
+  });
+}
+
+export function taskDetailsPanel(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Task', exact: true });
+}
+
+/**
+ * Open a task's details panel from its row.
+ *
+ * Gated on the trigger's `aria-expanded`, not on the panel's visibility, which
+ * races its slide-in: a click lost to a re-render is repeated, and a landed
+ * one is never undone by a second. It returns once the slide-in has finished,
+ * so a measurement of the panel's controls is not taken mid-flight.
+ */
+export async function openTaskDetails(
+  page: Page,
+  trigger: Locator
+): Promise<Locator> {
+  await expect(async () => {
+    if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+      await trigger.click({ timeout: 2_000 });
+    }
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true', {
+      timeout: 2_000,
+    });
+  }).toPass({ timeout: 15_000 });
+  const panel = taskDetailsPanel(page);
+  await expect(panel).toBeVisible();
+  await panel.evaluate(element =>
+    Promise.all(element.getAnimations().map(animation => animation.finished))
+  );
+  return panel;
+}
+
+/**
+ * Press one of the panel's write buttons (*Save* or *Cancel task*) and wait
+ * for its PATCH to be answered and the panel to close.
+ */
+export async function submitTaskDetails(
+  page: Page,
+  button: 'Save' | 'Cancel task' = 'Save'
+): Promise<void> {
+  const panel = taskDetailsPanel(page);
+  const saved = page.waitForResponse(
+    response =>
+      response.request().method() === 'PATCH' &&
+      /\/api\/tasks\/\d+$/.test(new URL(response.url()).pathname)
+  );
+  await panel.getByRole('button', { name: button }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(panel).toBeHidden();
+}

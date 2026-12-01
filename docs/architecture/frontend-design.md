@@ -632,6 +632,10 @@ listing's payload.
   `text-muted-foreground` — never a `destructive` button sitting beside the
   ordinary ones — and is gated by an `AlertDialog` whose body says what
   cancelling would keep instead.
+- **The task details panel opens from the group**, just before delete: the
+  `TaskDetailsSheet` trigger (see *The Task Details Panel*), held with the
+  rest by `disabled={writing}`. It is how flag and icon are edited from the
+  journal page.
 - **The optimistic update belongs to `useUpdateTask`, not to the component.**
   `onMutate` cancels `taskKeys.all`, snapshots it with `getQueriesData` and
   patches it with `setQueriesData`; `onError` restores every snapshot;
@@ -953,6 +957,9 @@ Tasks and lists carry an optional icon from a fixed set (`TASK_ICONS`,
 - **Browser coverage** is the list form's E2E (`task-lists.spec.ts`, *List
   form*): search, keyboard, scrolling and the 390px layout, in the dialog the
   picker ships in.
+- **Hosts.** The list form puts it in a dialog, the create forms in a popover
+  (`TaskFlagIconFields`), and the task details panel inline, as the canvas
+  draws it there.
 
 #### Creating a task
 
@@ -1440,12 +1447,79 @@ cannot be handed to it. Journal tasks keep `JournalTaskRow`.
 - **Contacts are not links.** The avatars are named images; 24px links would
   fall short of the 44px touch target. The task's contacts are acted on from
   its details panel.
+- **Details.** The row ends with the `TaskDetailsSheet` trigger, held while
+  the task is being written (`useTaskWriteInFlight`). Being part of the row,
+  it shows wherever the row does: the list page, the *Completed* group and
+  the `/tasks` card previews.
 - **Touch targets.** The checkbox's hit area is its own `after:` inset,
   `-inset-[15px]`: an absolute pseudo-element is placed from the 14px padding
   box inside the 1px border, so 15px each way makes exactly 44px (the earlier
   `-inset-3.5` made 42px). `task-lists.spec.ts` probes it with
   `expectTouchHitArea`, since no bounding box measures a pseudo-element. The
   due-journal link is `max-sm:min-h-11`.
+
+### The Task Details Panel
+
+`TaskDetailsSheet` (`components/tasks/TaskDetailsSheet.tsx`) is the canvas's
+*Task details*: a task's due, flag and icon, edited together, with **one Save**
+(ITER21-002 Phase 15). It takes `{ id, attributes: TaskReadAttributes }`, which
+a list's and a journal's task reads both satisfy, so the list row and the
+journal row's action group mount the same component.
+
+- **The trigger is its own.** An icon-only ghost button named *Task details:
+  {text}*, 44px on a phone, disabled by the host while the task is being
+  written. The panel is a `Sheet` from the right, the full width of a phone and
+  480px from `sm` up, scrolling inside itself, with a 44px Close of its own in
+  place of the default 32px one.
+- **Fields by task kind.** A list task gets the due (`ListTaskDueField`: no
+  date, a day, or a future journal). A journal-only task gets none: its due
+  journal moves by a retarget, with its reopen rules, which the journal row's
+  Reschedule already offers. Every task gets a Flag `Switch` (its `after:`
+  hit area is `-inset-x-3 -inset-y-3.5`, inset from inside its 1px border, so
+  44px tall) and the icon picker inline.
+- **Editing a due journal the picker cannot show.** The picker lists future
+  journals in a 90-day window, so an overdue, cancelled or far-off due journal
+  is not among its options. `ListTaskDueField` takes the task's
+  `currentDueJournal` and names it under the picker — *Currently due in Hut
+  trip · Mon 2 Mar* — while it is the value. The picker is not told to refuse
+  it, so a user who picked another journal can pick it back; choosing it is
+  no change.
+  It also takes the due the task `opened` with, restored when the user switches
+  kinds and back.
+- **One PATCH of what changed since the panel opened.** `taskDetailsChanges`
+  (`lib/task-details.ts`) compares the form with the values the panel opened
+  on — not the live task, so a refetch landing meanwhile never turns an
+  untouched field into a change that reverts someone else's. It returns a
+  `TaskChangeSet` (the non-empty change `TaskUpdateInput` takes) or `null`,
+  built without a cast. Clearing names the kind it clears (`due_date: null` or
+  `due_journal_id: null`); setting a day or a journal names only that, as the
+  server replaces the other. A Save with nothing changed just closes.
+- **The form lives inside the sheet's content**, which Radix unmounts on
+  close, so each opening starts from the task as it reads then.
+- **Save closes once the PATCH lands**, and a refusal keeps the panel open with
+  the user's values (`useUpdateTask` reports it). While the write is out the
+  panel ignores Escape, the overlay and its Close, so a refusal always finds
+  the edits on screen. The due is not patched optimistically; the hook's
+  settle refresh redraws the rows.
+- **Cancel task** sets a not-done task cancelled, in the same PATCH as any
+  edits the panel holds, and closes. A done or cancelled task is reopened from
+  its row.
+- **Focus.** Radix returns focus to the trigger on close. The content carries
+  its task's `data-task-id`, as the row does, so a list's
+  `useRowFocusHandOff` reads focus in the panel as focus on the row: a row
+  that leaves the list with the panel open (Cancel task, or a refetch landing
+  during the close) hands focus to the next row. The journal page has no
+  hand-off, so a list task whose new due moves it out of a group loses focus
+  there, as Reschedule already does.
+- **No past-day rule of its own**, as on the create form: the date input's
+  `min` is today in the user's zone and the server refuses an earlier day. An
+  overdue task's unchanged day is never sent, so its flag can still be edited.
+- **E2E:** `task-lists.spec.ts` › *Task details* (a day, the flag and an icon
+  kept after a reload; a journal, then no date; Cancel task; 390px with 44px
+  targets) and `journal-tasks.spec.ts` › *task details* (a journal-only task's
+  flag and icon from its journal row). `openTaskDetails` waits on the trigger's
+  `aria-expanded` and then for the slide-in to finish, so the panel's controls
+  are measured where they come to rest.
 
 ### The List Page
 
