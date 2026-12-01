@@ -126,7 +126,7 @@ export function DashboardSectionCard({
           {headerLink && (
             <Link
               href={headerLink.href}
-              className='text-foreground ml-auto inline-flex items-center text-sm underline underline-offset-4 max-sm:min-h-11'
+              className='text-foreground ml-auto inline-flex items-center justify-center text-sm underline underline-offset-4 max-sm:min-h-11 max-sm:min-w-11'
             >
               {headerLink.label}
             </Link>
