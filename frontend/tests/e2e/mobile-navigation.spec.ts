@@ -5,7 +5,7 @@
 
 import { test, expect } from './fixtures';
 import { TestDataManager } from './data-management';
-import { newButton } from './utils/new-dialog';
+import { newButton, openNewDialog } from './utils/new-dialog';
 import {
   expectNoHorizontalScroll,
   expectTouchTarget,
@@ -26,14 +26,13 @@ function uniqueName(prefix: string): string {
 }
 
 test.describe('Tab bar — phone', () => {
+  test.skip(({ isMobile }) => !isMobile, 'The tab bar is the phone layout');
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('moves between the four sections in one tap each', async ({
     authenticatedPage: page,
-    isMobile,
     testCleanup,
   }) => {
-    if (!isMobile) test.skip();
     const dataManager = new TestDataManager(page);
     testCleanup(() => dataManager.cleanup());
     const journal = await dataManager.createRelativeJournal({
@@ -59,10 +58,7 @@ test.describe('Tab bar — phone', () => {
 
   test('fits the phone, with 44px tabs and search and New one tap away', async ({
     authenticatedPage: page,
-    isMobile,
   }) => {
-    if (!isMobile) test.skip();
-
     await page.goto('/contacts');
     await expect(tabBar(page)).toBeVisible();
     await expectNoHorizontalScroll(page);
@@ -90,10 +86,7 @@ test.describe('Tab bar — phone', () => {
 
   test('opens the navigation sheet from More', async ({
     authenticatedPage: page,
-    isMobile,
   }) => {
-    if (!isMobile) test.skip();
-
     await page.goto('/journals');
     await expect(currentTabs(page)).toHaveCount(1);
     await moreTab(page).click();
@@ -109,9 +102,7 @@ test.describe('Tab bar — phone', () => {
 
   test('pads for the device safe areas', async ({
     authenticatedPage: page,
-    isMobile,
   }) => {
-    if (!isMobile) test.skip();
     // Chromium's own inset emulation: a home indicator below and a notch to
     // the left, as on a phone held in landscape.
     const cdp = await page.context().newCDPSession(page);
@@ -128,14 +119,24 @@ test.describe('Tab bar — phone', () => {
     expect(box).not.toBeNull();
     expect(Math.round(box!.y + box!.height)).toBe(844);
     await expectClearOfTabBarAtPageEnd(page, page.getByRole('main'));
+
+    // The sheets that reach the screen's edges scroll clear of the insets.
+    await moreTab(page).click();
+    const sheet = page.getByRole('dialog', { name: 'Navigation' });
+    await expect(sheet).toHaveCSS('padding-bottom', '34px');
+    await expect(sheet).toHaveCSS('padding-left', '47px');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+
+    const newSheet = await openNewDialog(page);
+    await expect(newSheet).toHaveCSS('padding-bottom', '34px');
+    await expect(newSheet).toHaveCSS('padding-left', '47px');
   });
 
   test("keeps clear of a long list's add row", async ({
     authenticatedPage: page,
-    isMobile,
     testCleanup,
   }) => {
-    if (!isMobile) test.skip();
     const dataManager = new TestDataManager(page);
     testCleanup(() => dataManager.cleanup());
     const list = await dataManager.createTaskList(uniqueName('Tabbar list '));
@@ -153,10 +154,8 @@ test.describe('Tab bar — phone', () => {
 
   test("keeps clear of the end of a journal's page", async ({
     authenticatedPage: page,
-    isMobile,
     testCleanup,
   }) => {
-    if (!isMobile) test.skip();
     const dataManager = new TestDataManager(page);
     testCleanup(() => dataManager.cleanup());
     const journal = await dataManager.createRelativeJournal({
@@ -172,12 +171,11 @@ test.describe('Tab bar — phone', () => {
 });
 
 test.describe('Tab bar — desktop', () => {
+  test.skip(({ isMobile }) => isMobile, 'The desktop layout has no tab bar');
+
   test('is absent, and the sidebar is there instead', async ({
     authenticatedPage: page,
-    isMobile,
   }) => {
-    if (isMobile) test.skip();
-
     await page.goto('/journals');
     await expect(page.getByTestId('sidebar')).toBeVisible();
     await expect(tabBar(page)).toBeHidden();

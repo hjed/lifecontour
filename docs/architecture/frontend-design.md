@@ -207,8 +207,8 @@ Below `md`, signed-in pages get a fixed bottom tab bar (`components/layout/botto
   - the tab bar: bottom and sides;
   - the body wrapper (header and main): sides;
   - `DesktopSidebar`, which a phone in landscape can reach at `md`: left and bottom;
-  - the navigation sheet: left;
-  - the New dialog's phone top sheet: top and sides.
+  - the navigation sheet: left and bottom;
+  - the New dialog's phone top sheet: every edge, since a long form reaches the bottom.
 
   Toasts are `top-right`, where sonner applies its own offsets.
 - **Stacking.** The bar is `z-40`: above page content, and below the header, dialogs and sheets (`z-50`).
