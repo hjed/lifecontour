@@ -291,7 +291,7 @@ export type ListTaskCreateInput = {
 );
 
 /** Everything a task `PATCH` can change. `null` clears; absent keeps. */
-interface TaskChanges {
+export interface TaskChanges {
   text: string;
   status: TaskStatus;
   /** A JSON boolean: the backend refuses `null`. */

@@ -31,7 +31,7 @@
     "UserMenu": { "cardMode": "single", "primaryStory": "OpenMenu" },
     "Toaster": { "cardMode": "single", "primaryStory": "Variants" },
     "MobileSidebar": { "cardMode": "single", "viewport": "420x760" },
-    "NewDialog": { "cardMode": "single", "viewport": "820x760" },
+    "NewDialog": { "cardMode": "single", "viewport": "820x1100" },
     "ActivityFeed": { "cardMode": "column" },
     "Calendar": { "cardMode": "column" }
   },

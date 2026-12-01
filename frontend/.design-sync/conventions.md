@@ -59,11 +59,12 @@ There is no exported `cn()` helper — pass plain `className` strings.
 
 ### Where the truth is
 
-- `_ds/<folder>/styles.css` and the `_ds_bundle.css` it imports — every class and
-  token that actually exists. If unsure a utility is available, look here.
-- `components/<group>/<Name>/<Name>.prompt.md` — per-component usage.
-- `components/<group>/<Name>/<Name>.d.ts` — the real prop contract, including
-  variant unions (e.g. `Button` takes
+- `components/bundle.css` — every class and token that actually exists
+  (`tokens.css` / `tokens.json` list the tokens). If unsure a utility is
+  available, look here.
+- `components/<Name>/README.md` — per-component usage.
+- `components/index.d.ts` — the real prop contract for every `<Name>Props`,
+  including variant unions (e.g. `Button` takes
   `variant?: "default" | "secondary" | "destructive" | "outline" | "link" | "ghost"`
   and `size?: "default" | "xs" | "sm" | "lg" | "icon" | "icon-xs" | "icon-sm" | "icon-lg"`).
   `destructive` is a tinted button (red text on a pale red fill), not a solid one.

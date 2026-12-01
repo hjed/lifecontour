@@ -38,21 +38,21 @@ export function GlobalSearch() {
         <CommandGroup heading='Journals'>
           <CommandItem value='run'>
             <NotebookPen />
-            <span>Morning run along the Yarra</span>
+            <span className='flex-1'>Morning run along the Yarra</span>
             <span className='text-muted-foreground ml-auto text-xs'>
               14 Jul 2026
             </span>
           </CommandItem>
           <CommandItem value='paddle'>
             <NotebookPen />
-            <span>Paddle from Dights Falls</span>
+            <span className='flex-1'>Paddle from Dights Falls</span>
             <span className='text-muted-foreground ml-auto text-xs'>
               2 Jul 2026
             </span>
           </CommandItem>
           <CommandItem value='series'>
             <BookOpen />
-            <span>Series: Yarra Trail project</span>
+            <span className='flex-1'>Series: Yarra Trail project</span>
             <span className='text-muted-foreground ml-auto text-xs'>
               9 entries
             </span>
@@ -62,7 +62,7 @@ export function GlobalSearch() {
         <CommandGroup heading='Contacts'>
           <CommandItem value='priya'>
             <User />
-            <span>Priya Raman</span>
+            <span className='flex-1'>Priya Raman</span>
             <span className='text-muted-foreground ml-auto text-xs'>
               Running
             </span>
@@ -115,7 +115,7 @@ export function QuickActions() {
         <CommandGroup heading='Recent'>
           <CommandItem value='recent-1'>
             <NotebookPen />
-            <span>Werribee Gorge day walk</span>
+            <span className='flex-1'>Werribee Gorge day walk</span>
             <span className='text-muted-foreground ml-auto text-xs'>
               5 Jul 2026
             </span>
