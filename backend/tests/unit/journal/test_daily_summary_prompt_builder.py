@@ -1271,6 +1271,97 @@ class TestPastDayTasksSection:
         assert "(today)" not in prompt
 
 
+def _past_list_task(
+    task_id: int,
+    *,
+    due_date: date | None = None,
+    due_journal: TaskJournalRef | None = None,
+    status: TaskStatus = TaskStatus.NOT_DONE,
+) -> TaskReadModel:
+    """A list task due on the past day, judged from ``_TODAY``."""
+    return build_task_read_model(
+        task=Task(
+            id=task_id,
+            user_id="user123",
+            text="put the bins out",
+            task_list_id=50,
+            position=0,
+            due_journal_id=None if due_journal is None else due_journal.id,
+            due_date=due_date,
+            status=status,
+        ),
+        creating_journal=None,
+        due_journal=due_journal,
+        intermediate_journals=[],
+        contacts=(),
+        task_list=TaskListRef(id=50, name="Chores", icon=None, archived=False),
+        today=_TODAY,
+    )
+
+
+class TestListTasksOnAPastDay:
+    """A list task due on the day reads by its list, and how it stands now."""
+
+    def _prompt(self, *tasks: TaskReadModel) -> str:
+        return DailySummaryPromptBuilder().build(
+            _make_input(summary_date=_YESTERDAY, past_day_tasks=list(tasks)),
+            now=_NOW,
+        )
+
+    def test_a_due_date_task_names_its_list_and_no_journal(self) -> None:
+        prompt = self._prompt(_past_list_task(1, due_date=_YESTERDAY))
+
+        assert '- put the bins out (on list "Chores") — ' in prompt
+        assert '(in "' not in prompt
+
+    def test_a_list_task_due_in_the_days_journal_names_both(self) -> None:
+        task = _past_list_task(
+            1,
+            due_journal=_journal("Site visit", _YESTERDAY, _YESTERDAY),
+            status=TaskStatus.DONE,
+        )
+
+        prompt = self._prompt(task)
+
+        assert '- put the bins out (on list "Chores") (in "Site visit") — done' in (
+            prompt
+        )
+
+    @pytest.mark.parametrize(
+        ("status", "resolution"),
+        [(TaskStatus.DONE, "done"), (TaskStatus.CANCELLED, "cancelled")],
+    )
+    def test_a_closed_list_task_reads_as_its_status(
+        self, status: TaskStatus, resolution: str
+    ) -> None:
+        prompt = self._prompt(_past_list_task(1, due_date=_YESTERDAY, status=status))
+
+        assert f'(on list "Chores") — {resolution}' in prompt
+
+    def test_an_unfinished_list_task_is_now_overdue_not_lapsed(self) -> None:
+        prompt = self._prompt(_past_list_task(1, due_date=_YESTERDAY))
+
+        assert '(on list "Chores") — still not done; now overdue' in prompt
+        assert "lapsed" not in prompt
+
+    def test_one_due_in_a_journal_still_under_way_is_only_not_done(self) -> None:
+        """The trip runs on past today, so the task is not overdue yet."""
+        trip = _journal("Coast walk", _YESTERDAY, _TODAY + timedelta(days=1))
+
+        prompt = self._prompt(_past_list_task(1, due_journal=trip))
+
+        assert '(in "Coast walk") — still not done\n' in prompt + "\n"
+        assert "overdue" not in prompt.split("## Tasks Due On This Day")[1]
+
+    def test_the_section_says_list_tasks_due_that_day_are_included(self) -> None:
+        prompt = self._prompt(_past_list_task(1, due_date=_YESTERDAY))
+
+        assert (
+            "The commitments due on this day — in its journals, or on a list by "
+            "date — and how each one stands now."
+        ) in prompt
+
+
 class TestHowEachResolutionReads:
     """The four answers, each worded so a model cannot conflate two of them."""
 

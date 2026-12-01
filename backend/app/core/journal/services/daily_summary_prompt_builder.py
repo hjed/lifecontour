@@ -531,19 +531,28 @@ class DailySummaryPromptBuilder:
         parts = [
             f"{when}, now overdue:" if model.overdue else f"{when}:",
             _capped(model.task.text, MAX_TASK_TEXT_LENGTH),
+            *cls._placement(model),
         ]
+        return f"- {' '.join(parts)}"
+
+    @staticmethod
+    def _placement(model: TaskReadModel) -> list[str]:
+        """Where a task lives and who it involves, shared by both task lines.
+
+        Its list when it is on one, the journal it is due in when it has one —
+        a list task may have either or both — then its people.
+        """
+        parts: list[str] = []
         if model.task_list is not None:
             parts.append(f'(on list "{model.task_list.name}")')
         if model.due_journal is not None:
             parts.append(f'(in "{model.due_journal.title}")')
-
         people = _with_people(
             [contact.display_name for contact in model.contacts], MAX_TASK_CONTACTS
         )
         if people:
             parts.append(people)
-
-        return f"- {' '.join(parts)}"
+        return parts
 
     @classmethod
     def _build_upcoming_dates(
@@ -685,7 +694,8 @@ class DailySummaryPromptBuilder:
 
         lines = [
             "## Tasks Due On This Day",
-            "The commitments due in this day's journals, and how each one stands now.",
+            "The commitments due on this day — in its journals, or on a list by "
+            "date — and how each one stands now.",
             "These are current statuses rather than a reconstruction of the day: a "
             "task finished later reads as done here, so describe where things "
             "stand rather than what the user did on the day.",
@@ -705,8 +715,8 @@ class DailySummaryPromptBuilder:
         **No date, unlike the forward-looking line.** Those tasks are spread over
         a week, so each needs its due date and a relative label to be placed at
         all; every task here is due on the day the prompt is already headed with,
-        and repeating it would be noise the model has to read past. The journal
-        title is what distinguishes one from another.
+        and repeating it would be noise the model has to read past. The list and
+        the journal are what distinguish one from another.
 
         The text is capped for the reason :data:`MAX_TASK_TEXT_LENGTH` gives —
         ``tasks.text`` is unbounded whichever section renders it, and a cap on the
@@ -714,16 +724,8 @@ class DailySummaryPromptBuilder:
         """
         parts = [
             _capped(model.task.text, MAX_TASK_TEXT_LENGTH),
-            # Journal-only by selection, so the due journal is always there.
-            f'(in "{model.require_journal("due").title}")',
+            *cls._placement(model),
         ]
-
-        people = _with_people(
-            [contact.display_name for contact in model.contacts], MAX_TASK_CONTACTS
-        )
-        if people:
-            parts.append(people)
-
         return f"- {' '.join(parts)} — {cls._resolution(model)}"
 
     @staticmethod
@@ -742,6 +744,9 @@ class DailySummaryPromptBuilder:
         "the day went by" and "the meeting was called off" ask the user for
         different things, which is why the rule returns a reason rather than a
         boolean.
+
+        A list task never lapses: past its date it is **overdue**, the word
+        today's briefing and the Tasks card use for it.
         """
         if model.task.status is TaskStatus.DONE:
             return "done"
@@ -751,9 +756,11 @@ class DailySummaryPromptBuilder:
             return "still not done; lapsed, its due journal was cancelled"
         if model.lapse_reason is LapseReason.DATE_PASSED:
             return "still not done; lapsed, the day passed"
+        if model.overdue:
+            return "still not done; now overdue"
         # A not-done task due in a journal that is still under way: the day being
         # summarised is behind the user, but the journal runs on past it, so the
-        # task has not lapsed — it lapses only once the journal has ended.
+        # task is neither lapsed nor overdue until the journal has ended.
         return "still not done"
 
     @staticmethod

@@ -4184,6 +4184,7 @@ No E2E: no UI.
 
 **Status:** 🚧 IN PROGRESS — planned as a three-PR stack: past due day invalidation (≈ 165 buffered), the past-day prompt line (≈ 170), the past-day read (≈ 620).
 - *Layer 1 (past due day invalidation):* done — `targets_for_list_task_due_date` also marks a due date's own day once it is behind the user.
+- *Layer 2 (past-day prompt line):* done — `_past_task_line` names a task's list and its due journal through the `_placement` helper it shares with the briefing's line, no longer narrows with `require_journal("due")`, and reads an overdue list task as *still not done; now overdue*.
 **Prerequisites:** Phase 4.
 **Estimated diff:** ~100 production → **~750 tracked**
 
