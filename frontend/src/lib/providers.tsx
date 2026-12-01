@@ -48,7 +48,11 @@ export function Providers({ children }: ProvidersProps) {
 
           {/* React Query DevTools - only in development */}
           {process.env.NODE_ENV === 'development' && (
-            <ReactQueryDevtools initialIsOpen={false} />
+            // In the page's flow, not floating over the phone tab bar's More.
+            <ReactQueryDevtools
+              initialIsOpen={false}
+              buttonPosition='relative'
+            />
           )}
         </AuthProvider>
       </ThemeProvider>

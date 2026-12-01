@@ -11,7 +11,13 @@
  * controls, scoped to their own list route.
  */
 
-import { useState, useCallback, Suspense, type ReactNode } from 'react';
+import {
+  useState,
+  useCallback,
+  Suspense,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -784,7 +790,7 @@ export function DesktopSidebar({ className }: SidebarProps) {
   return (
     <aside
       className={cn(
-        'hidden md:fixed md:top-14 md:bottom-0 md:left-0 md:z-40 md:flex md:w-64 md:flex-col',
+        'hidden md:fixed md:top-14 md:bottom-0 md:left-0 md:z-40 md:flex md:w-64 md:flex-col md:pb-[env(safe-area-inset-bottom)] md:pl-[env(safe-area-inset-left)]',
         'bg-background border-border border-r',
         className
       )}
@@ -801,14 +807,44 @@ export function DesktopSidebar({ className }: SidebarProps) {
 }
 
 /**
- * Mobile sidebar component using Sheet
+ * The navigation sheet: the full sidebar in a sheet from the left, opened by
+ * whichever control is passed as `trigger` (the header's hamburger, the tab
+ * bar's More). Each instance owns its open state, so its trigger is the one
+ * that reports it and gets focus back.
  */
-export function MobileSidebar({ className }: SidebarProps) {
+export function NavigationSheet({
+  trigger,
+}: {
+  readonly trigger: ReactElement;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
+      <SheetTrigger asChild>{trigger}</SheetTrigger>
+      <SheetContent
+        side='left'
+        className='w-[calc(16rem+env(safe-area-inset-left))] p-0 pl-[env(safe-area-inset-left)]'
+      >
+        <SheetHeader className='border-b px-4 py-2'>
+          <SheetTitle>Navigation</SheetTitle>
+        </SheetHeader>
+        <Suspense fallback={null}>
+          <SidebarContent onNavigate={() => setOpen(false)} />
+        </Suspense>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/**
+ * Mobile sidebar component: the header's hamburger opening the navigation
+ * sheet.
+ */
+export function MobileSidebar({ className }: SidebarProps) {
+  return (
+    <NavigationSheet
+      trigger={
         <Button
           variant='ghost'
           size='sm'
@@ -818,16 +854,8 @@ export function MobileSidebar({ className }: SidebarProps) {
         >
           <Menu className='h-5 w-5' />
         </Button>
-      </SheetTrigger>
-      <SheetContent side='left' className='w-64 p-0'>
-        <SheetHeader className='border-b px-4 py-2'>
-          <SheetTitle>Navigation</SheetTitle>
-        </SheetHeader>
-        <Suspense fallback={null}>
-          <SidebarContent onNavigate={() => setOpen(false)} />
-        </Suspense>
-      </SheetContent>
-    </Sheet>
+      }
+    />
   );
 }
 

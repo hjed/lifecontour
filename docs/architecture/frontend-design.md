@@ -195,6 +195,26 @@ The top bar's **New** button (`components/layout/new-dialog/`) opens one dialog 
 - **`SegmentedSwitch`** (`components/ui/segmented-switch.tsx`) is the dialog's type switch, extracted: a `role="group"` of `aria-pressed` buttons on a muted track, 44px below `md`, named by `label` or a visible label's id (`labelledBy`). `locked` disables every button but the pressed one. The type switch, the Task destination switch and a list task's due kind all use it.
 - `NewDialog` accepts a `types` prop, defaulting to the registry, so tests can drive the shell with several fake types.
 
+### The Mobile Tab Bar
+
+Below `md`, signed-in pages get a fixed bottom tab bar (`components/layout/bottom-tab-bar/`), mounted once in `app/layout.tsx` after `<main>`. The desktop keeps the sidebar.
+
+- **One registry.** `BOTTOM_TABS` (`tabs.ts`) lists the tabs in bar order: Home, Journals, Tasks, Contacts and More. Each entry is a `BottomTab`, either a section link (`kind: 'link'`, with an `href`) or More (`kind: 'more'`). A further top-level section, such as notes, is one more entry; More is the overflow.
+- **Current section.** `activeTabId(pathname)` marks a section tab with `aria-current="page"`. Home matches `/` only. Every other tab matches its own path or anything under it, so `/journals/42` is Journals but `/journalsx` is nothing. Pages outside the four, such as settings and integrations, mark no tab. The mark is the primary colour, heavier text and an indicator line, so colour is not the only cue.
+- **More opens the navigation sheet**, the full sidebar in a sheet. `NavigationSheet` (`Sidebar.tsx`) takes its trigger as a prop. The header's hamburger (`MobileSidebar`) and More are two instances, each owning its open state, so each trigger reports `aria-expanded` and gets focus back on close. More becomes a page in ITER21-003 Phase 9, and the hamburger goes in Phase 10.
+- **It never covers the end of a page.** The bar renders an `aria-hidden` in-flow spacer of its own height: 3.5rem of tabs, the 1px top border and the bottom safe area. However long a page is, its last control (a list's add row, the journal editor) can scroll clear of the bar.
+- **Safe areas.** The root `viewport` sets `viewportFit: 'cover'`, without which `env(safe-area-inset-*)` is always 0. Every surface that then reaches the screen edge pads for the insets:
+  - the tab bar: bottom and sides;
+  - the body wrapper (header and main): sides;
+  - `DesktopSidebar`, which a phone in landscape can reach at `md`: left and bottom;
+  - the navigation sheet: left;
+  - the New dialog's phone top sheet: top and sides.
+
+  Toasts are `top-right`, where sonner applies its own offsets.
+- **Stacking.** The bar is `z-40`: above page content, and below the header, dialogs and sheets (`z-50`).
+- **Tabs are real links and a real button** in a `<nav aria-label="Main sections">` list. Each target is at least 56px tall with a visible label, and icons are `aria-hidden`.
+- **Dev overlays.** The bar takes the bottom edge, so in development the React Query devtools button sits in the page flow (`buttonPosition='relative'`) and Next's dev indicator is off (`devIndicators: false`). Compile and runtime errors still show. Both had sat over the Home and More tabs.
+
 ### State Management
 
 - Use React hooks for local component state management
