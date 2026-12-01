@@ -17,9 +17,9 @@ that had drifted apart:
   ``on_shutdown`` pair that creates the database session factory, stores it (and
   the settings) in the ARQ context, launches the worker's stream-consumer
   coroutine as a task, and on shutdown cancels that task and optionally closes
-  the session factory. It folds in the per-worker variants as options
-  (``log_consumer_errors`` mirrors strava's done-callback;
-  ``close_session_factory`` mirrors google's cleanup).
+  the session factory. A consumer task that fails is logged as soon as it fails
+  (:func:`core_shared.background_tasks.start_logged_task`);
+  ``close_session_factory`` mirrors google's cleanup.
 
 This module is additive (ITER14-002 Phase 1): nothing consumes it yet. The
 per-worker migrations that adopt it — and delete the duplicated
@@ -39,6 +39,7 @@ import asyncio
 from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any
 
+from core_shared.background_tasks import start_logged_task
 from core_shared.database.engine import create_session_factory
 from core_shared.logging import get_logger
 
@@ -222,26 +223,6 @@ def generate_reconciliation_cron(
     ]
 
 
-def _log_consumer_task_done(task: asyncio.Task[None]) -> None:
-    """Log unhandled exceptions from the stream-consumer background task.
-
-    Attached as a done-callback when ``log_consumer_errors`` is set. Without it,
-    a consumer that raises has its exception swallowed and the worker silently
-    runs degraded. Ported from strava's ``_on_consumer_task_done``.
-    """
-    if task.cancelled():
-        logger.info("Stream consumer task was cancelled")
-        return
-    exc = task.exception()
-    if exc is not None:
-        logger.error(
-            "Stream consumer task failed unexpectedly",
-            error=str(exc),
-            error_type=type(exc).__name__,
-            exc_info=exc,
-        )
-
-
 async def _cancel_consumer_task(task: asyncio.Task[None] | None) -> None:
     """Cancel (if still running) and reap the stream-consumer task on shutdown.
 
@@ -299,14 +280,14 @@ def build_worker_lifecycle(
     settings: BaseWorkerSettings,
     consumer_factory: ConsumerFactory,
     close_session_factory: bool = False,
-    log_consumer_errors: bool = False,
 ) -> tuple[LifecycleHook, LifecycleHook]:
     """Build the shared ``on_startup`` / ``on_shutdown`` ARQ lifecycle hooks.
 
     ``on_startup`` creates the database session factory from
     ``settings.database_url``, stores it and ``settings`` in the ARQ ``ctx``,
     launches ``consumer_factory(session_factory, settings)`` as a background
-    task, and stores that task in ``ctx``. ``on_shutdown`` cancels and reaps the
+    task that logs its failure as soon as it fails, and stores that task in
+    ``ctx``. ``on_shutdown`` cancels and reaps the
     consumer task (surfacing a crash, handling ``CancelledError``) and, when
     ``close_session_factory`` is set, disposes the session factory's engine.
 
@@ -316,9 +297,6 @@ def build_worker_lifecycle(
         consumer_factory: Builds the stream-consumer coroutine to run as a task.
         close_session_factory: Dispose the session factory's engine/pool on
             shutdown (google).
-        log_consumer_errors: Attach a done-callback that logs unhandled consumer
-            exceptions in real time, i.e. as soon as the task fails rather than
-            only at shutdown (strava).
 
     Returns:
         ``(on_startup, on_shutdown)`` — the pair to assign to the worker's ARQ
@@ -334,12 +312,9 @@ def build_worker_lifecycle(
         ctx["session_factory"] = session_factory
         ctx["settings"] = settings
 
-        consumer_task: asyncio.Task[None] = asyncio.create_task(
-            consumer_factory(session_factory, settings)
+        ctx["stream_consumer_task"] = start_logged_task(
+            consumer_factory(session_factory, settings), "Stream consumer"
         )
-        if log_consumer_errors:
-            consumer_task.add_done_callback(_log_consumer_task_done)
-        ctx["stream_consumer_task"] = consumer_task
 
         logger.info("Worker startup complete", worker_id=settings.worker_id)
 

@@ -370,9 +370,7 @@ class TestStravaLifecycleDelegation:
 
         mock_factory.assert_called_once()
         call = mock_factory.call_args
-        # Strava logs consumer errors in real time and does NOT close the
-        # session factory on shutdown.
-        assert call.kwargs["log_consumer_errors"] is True
+        # Strava does NOT close the session factory on shutdown.
         assert call.kwargs["close_session_factory"] is False
         assert callable(call.kwargs["consumer_factory"])
         # The built shutdown hook is wired onto the settings class; startup is

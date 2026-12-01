@@ -1548,15 +1548,23 @@ returns the ARQ cron list (empty when disabled), scheduling `func` at the top of
 `sync_interval_hours`-th hour (e.g. `6` → hours `{0, 6, 12, 18}`; `0` is floored to `1`). It
 replaces `immich._generate_cron_jobs` and the inline google/strava cron blocks.
 
-**Lifecycle factory.** `build_worker_lifecycle(*, settings, consumer_factory, close_session_factory=False, log_consumer_errors=False)`
+**Lifecycle factory.** `build_worker_lifecycle(*, settings, consumer_factory, close_session_factory=False)`
 returns the `(on_startup, on_shutdown)` pair. `on_startup` creates the DB session factory from
 `settings.database_url`, stores it and `settings` in the ARQ `ctx`, and launches
-`consumer_factory(session_factory, settings)` as the stream-consumer task. `on_shutdown`
+`consumer_factory(session_factory, settings)` as the stream-consumer task, started with
+`core_shared.background_tasks.start_logged_task` so a consumer that crashes is logged the moment
+it dies rather than only at shutdown. `on_shutdown`
 cancels and reaps that task (handling `CancelledError`, and surfacing a crash even for an
 already-completed task) and, when `close_session_factory` is set, disposes the session
 factory's bound engine (releasing the connection pool — an `async_sessionmaker` has no `close`
-of its own). The per-worker variants are folded in as options: `log_consumer_errors` attaches a
-done-callback that logs unhandled consumer exceptions in real time (strava).
+of its own).
+
+**Consumer startup.** `StreamConsumer.start` creates its consumer group inside its read loop,
+the same loop that logs and retries every other Redis failure. A worker or backend that starts
+while Redis is down or still loading its dataset (`BusyLoadingError`) therefore keeps retrying
+and begins consuming once Redis answers, instead of losing the consumer until the next restart.
+`Stream consumer started` is logged only once the group exists. The backend starts all of its
+background tasks (relay, sweepers, consumers) with `start_logged_task` too.
 
 ```python
 # In a worker's ARQ worker module

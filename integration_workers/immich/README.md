@@ -94,9 +94,7 @@ class WorkerSettings(SharedARQWorkerSettings, WorkerSettingsBase):
         process_contact_event,
         reconcile_in_progress_parents,  # shared fan-out reconciler (ITER14-003)
     ]
-    # Both from build_worker_lifecycle(
-    #     close_session_factory=False, log_consumer_errors=True
-    # )
+    # Both from build_worker_lifecycle(close_session_factory=False)
     on_startup = _on_startup
     on_shutdown = _on_shutdown
     redis_settings = redis_settings_from_url(settings.redis_url)

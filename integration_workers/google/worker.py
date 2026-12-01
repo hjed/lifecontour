@@ -166,13 +166,11 @@ async def _run_stream_consumer(session_factory: Any, worker_settings: Any) -> No
 
 # Shared lifecycle: build the database session factory, launch the stream
 # consumer, and on shutdown cancel/reap it and dispose the session factory's
-# engine (google closes the session factory; it does not log consumer errors
-# via a done-callback).
+# engine (google closes the session factory).
 _on_startup, _on_shutdown = build_worker_lifecycle(
     settings=settings,
     consumer_factory=_run_stream_consumer,
     close_session_factory=True,
-    log_consumer_errors=False,
 )
 
 

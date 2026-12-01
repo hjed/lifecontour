@@ -23,7 +23,7 @@ import pytest
 from arq import cron
 from pydantic import SecretStr
 
-from core_shared import worker_arq
+from core_shared import background_tasks, worker_arq
 from core_shared.worker_arq import (
     DEFAULT_HEALTH_CHECK_INTERVAL,
     DEFAULT_JOB_TIMEOUT,
@@ -334,13 +334,16 @@ class TestBuildWorkerLifecycle:
 
         await on_shutdown(ctx)  # must not raise
 
-    async def test_done_callback_logs_consumer_error(
+    async def test_consumer_failure_logged_when_it_dies_and_again_at_shutdown(
         self, patched_session_factory: Mock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """With log_consumer_errors, a crashing consumer is logged via callback."""
+        """A crashing consumer is logged as soon as it dies, then reaped and
+        surfaced again at shutdown."""
         settings = _make_settings()
-        mock_logger = Mock()
-        monkeypatch.setattr(worker_arq, "logger", mock_logger)
+        realtime_logger = Mock()
+        shutdown_logger = Mock()
+        monkeypatch.setattr(background_tasks, "logger", realtime_logger)
+        monkeypatch.setattr(worker_arq, "logger", shutdown_logger)
 
         async def consumer_factory(sf: Any, s: BaseWorkerSettings) -> None:
             raise RuntimeError("consumer boom")
@@ -348,50 +351,20 @@ class TestBuildWorkerLifecycle:
         on_startup, on_shutdown = build_worker_lifecycle(
             settings=settings,
             consumer_factory=consumer_factory,
-            log_consumer_errors=True,
         )
 
         ctx: dict[str, Any] = {}
         await on_startup(ctx)
-        # Let the task fail and the done-callback fire.
         with pytest.raises(RuntimeError):
             await ctx["stream_consumer_task"]
         await asyncio.sleep(0)  # allow the done-callback to run
 
-        assert mock_logger.error.called
+        realtime_logger.error.assert_called_once()
+        assert realtime_logger.error.call_args.kwargs["task_name"] == "Stream consumer"
+        shutdown_logger.error.assert_not_called()
+
         await on_shutdown(ctx)
-
-    async def test_failure_not_logged_in_real_time_then_surfaced_at_shutdown(
-        self, patched_session_factory: Mock, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Without log_consumer_errors there is no real-time callback, but a
-        crashed consumer is still reaped and surfaced at shutdown — not swallowed.
-        """
-        settings = _make_settings()
-        mock_logger = Mock()
-        monkeypatch.setattr(worker_arq, "logger", mock_logger)
-
-        async def consumer_factory(sf: Any, s: BaseWorkerSettings) -> None:
-            raise RuntimeError("consumer boom")
-
-        on_startup, on_shutdown = build_worker_lifecycle(
-            settings=settings,
-            consumer_factory=consumer_factory,
-            log_consumer_errors=False,
-        )
-
-        ctx: dict[str, Any] = {}
-        await on_startup(ctx)
-        with pytest.raises(RuntimeError):
-            await ctx["stream_consumer_task"]  # deterministically complete it
-        await asyncio.sleep(0)  # allow any (absent) callback a chance to run
-
-        # No done-callback was attached, so nothing is logged in real time.
-        mock_logger.error.assert_not_called()
-
-        # Shutdown reaps the already-failed task and surfaces the error.
-        await on_shutdown(ctx)
-        mock_logger.error.assert_called()
+        shutdown_logger.error.assert_called_once()
 
     async def test_shutdown_closes_session_factory_when_requested(
         self, patched_session_factory: Mock

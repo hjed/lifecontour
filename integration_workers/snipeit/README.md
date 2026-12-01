@@ -286,9 +286,7 @@ class WorkerSettings(SharedARQWorkerSettings, WorkerSettingsBase):
         *generate_cron_jobs(periodic_checkin_all_snipeit_accounts, ...),
         *generate_reconciliation_cron(reconcile_in_progress_parents),
     ]
-    # Both from build_worker_lifecycle(
-    #     close_session_factory=False, log_consumer_errors=True
-    # )
+    # Both from build_worker_lifecycle(close_session_factory=False)
     on_startup = _on_startup
     on_shutdown = _on_shutdown
     redis_settings = redis_settings_from_url(settings.redis_url)

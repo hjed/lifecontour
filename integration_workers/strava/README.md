@@ -58,7 +58,7 @@ class StravaWorkerSettings(SharedARQWorkerSettings, WorkerSettingsBase):
         reconcile_in_progress_parents,  # shared fan-out reconciler (ITER14-003)
         func(backfill_strava_elapsed_durations, timeout=3600),  # one-off
     ]
-    # build_worker_lifecycle(log_consumer_errors=True), then enqueue the
+    # build_worker_lifecycle(close_session_factory=False), then enqueue the
     # duration backfill (see below)
     on_startup = _on_startup_with_backfill
     on_shutdown = _on_shutdown
