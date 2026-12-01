@@ -47,6 +47,7 @@
 
 'use client';
 
+import { TaskDetailsSheet } from '@/components/tasks/TaskDetailsSheet';
 import { Ban, Check, RotateCcw, Trash2 } from 'lucide-react';
 import {
   AlertDialog,
@@ -175,6 +176,8 @@ export function JournalTaskActions({
           disabled={writing}
         />
       )}
+
+      <TaskDetailsSheet task={task} disabled={writing} />
 
       <AlertDialog>
         <AlertDialogTrigger asChild>

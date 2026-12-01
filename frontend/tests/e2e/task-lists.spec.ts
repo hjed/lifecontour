@@ -28,13 +28,17 @@ import {
   openListActions,
   openListForm,
   openTaskTexts,
+  openTaskDetails,
   openTasksRegion,
   reopenTask,
+  submitTaskDetails,
   taskCheckbox,
+  taskDetailsTrigger,
   taskTextButton,
   taskTextEditor,
   waitForCardsReady,
 } from './utils/task-lists';
+import { chooseDueJournal } from './utils/retarget-dialog';
 
 /**
  * Task lists in the web app: the Tasks overview, `/tasks`, and the list page,
@@ -252,6 +256,8 @@ test.describe('Task list page', () => {
     await taskCheckbox(page, first.text).focus();
     await page.keyboard.press('Tab');
     await expect(taskTextButton(page, first.text)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(taskDetailsTrigger(page, first.text)).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(taskCheckbox(page, second.text)).toBeFocused();
     await page.keyboard.press('Space');
@@ -1174,6 +1180,171 @@ test.describe('Tasks overview', () => {
       await expect(
         page.getByRole('dialog', { name: 'New list' })
       ).toBeVisible();
+    });
+  });
+});
+
+/**
+ * The task details panel, opened from a list task's row.
+ *
+ * Days are whole UTC days well ahead of today: the E2E user has no timezone,
+ * so the server's "today" is UTC's, and a day near midnight could be refused.
+ */
+test.describe('Task details', () => {
+  const tenDaysAhead = () => utcDayOffset(10).slice(0, 10);
+
+  function taskRow(page: Page, taskId: string): Locator {
+    return openTasksRegion(page).getByTestId(`task-row-${taskId}`);
+  }
+
+  async function expectDetailsShown(row: Locator, day: string): Promise<void> {
+    await expect(
+      row.getByTestId('task-row-due-date').locator('time')
+    ).toHaveAttribute('datetime', day);
+    await expect(row.getByRole('img', { name: 'Flagged' })).toBeVisible();
+    await expect(row.getByTestId('task-row-icon')).toHaveText('Tent icon');
+  }
+
+  test('sets a due day, the flag and an icon, kept after a reload', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Hut trip'));
+    const task = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Pack the tent'),
+    });
+    const day = tenDaysAhead();
+
+    await gotoTaskList(page, list.id);
+    const panel = await openTaskDetails(
+      page,
+      taskDetailsTrigger(page, task.text)
+    );
+    await panel.getByRole('button', { name: 'On a date' }).click();
+    await panel.getByLabel('Due date').fill(day);
+    await panel.getByRole('switch', { name: 'Flag' }).click();
+    await panel.getByRole('radio', { name: 'Tent' }).click();
+    await submitTaskDetails(page);
+
+    await expectDetailsShown(taskRow(page, task.id), day);
+    await page.reload();
+    await expect(openTaskTexts(page)).toHaveText([task.text]);
+    await expectDetailsShown(taskRow(page, task.id), day);
+  });
+
+  test('moves a dated task into a journal, then leaves it undated', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Club'));
+    const journal = await data.createFutureJournal({
+      title: unique('Club night'),
+      exactTitle: true,
+      daysAhead: 12,
+    });
+    const task = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Bring the projector'),
+      dueDate: tenDaysAhead(),
+    });
+
+    await gotoTaskList(page, list.id);
+    const trigger = taskDetailsTrigger(page, task.text);
+    let panel = await openTaskDetails(page, trigger);
+    await panel.getByRole('button', { name: 'In a journal' }).click();
+    await chooseDueJournal(panel, journal);
+    await submitTaskDetails(page);
+
+    const row = taskRow(page, task.id);
+    await expect(row.getByTestId('task-row-due-journal')).toContainText(
+      journal.title
+    );
+    await expect(row.getByTestId('task-row-due-date')).toHaveCount(0);
+
+    panel = await openTaskDetails(page, trigger);
+    await expect(panel.getByText(/^Currently due in/)).toContainText(
+      journal.title
+    );
+    await panel.getByRole('button', { name: 'No date' }).click();
+    await submitTaskDetails(page);
+
+    await expect(row.getByTestId('task-row-due-journal')).toHaveCount(0);
+    await page.reload();
+    await expect(taskRow(page, task.id)).toBeVisible();
+    await expect(
+      taskRow(page, task.id).getByTestId('task-row-due-journal')
+    ).toHaveCount(0);
+    await expect(
+      taskRow(page, task.id).getByTestId('task-row-due-date')
+    ).toHaveCount(0);
+  });
+
+  test('cancels a task, which then waits under Completed', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Errands'));
+    const task = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Return the drill'),
+    });
+    const next = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Post the parcel'),
+    });
+
+    await gotoTaskList(page, list.id);
+    await openTaskDetails(page, taskDetailsTrigger(page, task.text));
+    await submitTaskDetails(page, 'Cancel task');
+
+    await expect(taskCheckbox(page, task.text)).toBeHidden();
+    await expect(taskCheckbox(page, next.text)).toBeFocused();
+    await expandCompleted(page, 1);
+    const closed = completedRegion(page).getByTestId(`task-row-${task.id}`);
+    await expect(closed).toContainText(task.text);
+    await expect(closed).toContainText('Cancelled');
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('fits without sideways scroll and keeps 44px targets', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Shed'));
+      const day = tenDaysAhead();
+      const task = await data.createListTask({
+        taskListId: list.id,
+        text: `${'Supercalifragilisticexpialidocious'.repeat(3)}${crypto.randomUUID().slice(0, 8)}`,
+        dueDate: day,
+      });
+
+      await gotoTaskList(page, list.id);
+      const trigger = taskDetailsTrigger(page, task.text);
+      await expectTouchTarget(trigger);
+      const panel = await openTaskDetails(page, trigger);
+      await expect(panel.getByLabel('Due date')).toHaveValue(day);
+
+      await expectNoHorizontalScroll(page);
+      await expectTouchTarget(panel.getByRole('button', { name: 'Close' }));
+      for (const kind of ['No date', 'On a date', 'In a journal']) {
+        await expectTouchTarget(panel.getByRole('button', { name: kind }));
+      }
+      await expectTouchHitArea(panel.getByRole('switch', { name: 'Flag' }));
+      await expectTouchTarget(panel.getByRole('button', { name: 'Save' }));
+      await expectTouchTarget(
+        panel.getByRole('button', { name: 'Cancel task' })
+      );
     });
   });
 });
