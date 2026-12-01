@@ -2,6 +2,9 @@
 const nextConfig = {
   reactStrictMode: false, // Required for react-leaflet (Map container is already initialized)
   typedRoutes: true,
+  // The phone tab bar fills the bottom edge, where the dev indicator sat over
+  // its Home tab. Compile and runtime errors still surface without it.
+  devIndicators: false,
 
   // Enable standalone output for Docker (disabled on Windows due to symlink
   // issues). NEXT_OUTPUT_STANDALONE=false opts out for builds that will be

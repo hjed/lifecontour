@@ -3895,6 +3895,7 @@ No E2E: no UI.
 
 #### Phase 6: Bottom tab bar
 
+**Status:** 🚧 In progress — two stacked PRs: the tab bar (five tabs, More opening the existing sheet, current section, spacer, safe areas), then hiding while typing and the design sync.
 **Prerequisites:** ITER21-002 Phase 7.
 **Estimated diff:** ~200 production → **~1,000 tracked**
 

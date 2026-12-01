@@ -4,7 +4,12 @@
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { usePathname } from 'next/navigation';
-import { Sidebar, DesktopSidebar, MobileSidebar } from '../Sidebar';
+import {
+  Sidebar,
+  DesktopSidebar,
+  MobileSidebar,
+  NavigationSheet,
+} from '../Sidebar';
 import { useTags } from '@/lib/api/contacts';
 
 // Mock Next.js navigation
@@ -280,6 +285,22 @@ describe('Sidebar Components', () => {
       await waitFor(() => {
         expect(screen.queryByText('Navigation')).not.toBeInTheDocument();
       });
+    });
+  });
+
+  describe('NavigationSheet', () => {
+    it('opens the navigation sheet from the trigger it is given', async () => {
+      render(
+        <NavigationSheet trigger={<button type='button'>Open it</button>} />
+      );
+
+      const trigger = screen.getByRole('button', { name: 'Open it' });
+      expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+      fireEvent.click(trigger);
+
+      const sheet = await screen.findByRole('dialog', { name: 'Navigation' });
+      expect(sheet).toHaveTextContent('Favourites');
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
     });
   });
 
