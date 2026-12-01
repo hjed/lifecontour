@@ -280,7 +280,6 @@ _on_startup, _on_shutdown = build_worker_lifecycle(
     settings=settings,
     consumer_factory=_run_stream_consumer,
     close_session_factory=False,   # True only if you must dispose the engine on shutdown
-    log_consumer_errors=True,      # log consumer crashes in real time
 )
 
 

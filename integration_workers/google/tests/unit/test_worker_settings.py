@@ -156,10 +156,8 @@ class TestGoogleLifecycleDelegation:
 
         mock_factory.assert_called_once()
         call = mock_factory.call_args
-        # Google closes the session factory on shutdown and does NOT attach the
-        # real-time consumer-error done-callback.
+        # Google closes the session factory on shutdown.
         assert call.kwargs["close_session_factory"] is True
-        assert call.kwargs["log_consumer_errors"] is False
         assert callable(call.kwargs["consumer_factory"])
         assert worker.GoogleWorkerSettings.on_startup is startup
         assert worker.GoogleWorkerSettings.on_shutdown is shutdown

@@ -188,7 +188,6 @@ class TestSnipeItLifecycleDelegation:
         mock_factory.assert_called_once()
         call = mock_factory.call_args
         assert call.kwargs["close_session_factory"] is False
-        assert call.kwargs["log_consumer_errors"] is True
         assert callable(call.kwargs["consumer_factory"])
         assert worker.WorkerSettings.on_startup is startup
         assert worker.WorkerSettings.on_shutdown is shutdown

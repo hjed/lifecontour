@@ -167,25 +167,20 @@ class StreamConsumer:
         self._running = True
 
     async def start(self) -> None:
-        """Create consumer group and begin the read loop.
+        """Run the read loop until ``stop()`` is called or the task is cancelled.
 
-        The loop alternates between reading new events and retrying
-        stale pending entries until ``stop()`` is called or the task
-        is cancelled.
+        Each pass first ensures the consumer group (until that succeeds once),
+        then reads new events and retries stale pending entries. A failure at
+        any point, including Redis being down or still loading its dataset at
+        startup, is logged and retried on the next pass instead of ending the
+        consumer.
         """
-        await self._stream_client.ensure_consumer_group(
-            self._stream_name, self._group_name, start_id=self._group_start_id
-        )
-
-        logger.info(
-            "Stream consumer started",
-            group=self._group_name,
-            consumer=self._consumer_name,
-            patterns=self._event_type_patterns,
-        )
-
+        group_ready = False
         while self._running:
             try:
+                if not group_ready:
+                    await self._ensure_group()
+                    group_ready = True
                 await self._process_batch()
                 await self._retry_pending()
             except asyncio.CancelledError:
@@ -203,6 +198,17 @@ class StreamConsumer:
                     exc_info=True,
                 )
                 await asyncio.sleep(1)
+
+    async def _ensure_group(self) -> None:
+        await self._stream_client.ensure_consumer_group(
+            self._stream_name, self._group_name, start_id=self._group_start_id
+        )
+        logger.info(
+            "Stream consumer started",
+            group=self._group_name,
+            consumer=self._consumer_name,
+            patterns=self._event_type_patterns,
+        )
 
     def stop(self) -> None:
         """Signal the consumer to stop reading."""

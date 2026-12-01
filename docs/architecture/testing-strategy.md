@@ -49,8 +49,8 @@ rather than raw class attributes — this surfaces what arq actually consumes (e
 - **Settings unit tests** verify the migrated `WorkerSettings` exposes the expected
   `functions`, `queue_name`, redis settings, and documented overrides, and that lifecycle
   hooks delegate to `build_worker_lifecycle` (asserted by patching
-  `core_shared.build_worker_lifecycle` and checking the `close_session_factory` /
-  `log_consumer_errors` options and the consumer factory wiring). They also assert the
+  `core_shared.build_worker_lifecycle` and checking the `close_session_factory` option and the
+  consumer factory wiring). They also assert the
   duplicated `_parse_redis_url`/`_generate_cron_jobs`/`startup`/`shutdown` helpers are gone.
 - **Lifecycle integration tests** (`tests/integration/test_worker_lifecycle_integration.py`)
   exercise the factory's `on_startup`/`on_shutdown` against real Redis + Postgres: startup

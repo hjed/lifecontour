@@ -5,12 +5,23 @@ Tests the abstract consumer with consumer group creation, event filtering,
 acknowledgement, and retry logic.
 """
 
+from collections.abc import Awaitable, Callable
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from core_shared.stream_client import StreamClient, StreamEvent
 
 from app.infrastructure.events.stream_consumer import StreamConsumer
+
+
+def _stop_after_first_read(
+    consumer: StreamConsumer,
+) -> Callable[..., Awaitable[list[StreamEvent]]]:
+    async def read_events(**_: object) -> list[StreamEvent]:
+        consumer.stop()
+        return []
+
+    return read_events
 
 
 class ConcreteConsumer(StreamConsumer):
@@ -104,8 +115,7 @@ class TestStreamConsumer:
         needs. Only a group whose first start would replay an untrimmed history
         to no purpose opts out — see ``SummaryInvalidationConsumer``.
         """
-        # Start and immediately stop
-        consumer.stop()
+        mock_stream_client.read_events.side_effect = _stop_after_first_read(consumer)
         await consumer.start()
 
         mock_stream_client.ensure_consumer_group.assert_called_once_with(
@@ -241,11 +251,10 @@ class TestStreamConsumer:
         mock_stream_client: MagicMock,
     ) -> None:
         """Test stop() sets running flag to False, loop exits."""
-        consumer.stop()
-        # start() should return quickly since _running is False
+        mock_stream_client.read_events.side_effect = _stop_after_first_read(consumer)
         await consumer.start()
 
-        # ensure_consumer_group should still be called
+        mock_stream_client.read_events.assert_awaited_once()
         mock_stream_client.ensure_consumer_group.assert_called_once()
 
     @pytest.mark.asyncio

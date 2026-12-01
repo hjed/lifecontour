@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Final
 
 import structlog
+from core_shared.background_tasks import start_logged_task
 from core_shared.product import PRODUCT_NAME, PRODUCT_TAGLINE
 from core_shared.telemetry import setup_telemetry
 from dishka.integrations.fastapi import setup_dishka
@@ -120,18 +121,20 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                 )
 
         # Start attendance transition background task (hourly)
-        attendance_task = asyncio.create_task(
-            run_attendance_transition_loop(container, interval_seconds=3600)
+        attendance_task = start_logged_task(
+            run_attendance_transition_loop(container, interval_seconds=3600),
+            "Attendance transition",
         )
         logger.info("Attendance transition background task started")
 
         # Restore contacts the search index has lost. Backgrounded so that a
         # slow or unavailable MeiliSearch cannot hold up startup.
-        search_backfill_task = asyncio.create_task(
+        search_backfill_task = start_logged_task(
             run_contact_search_backfill_loop(
                 container,
                 interval_seconds=settings.search_backfill_interval_seconds,
-            )
+            ),
+            "Contact search backfill",
         )
         logger.info("Contact search backfill background task started")
 
@@ -139,13 +142,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         from core_shared.stream_client import StreamClient
 
         stream_client = await container.get(StreamClient)
-        relay_task = asyncio.create_task(
+        relay_task = start_logged_task(
             run_outbox_relay_loop(
                 stream_client,
                 stream_name=settings.stream_name,
                 batch_size=settings.stream_relay_batch_size,
                 interval_seconds=settings.stream_relay_poll_interval,
-            )
+            ),
+            "Outbox relay",
         )
         logger.info(
             "Outbox relay background task started",
@@ -157,12 +161,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             run_summary_refresh_sweep_loop,
         )
 
-        sweeper_task = asyncio.create_task(
+        sweeper_task = start_logged_task(
             run_summary_refresh_sweep_loop(
                 buffer_seconds=settings.summary_refresh_buffer_seconds,
                 batch_size=settings.summary_refresh_sweep_batch_size,
                 interval_seconds=settings.summary_refresh_sweep_interval,
-            )
+            ),
+            "Summary refresh sweeper",
         )
         logger.info(
             "Summary refresh sweeper background task started",
@@ -179,9 +184,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             stream_client=stream_client,
             stream_name=settings.stream_name,
         )
-        search_consumer_task = asyncio.create_task(search_consumer.start())
+        search_consumer_task = start_logged_task(
+            search_consumer.start(), "Search indexer consumer"
+        )
         logger.info(
-            "Search indexer consumer started",
+            "Search indexer consumer launched",
             group="search-indexer",
             stream=settings.stream_name,
         )
@@ -191,9 +198,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             container=container,
             stream_name=settings.stream_name,
         )
-        summary_consumer_task = asyncio.create_task(summary_consumer.start())
+        summary_consumer_task = start_logged_task(
+            summary_consumer.start(), "Summary generator consumer"
+        )
         logger.info(
-            "Summary generator consumer started",
+            "Summary generator consumer launched",
             group="summary-generator",
             stream=settings.stream_name,
         )
@@ -209,9 +218,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             settings=settings,
             stream_name=settings.stream_name,
         )
-        inbound_consumer_task = asyncio.create_task(inbound_consumer.start())
+        inbound_consumer_task = start_logged_task(
+            inbound_consumer.start(), "Inbound event consumer"
+        )
         logger.info(
-            "Inbound event consumer started",
+            "Inbound event consumer launched",
             group="inbound-processor",
             stream=settings.stream_name,
         )
@@ -225,9 +236,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             stream_client=stream_client,
             stream_name=settings.stream_name,
         )
-        history_consumer_task = asyncio.create_task(history_consumer.start())
+        history_consumer_task = start_logged_task(
+            history_consumer.start(), "History projection consumer"
+        )
         logger.info(
-            "History projection consumer started",
+            "History projection consumer launched",
             group="history-projection",
             stream=settings.stream_name,
         )
@@ -243,9 +256,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             stream_client=stream_client,
             stream_name=settings.stream_name,
         )
-        invalidation_consumer_task = asyncio.create_task(invalidation_consumer.start())
+        invalidation_consumer_task = start_logged_task(
+            invalidation_consumer.start(), "Summary invalidation consumer"
+        )
         logger.info(
-            "Summary invalidation consumer started",
+            "Summary invalidation consumer launched",
             group="summary-invalidation",
             stream=settings.stream_name,
         )

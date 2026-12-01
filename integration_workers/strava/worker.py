@@ -931,13 +931,12 @@ async def _run_stream_consumer(session_factory: Any, worker_settings: Any) -> No
 
 
 # Shared lifecycle: build the database session factory, launch the stream
-# consumer, and on shutdown cancel/reap it. Strava logs consumer errors in real
-# time (done-callback) and does not close the session factory on shutdown.
+# consumer, and on shutdown cancel/reap it. Strava does not close the session
+# factory on shutdown.
 _on_startup, _on_shutdown = build_worker_lifecycle(
     settings=settings,
     consumer_factory=_run_stream_consumer,
     close_session_factory=False,
-    log_consumer_errors=True,
 )
 
 

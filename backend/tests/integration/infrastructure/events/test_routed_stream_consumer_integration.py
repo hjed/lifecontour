@@ -10,6 +10,7 @@ Uses the real-Redis fixtures from this directory's ``conftest.py``
 (``stream_client``, ``redis_client``, ``test_stream_name``).
 """
 
+import asyncio
 import uuid
 
 import pytest
@@ -162,3 +163,51 @@ class TestRoutedStreamConsumerIntegration:
         assert len(attempts) == 2
         pending_after_retry = await redis_client.xpending(test_stream_name, GROUP_NAME)
         assert pending_after_retry["pending"] == 0
+
+
+class TestStreamConsumerStartIntegration:
+    """``start()`` against a real Redis owns its group setup."""
+
+    @pytest.mark.asyncio
+    async def test_start_creates_its_group_and_handles_events(
+        self,
+        test_stream_name: str,
+        stream_client: StreamClient,
+        redis_client: Redis,
+    ) -> None:
+        """With no stream or group yet, ``start()`` creates the group and the
+        consumer handles and acks a published event (the 5s timeout fails the
+        test if the ack never lands)."""
+        handled = asyncio.Event()
+
+        async def handle_contact(_: StreamEvent) -> None:
+            handled.set()
+
+        consumer = _build_consumer(
+            stream_client,
+            test_stream_name,
+            [EventRoute("ContactCreated", handle_contact)],
+        )
+        task = asyncio.create_task(consumer.start())
+        try:
+            await stream_client.publish(
+                stream_name=test_stream_name,
+                event_id=f"evt-{uuid.uuid4().hex[:8]}",
+                event_type="ContactCreated",
+                aggregate_id=42,
+                event_data={"contact_id": 42},
+                occurred_at="2024-01-01T12:00:00Z",
+            )
+            async with asyncio.timeout(5):
+                await handled.wait()
+                while (await redis_client.xpending(test_stream_name, GROUP_NAME))[
+                    "pending"
+                ]:
+                    await asyncio.sleep(0.05)
+        finally:
+            consumer.stop()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+        groups = await redis_client.xinfo_groups(test_stream_name)
+        assert [group["name"] for group in groups] == [GROUP_NAME.encode()]
