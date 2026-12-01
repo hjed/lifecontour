@@ -789,13 +789,15 @@ class TestATaskChangeFollowsItsDueJournal:
         assert _invalidated(summary_repo) == {(USER_ID, TODAY, TODAY)}
 
     @pytest.mark.asyncio
-    async def test_completing_an_overdue_due_date_list_task_makes_today_stale(
+    async def test_completing_an_overdue_due_date_list_task_makes_its_day_and_today_stale(
         self,
         service: DailySummaryInvalidationService,
         task_repo: AsyncMock,
         summary_repo: AsyncMock,
     ) -> None:
-        """Otherwise the briefing calls a ticked-off chore outstanding all day."""
+        """Otherwise the briefing calls a ticked-off chore outstanding all day,
+        and the summary of the day it was due goes on reporting it undone.
+        """
         task_repo.find_by_id.return_value = Task(
             id=5,
             user_id=USER_ID,
@@ -815,7 +817,10 @@ class TestATaskChangeFollowsItsDueJournal:
             },
         )
 
-        assert _invalidated(summary_repo) == {(USER_ID, TODAY, TODAY)}
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 25), datetime.date(2026, 4, 25)),
+            (USER_ID, TODAY, TODAY),
+        }
 
     @pytest.mark.asyncio
     async def test_completing_a_list_task_overdue_in_an_ended_journal_makes_today_stale(

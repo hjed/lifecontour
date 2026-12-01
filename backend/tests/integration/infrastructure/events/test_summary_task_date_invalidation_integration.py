@@ -247,7 +247,7 @@ class TestTickingTasksOff:
         assert generation_counter.assemble.await_count == 1
 
     @pytest.mark.asyncio
-    async def test_ticking_off_an_overdue_list_chore_marks_today_stale(
+    async def test_ticking_off_an_overdue_list_chore_marks_its_day_and_today_stale(
         self,
         task_service: TaskService,
         summary_repo: SqlJournalDailySummaryRepository,
@@ -255,20 +255,25 @@ class TestTickingTasksOff:
         stream_client: StreamClient,
         test_stream_name: str,
     ) -> None:
-        """Today's briefing names an overdue list task, which has no due journal.
+        """Today's briefing and the summary of the day it was due both name it.
 
-        Left fresh, the briefing would call the chore outstanding all day.
+        Left fresh, the briefing would call the chore outstanding all day, and
+        the day it was due would go on reporting it undone. The day between
+        names it on neither, so it is left alone.
         """
         today = _today()
+        due_day = today - timedelta(days=2)
+        day_between = today - timedelta(days=1)
         list_id = await seed_task_list_id(async_connection, user_id=USER_ID)
         task_id = await create_list_task(
             async_connection,
             task_list_id=list_id,
-            due_date=today - timedelta(days=2),
+            due_date=due_day,
             text="put the bins out",
             user_id=USER_ID,
         )
-        await _seed_generated_summary(summary_repo, today)
+        for day in (due_day, day_between, today):
+            await _seed_generated_summary(summary_repo, day)
 
         await task_service.update_task(
             user_id=USER_ID,
@@ -281,6 +286,8 @@ class TestTickingTasksOff:
         )
 
         assert await _status_on(summary_repo, today) == SummaryStatus.PENDING
+        assert await _status_on(summary_repo, due_day) == SummaryStatus.PENDING
+        assert await _status_on(summary_repo, day_between) == SummaryStatus.GENERATED
 
     @pytest.mark.asyncio
     async def test_an_explicit_regeneration_still_forces_one(
