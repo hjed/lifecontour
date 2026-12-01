@@ -38,7 +38,7 @@ Repo-specific gotchas for future syncs. Read this before re-running.
 
   ```sh
   (cd .ds-sync && npm i esbuild ts-morph @types/react \
-     @tailwindcss/cli@4.3.3 playwright@1.61.1)
+     @tailwindcss/cli@4.3.5 playwright@1.61.1)
   ```
 
   - `@tailwindcss/cli` — `prepare.mjs` runs it from
@@ -52,6 +52,14 @@ Repo-specific gotchas for future syncs. Read this before re-running.
     (1.61.1 → chromium 1228) so no ~200 MB download is needed. `npm`'s
     `allow-scripts` warning about esbuild's blocked postinstall is harmless —
     the platform binary package still works.
+
+## Target: a Design System artifact
+
+The design system moved from claude.ai/design (`projectId` in the config) to
+the Design System artifact **Personal Management System**; `artifact.json`
+names it. The first sync to it found no `_ds_sync.json` record, so every
+component was re-captured and graded from scratch. Later syncs anchor on that
+record and grade only what changed.
 
 ## Scope
 
@@ -222,8 +230,25 @@ Everything else falls through to the real `fetch`.
   to render `FormMessage` + `aria-invalid` statically; a resolver needs a submit.
 - **`Command`**: use `shouldFilter={false}` — matches the product (MeiliSearch
   ranks server-side) and makes the render deterministic.
+- **A `CommandItem` row with trailing detail needs a `flex-1` label.** The Vega
+  `CommandItem` always appends a hidden check icon with `ml-auto` (hidden only
+  when the row holds a `CommandShortcut`), so a plain trailing
+  `<span className='ml-auto'>` splits the free space with it and floats
+  mid-row. Wrap the label in `<span className='flex-1'>`; use `CommandShortcut`
+  only for key chords (it adds `tracking-widest`).
 - **Grep the compiled CSS with the escaped form.** `grep 'sm:grid-cols-3'`
   returns 0 for a class that IS present — it is stored as `.sm\:grid-cols-3`.
+
+## The app font
+
+The cards render in Tailwind's default `font-sans` system stack (Roboto on
+Linux capture), not Inter, and that is **faithful to the app**: `layout.tsx`
+puts `inter.className` on `<body>`, but the `font-sans` wrapper div directly
+inside it resets the family to the system stack, so Inter is loaded and never
+used. Upstream, not a sync artefact — if the app is fixed to use Inter (e.g. an
+Inter `--font-sans` in `@theme`), the next sync must ship the font too
+(`cfg.extraFonts` or the Google Fonts `@import` the artifact page allows).
+Sonner's `Toaster` uses its own system-ui stack, so it looks slightly different.
 
 ## Known render warns
 
@@ -314,9 +339,16 @@ moved, which is why `canary` is `null` and no `[SPOT_CHECK]` sheets appear.
   would need adding to the shim.
 - **The safelist is hand-maintained.** New semantic tokens added to
   `@theme inline` won't reach the design agent until listed in `preview.css`.
-- **`prepare.mjs` pins the Tailwind CLI to 4.3.3 in `.ds-sync/`.** If the repo's
-  `tailwindcss` version moves, bump the CLI to match or the compiled output can
-  drift from what `next build` produces.
+- **The Tailwind CLI in `.ds-sync/` must match the app's `tailwindcss`** (4.3.5
+  as of the first artifact sync; it was 4.3.3 before). Install it as
+  `@tailwindcss/cli@<node_modules/tailwindcss version>` or the compiled output
+  can drift from what `next build` produces.
+- **The declaration pass fails on any exported function whose inferred type
+  names an unexported type** (TS4058). The first artifact sync hit it on
+  `useUpdateTask` → `TaskChanges` and exported the interface; a new hook with
+  the same shape will stop `prepare.mjs` the same way — export the type.
+- **`NewDialog`'s card is sized for the Task panel's _On a list_ form**
+  (`820x1100`). If that form grows, its footer is the first thing to clip.
 - Preview cards that drive real controls (`MobileSidebar`, `UserMenu`,
   `ActivityItem`, `ContextMenu`) depend on current DOM structure and Radix event
   semantics; they are the first to break on a Radix upgrade.
