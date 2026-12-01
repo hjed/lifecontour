@@ -15,9 +15,12 @@ export function moreTab(page: Page): Locator {
   return tabBar(page).getByRole('button', { name: 'More', exact: true });
 }
 
-/** The sections the bar marks as the current one. */
+/**
+ * The sections the bar marks as the current one: `aria-current="page"` on a
+ * section's root, `"true"` on a page inside it.
+ */
 export function currentTabs(page: Page): Locator {
-  return tabBar(page).locator('[aria-current="page"]');
+  return tabBar(page).locator('[aria-current]');
 }
 
 /** Assert `name` is the one section the bar marks as current. */
@@ -26,7 +29,10 @@ export async function expectCurrentSection(
   name: SectionTabName
 ): Promise<void> {
   await expect(currentTabs(page)).toHaveCount(1);
-  await expect(sectionTab(page, name)).toHaveAttribute('aria-current', 'page');
+  await expect(sectionTab(page, name)).toHaveAttribute(
+    'aria-current',
+    /^(page|true)$/
+  );
 }
 
 /**

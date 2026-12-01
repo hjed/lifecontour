@@ -17,7 +17,13 @@ import { useAuth } from '@/lib/auth/AuthProvider';
 import { cn } from '@/lib/utils';
 
 import { NavigationSheet } from '../Sidebar';
-import { BOTTOM_TABS, activeTabId, type BottomTab } from './tabs';
+import {
+  BOTTOM_TABS,
+  activeTabId,
+  type BottomTab,
+  type SectionTab,
+  type SectionTabId,
+} from './tabs';
 
 const TAB_CLASSES =
   'relative flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-xs font-medium transition-colors focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset';
@@ -30,6 +36,19 @@ function TabContent({ tab }: { readonly tab: BottomTab }) {
       {tab.label}
     </>
   );
+}
+
+/**
+ * `page` on the section's own root, `true` anywhere under it: on a journal's
+ * page the Journals tab marks the current section, not the current page.
+ */
+function currentMark(
+  tab: SectionTab,
+  current: SectionTabId | null,
+  pathname: string | null
+): 'page' | 'true' | undefined {
+  if (current !== tab.id) return undefined;
+  return pathname === tab.href ? 'page' : 'true';
 }
 
 export function BottomTabBar() {
@@ -57,12 +76,13 @@ export function BottomTabBar() {
               {tab.kind === 'link' ? (
                 <Link
                   href={tab.href}
-                  aria-current={current === tab.id ? 'page' : undefined}
+                  aria-current={currentMark(tab, current, pathname)}
+                  data-current={current === tab.id || undefined}
                   className={cn(
                     TAB_CLASSES,
                     'text-muted-foreground hover:text-foreground',
-                    'aria-[current=page]:text-primary aria-[current=page]:font-semibold',
-                    'aria-[current=page]:before:bg-primary aria-[current=page]:before:absolute aria-[current=page]:before:inset-x-4 aria-[current=page]:before:top-0 aria-[current=page]:before:h-0.5 aria-[current=page]:before:rounded-full'
+                    'data-current:text-primary data-current:font-semibold',
+                    'data-current:before:bg-primary data-current:before:absolute data-current:before:inset-x-4 data-current:before:top-0 data-current:before:h-0.5 data-current:before:rounded-full'
                   )}
                 >
                   <TabContent tab={tab} />

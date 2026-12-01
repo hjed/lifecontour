@@ -85,18 +85,20 @@ describe('BottomTabBar', () => {
   });
 
   it.each([
-    ['/', 'Home'],
-    ['/journals/abc', 'Journals'],
-    ['/tasks/abc', 'Tasks'],
-    ['/contacts/favourites', 'Contacts'],
-  ])('marks only the current section on %s', (pathname, current) => {
+    ['/', 'Home', 'page'],
+    ['/journals', 'Journals', 'page'],
+    ['/journals/abc', 'Journals', 'true'],
+    ['/tasks/abc', 'Tasks', 'true'],
+    ['/contacts/favourites', 'Contacts', 'true'],
+  ])('marks only the current section on %s', (pathname, current, mark) => {
     mockUsePathname.mockReturnValue(pathname);
     render(<BottomTabBar />);
 
     const marked = within(tabBar())
       .getAllByRole('link')
-      .filter(link => link.getAttribute('aria-current') === 'page');
+      .filter(link => link.hasAttribute('aria-current'));
     expect(marked.map(link => link.textContent)).toEqual([current]);
+    expect(marked[0]).toHaveAttribute('aria-current', mark);
   });
 
   it('marks no section on a page outside the four', () => {

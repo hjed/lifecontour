@@ -77,7 +77,12 @@ test.describe('Tab bar — phone', () => {
     expect(Math.round(box!.y + box!.height)).toBe(844);
     expect(Math.round(box!.width)).toBe(390);
 
-    await expect(newButton(page)).toBeVisible();
+    await newButton(page).click();
+    const newDialog = page.getByRole('dialog', { name: 'New' });
+    await expect(newDialog).toBeVisible();
+    await newDialog.getByRole('button', { name: 'Close' }).click();
+    await expect(newDialog).toBeHidden();
+
     const search = page.getByRole('combobox', { name: /global search/i });
     await search.click();
     await expect(search).toBeFocused();
