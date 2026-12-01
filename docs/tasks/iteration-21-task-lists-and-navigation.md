@@ -3535,6 +3535,7 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
     - a tick re-reads every card's tasks. That comes from the existing task-write invalidation (User Decision 1's stated cost).
   - Auggie's review of the first PR: applied. A task due in a **cancelled** journal is undated (the spec's *Journal changes*, Cancel row), so "Next" passes over it. The plan had worded it "journal cancelled", which hid a genuinely dated task behind it.
   - Auggie's review of the desktop-card PR: applied. Ticking a card down to three open tasks removes its "N more" link, and if that link had focus, focus fell to the page. Focus now moves to the last preview row's checkbox, or to the list's name when none are left (`TaskListCard.test`, 16 cases).
+  - CI on the route PR: applied. CI's fonts drew the dashboard's *All lists* 43.6px wide, short of the phone rule's 44px, which local fonts had hidden. The header link now has `min-w-11` beside its `min-h-11`, so its width no longer depends on the font (E2E 6).
   - ITER21-004 Phase 2's own "All lists" decision line is left as it stands: phases record progress only in their own sections, and this section closes it.
 
 **Notes for later phases:**
