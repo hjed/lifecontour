@@ -215,7 +215,9 @@ export async function reopenTask(page: Page, text: string): Promise<void> {
  */
 export async function gotoTasksOverview(page: Page): Promise<void> {
   await page.goto('/tasks');
-  await expect(page.getByRole('list', { name: 'Lists' })).toBeVisible();
+  await expect(
+    page.getByRole('list', { name: 'Lists', exact: true })
+  ).toBeVisible();
 }
 
 /** A list's desktop card on the overview, shown from `sm` up. */
@@ -322,4 +324,34 @@ export async function submitTaskDetails(
   await panel.getByRole('button', { name: button }).click();
   expect((await saved).ok()).toBe(true);
   await expect(panel).toBeHidden();
+}
+
+/**
+ * The sidebar's Tasks section in `scope`: the desktop rail, or the open
+ * navigation sheet on a phone.
+ */
+export function sidebarTasksSection(scope: Locator): Locator {
+  return scope.getByRole('group', { name: 'Tasks' });
+}
+
+/** The desktop sidebar rail, shown from `md` up. */
+export function desktopSidebar(page: Page): Locator {
+  return page.getByRole('complementary', {
+    name: 'Desktop navigation sidebar',
+  });
+}
+
+/** A list's entry in the sidebar's Tasks section, named by the list alone. */
+export function sidebarListLink(section: Locator, name: string): Locator {
+  return section.getByRole('link', { name, exact: true });
+}
+
+/**
+ * Wait until the sidebar in `scope` has stopped loading. Its lists and the
+ * contact tags above them each replace a "Loading" row as they arrive, which
+ * moves everything below, so a click taken sooner can land on a shifted row.
+ */
+export async function waitForSidebarSettled(scope: Locator): Promise<void> {
+  await expect(scope.getByText('Loading lists...')).toHaveCount(0);
+  await expect(scope.getByText('Loading tags...')).toHaveCount(0);
 }

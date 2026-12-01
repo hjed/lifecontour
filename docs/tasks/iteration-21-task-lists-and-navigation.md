@@ -3546,15 +3546,25 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 - *ITER21-007:* the overview relies on `archived=active` never returning template lists. The Templates link belongs beside *New list*.
 - *ITER21-003 Phase 6:* the phone Tasks tab points at `/tasks`. The artboard's header Search and **+** are that chrome's.
 
-#### Phase 8: Sidebar Tasks section
+#### Phase 8: Sidebar Tasks section 🚧 IN PROGRESS
 
+**Status:** 🚧 IN PROGRESS — a native stack of two layers: (1) the section and its list entries, (2) *New list*, the design-sync preview and docs.
 **Prerequisites:** Phase 7.
-**Estimated diff:** ~180 production → **~900 tracked**
+**Estimated diff:** ~180 production → **~900 tracked** · re-estimated in planning at ~1,050 tracked with a 10% buffer (layers ~680 and ~370).
 
 **Acceptance Criteria:**
 
 - [ ] *All lists*, list entries with icon and count, *New list*; `Sidebar` design-sync preview updated.
 - [ ] Every link already has a destination.
+
+**Progress:**
+- **Layer 1 (the section and its entries)**, ~710 tracked:
+  - A Tasks section between Journals and Integrations, open by default. It holds *All lists* and `SidebarTaskLists`: one entry per active list, named by the list and described by "N open". It reads the overview's listing.
+  - `isInSection` moved to `lib/` and is shared with the tab bar. `/tasks` is exact, so `/tasks/1` is not current on `/tasks/12`.
+  - Sheet rows are 44px on phones.
+  - From PR review: the sidebar sits outside `AuthGuard` and kept showing cached tags and lists after a session expired. Each section's content slot (tag trees and lists alike) now shows only while someone is signed in, which an RTL test and a signed-out E2E cover.
+  - The overview's E2E `gotoTasksOverview` now matches its *Lists* list exactly, because the sidebar's *Task lists* also matched.
+  - Tests: Jest 4,050 passing. The new *Sidebar Tasks section* E2E passes 19 of 19 with `--repeat-each 3`, and `task-lists`, `sidebar`, `sidebar-tag-management`, `mobile-navigation` and `app-shell` pass on Firefox and Mobile Chrome.
 
 #### Phase 9: Reorder lists
 

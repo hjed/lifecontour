@@ -48,6 +48,9 @@ jest.mock('@/lib/api/journals', () => ({
   })),
 }));
 
+jest.mock('@/lib/api/task-lists');
+jest.mock('@/lib/auth/AuthProvider');
+
 const mockUsePathname = usePathname as jest.MockedFunction<typeof usePathname>;
 const mockUseTags = useTags as jest.MockedFunction<typeof useTags>;
 

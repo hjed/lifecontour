@@ -9,6 +9,8 @@ import type { Route } from 'next';
 import { BookOpen, Home, ListTodo, Menu, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
+import { isInSection } from '@/lib/is-in-section';
+
 export type SectionTabId = 'home' | 'journals' | 'tasks' | 'contacts';
 export type BottomTabId = SectionTabId | 'more';
 
@@ -49,11 +51,6 @@ export const BOTTOM_TABS: readonly BottomTab[] = [
   },
   { kind: 'more', id: 'more', label: 'More', icon: Menu },
 ];
-
-function isInSection(pathname: string, href: Route): boolean {
-  if (href === '/') return pathname === '/';
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
 
 /** The section the page at `pathname` belongs to, or null outside the four. */
 export function activeTabId(pathname: string): SectionTabId | null {

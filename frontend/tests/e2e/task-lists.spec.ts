@@ -17,6 +17,7 @@ import {
   completedTaskCheckbox,
   completedTaskTexts,
   completedToggle,
+  desktopSidebar,
   editTaskText,
   expandCompleted,
   gotoTaskList,
@@ -31,14 +32,18 @@ import {
   openTaskDetails,
   openTasksRegion,
   reopenTask,
+  sidebarListLink,
+  sidebarTasksSection,
   submitTaskDetails,
   taskCheckbox,
   taskDetailsTrigger,
   taskTextButton,
   taskTextEditor,
   waitForCardsReady,
+  waitForSidebarSettled,
 } from './utils/task-lists';
 import { chooseDueJournal } from './utils/retarget-dialog';
+import { moreTab } from './utils/tab-bar';
 
 /**
  * Task lists in the web app: the Tasks overview, `/tasks`, and the list page,
@@ -1345,6 +1350,150 @@ test.describe('Task details', () => {
       await expectTouchTarget(
         panel.getByRole('button', { name: 'Cancel task' })
       );
+    });
+  });
+});
+
+test.describe('Sidebar Tasks section', () => {
+  test.describe('on a desktop', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('shows no lists, and asks for none, until someone signs in', async ({
+      unauthenticatedPage: page,
+    }) => {
+      const listingReads: string[] = [];
+      page.on('request', request => {
+        if (new URL(request.url()).pathname === '/api/task-lists') {
+          listingReads.push(request.url());
+        }
+      });
+
+      // AuthGuard redirects only once the session check has settled.
+      await page.goto('/tasks');
+      await expect(page).toHaveURL(/\/auth\/login/);
+      await expect(
+        page.getByRole('heading', { name: 'Welcome Back' })
+      ).toBeVisible();
+
+      const section = sidebarTasksSection(desktopSidebar(page));
+      await expect(
+        section.getByRole('link', { name: 'All lists', exact: true })
+      ).toBeVisible();
+      await expect(
+        section.getByRole('list', { name: 'Task lists' })
+      ).toHaveCount(0);
+      expect(listingReads).toEqual([]);
+    });
+
+    test('lists each list in order with its icon and count, and goes to it', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const house = await data.createTaskList(unique('House'), {
+        icon: 'house',
+      });
+      const groceries = await data.createTaskList(unique('Groceries'));
+      for (const text of ['Gutters', 'Fence'].map(unique)) {
+        await data.createListTask({ taskListId: house.id, text });
+      }
+
+      await page.goto('/journals');
+      await waitForSidebarSettled(desktopSidebar(page));
+      const section = sidebarTasksSection(desktopSidebar(page));
+      const houseLink = sidebarListLink(section, house.name);
+      const groceriesLink = sidebarListLink(section, groceries.name);
+      await expect(houseLink).toHaveAttribute('href', `/tasks/${house.id}`);
+      await expect(houseLink).toHaveAccessibleDescription('2 open');
+      await expect(
+        houseLink.getByTestId('sidebar-task-list-icon').locator('svg')
+      ).toBeVisible();
+      await expect(groceriesLink).toHaveAccessibleDescription('0 open');
+
+      // Lists are created at the end of the user's order, so House is first.
+      const hrefs = await Promise.all(
+        (await section.getByRole('link').all()).map(link =>
+          link.getAttribute('href')
+        )
+      );
+      expect(hrefs.indexOf(`/tasks/${house.id}`)).toBeLessThan(
+        hrefs.indexOf(`/tasks/${groceries.id}`)
+      );
+      expect(hrefs[0]).toBe('/tasks');
+
+      await groceriesLink.click();
+      await expect(page).toHaveURL(new RegExp(`/tasks/${groceries.id}$`));
+      await expect(groceriesLink).toHaveAttribute('aria-current', 'page');
+      await expect(houseLink).not.toHaveAttribute('aria-current');
+
+      const allLists = section.getByRole('link', { name: 'All lists' });
+      await allLists.click();
+      await expect(page).toHaveURL(/\/tasks$/);
+      await expect(allLists).toHaveAttribute('aria-current', 'page');
+      await expect(groceriesLink).not.toHaveAttribute('aria-current');
+    });
+
+    test("follows a task ticked off on the list's page", async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Errands'));
+      const texts = ['Post office', 'Bank'].map(unique);
+      for (const text of texts) {
+        await data.createListTask({ taskListId: list.id, text });
+      }
+
+      await gotoTaskList(page, list.id);
+      const entry = sidebarListLink(
+        sidebarTasksSection(desktopSidebar(page)),
+        list.name
+      );
+      await expect(entry).toHaveAccessibleDescription('2 open');
+
+      await completeTask(page, texts[0]);
+
+      await expect(entry).toHaveAccessibleDescription('1 open');
+    });
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('the navigation sheet reaches a list in one more tap, and fits', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Packing'), {
+        icon: 'tent',
+      });
+
+      await page.goto('/journals');
+      await moreTab(page).click();
+      const sheet = page.getByRole('dialog', { name: 'Navigation' });
+      await waitForSidebarSettled(sheet);
+      const section = sidebarTasksSection(sheet);
+      const entry = sidebarListLink(section, list.name);
+      await expect(entry).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      await expectTouchTarget(
+        sheet.getByRole('button', { name: 'Tasks', exact: true }),
+        { retry: true }
+      );
+      await expectTouchTarget(
+        section.getByRole('link', { name: 'All lists' }),
+        { retry: true }
+      );
+      await expectTouchTarget(entry, { retry: true });
+
+      await entry.click();
+      await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
+      await expect(sheet).toBeHidden();
+      await expect(openTasksRegion(page)).toBeVisible();
     });
   });
 });

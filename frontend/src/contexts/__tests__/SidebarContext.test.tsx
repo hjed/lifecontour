@@ -35,6 +35,9 @@ function TestComponent() {
       <div data-testid='journals-expanded'>
         {state.expandedSections.Journals?.toString()}
       </div>
+      <div data-testid='tasks-expanded'>
+        {state.expandedSections.Tasks?.toString()}
+      </div>
 
       <button onClick={toggleSidebar} data-testid='toggle-sidebar'>
         Toggle Sidebar
@@ -105,6 +108,8 @@ describe('SidebarContext', () => {
         'false'
       );
       expect(screen.getByTestId('journals-expanded')).toHaveTextContent('true');
+      // Stored before the Tasks section existed: it takes the default.
+      expect(screen.getByTestId('tasks-expanded')).toHaveTextContent('true');
     });
 
     it('handles invalid localStorage data gracefully', () => {
@@ -243,7 +248,7 @@ describe('SidebarContext', () => {
       expect(mockLocalStorage.setItem).toHaveBeenCalledWith(
         'sidebar-state',
         JSON.stringify({
-          expandedSections: { Contacts: false, Journals: false },
+          expandedSections: { Contacts: false, Journals: false, Tasks: true },
         })
       );
     });

@@ -41,6 +41,9 @@ jest.mock('@/lib/api/journals', () => ({
   })),
 }));
 
+jest.mock('@/lib/api/task-lists');
+jest.mock('@/lib/auth/AuthProvider');
+
 jest.mock('next/navigation', () => ({
   usePathname: jest.fn(() => '/journals'),
   useSearchParams: jest.fn(() => new URLSearchParams()),

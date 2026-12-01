@@ -46,6 +46,7 @@ interface SidebarProviderProps {
 const DEFAULT_EXPANDED_SECTIONS: Record<string, boolean> = {
   Contacts: true,
   Journals: false,
+  Tasks: true,
 };
 
 /**

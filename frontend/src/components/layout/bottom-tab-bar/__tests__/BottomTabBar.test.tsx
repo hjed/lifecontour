@@ -34,6 +34,8 @@ jest.mock('@/lib/api/journals', () => ({
   useUpdateJournalTag: jest.fn(() => idleMutation()),
 }));
 
+jest.mock('@/lib/api/task-lists');
+
 const mockUsePathname = usePathname as jest.MockedFunction<typeof usePathname>;
 const mockUseAuth = useAuth as jest.MockedFunction<typeof useAuth>;
 

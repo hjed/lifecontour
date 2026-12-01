@@ -2,7 +2,13 @@
  * @jest-environment jsdom
  */
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { usePathname } from 'next/navigation';
 import {
   Sidebar,
@@ -11,6 +17,10 @@ import {
   NavigationSheet,
 } from '../Sidebar';
 import { useTags } from '@/lib/api/contacts';
+import { useTaskLists } from '@/lib/api/task-lists';
+import { useAuth } from '@/lib/auth/AuthProvider';
+import { settledAuth } from '@/test-utils/auth';
+import { createMockTaskListSummary } from '@/test-utils/tasks';
 
 // Mock Next.js navigation
 jest.mock('next/navigation', () => ({
@@ -45,12 +55,37 @@ jest.mock('@/lib/api/journals', () => ({
   })),
 }));
 
+jest.mock('@/lib/api/task-lists', () => ({ useTaskLists: jest.fn() }));
+jest.mock('@/lib/auth/AuthProvider', () => ({ useAuth: jest.fn() }));
+
+const HOUSE = createMockTaskListSummary({
+  id: '1',
+  name: 'House',
+  icon: 'house',
+  open_task_count: 7,
+});
+const GROCERIES = createMockTaskListSummary({
+  id: '12',
+  name: 'Groceries',
+  open_task_count: 4,
+});
+
 const mockUsePathname = usePathname as jest.MockedFunction<typeof usePathname>;
 const mockUseTags = useTags as jest.MockedFunction<typeof useTags>;
+const mockUseTaskLists = useTaskLists as jest.MockedFunction<
+  typeof useTaskLists
+>;
+const mockUseAuth = useAuth as jest.MockedFunction<typeof useAuth>;
 
 describe('Sidebar Components', () => {
   beforeEach(() => {
     mockUsePathname.mockReturnValue('/contacts');
+    mockUseAuth.mockReturnValue(settledAuth(true));
+    mockUseTaskLists.mockReturnValue({
+      data: { data: [HOUSE, GROCERIES] },
+      isLoading: false,
+      error: null,
+    } as unknown as ReturnType<typeof useTaskLists>);
 
     // Mock tags data to match the expected test data
     mockUseTags.mockReturnValue({
@@ -134,6 +169,18 @@ describe('Sidebar Components', () => {
       expect(screen.getByText('Favourites')).toBeInTheDocument();
       expect(screen.getByText('Group 1')).toBeInTheDocument();
       expect(screen.getByText('Group 2')).toBeInTheDocument();
+    });
+
+    it('shows no tags or lists while nobody is signed in', () => {
+      mockUseAuth.mockReturnValue(settledAuth(false));
+      render(<DesktopSidebar />);
+
+      expect(screen.getByRole('link', { name: 'All lists' })).toBeVisible();
+      expect(screen.getByText('Favourites')).toBeInTheDocument();
+      expect(screen.queryByText('Group 1')).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('list', { name: 'Task lists' })
+      ).not.toBeInTheDocument();
     });
 
     it('shows journals section collapsed by default', () => {
@@ -301,6 +348,75 @@ describe('Sidebar Components', () => {
       const sheet = await screen.findByRole('dialog', { name: 'Navigation' });
       expect(sheet).toHaveTextContent('Favourites');
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    });
+  });
+
+  describe('Tasks section', () => {
+    function tasksGroup() {
+      return screen.getByRole('group', { name: 'Tasks' });
+    }
+
+    it('sits between Journals and Integrations', () => {
+      render(<DesktopSidebar />);
+
+      const headers = screen
+        .getAllByRole('button', { expanded: true })
+        .concat(screen.getAllByRole('button', { expanded: false }))
+        .filter(button => button.id.startsWith('section-'))
+        .sort((a, b) =>
+          a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+            ? -1
+            : 1
+        )
+        .map(button => button.textContent);
+      expect(headers).toEqual([
+        'Contacts',
+        'Journals',
+        'Tasks',
+        'Integrations',
+      ]);
+    });
+
+    it('is expanded by default, and its header folds it away', async () => {
+      render(<DesktopSidebar />);
+
+      const header = screen.getByRole('button', { name: 'Tasks' });
+      expect(header).toHaveAttribute('aria-expanded', 'true');
+      expect(header).toHaveAttribute('aria-controls', 'section-tasks');
+      expect(tasksGroup()).toHaveAttribute('id', 'section-tasks');
+
+      fireEvent.click(header);
+
+      await waitFor(() => {
+        expect(header).toHaveAttribute('aria-expanded', 'false');
+      });
+      expect(
+        screen.queryByRole('link', { name: 'All lists' })
+      ).not.toBeInTheDocument();
+    });
+
+    it('links only to pages that exist: All lists and each list', () => {
+      render(<DesktopSidebar />);
+
+      const hrefs = within(tasksGroup())
+        .getAllByRole('link')
+        .map(link => link.getAttribute('href'));
+      expect(hrefs).toEqual(['/tasks', '/tasks/1', '/tasks/12']);
+    });
+
+    it.each([
+      ['/tasks', 'All lists'],
+      ['/tasks/12', 'Groceries'],
+      ['/tasks/1', 'House'],
+    ])('on %s marks only %s as the current page', (pathname, current) => {
+      mockUsePathname.mockReturnValue(pathname);
+      render(<DesktopSidebar />);
+
+      const marked = within(tasksGroup())
+        .getAllByRole('link')
+        .filter(link => link.getAttribute('aria-current') === 'page');
+      expect(marked).toHaveLength(1);
+      expect(marked[0]).toHaveAccessibleName(current);
     });
   });
 
