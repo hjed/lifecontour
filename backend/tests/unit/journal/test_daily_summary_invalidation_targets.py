@@ -349,7 +349,8 @@ class TestAListTaskStaysOnTodaysBriefingWhileOverdue:
 
 class TestTargetsForAListTaskDueDate:
     """A due date is on today's briefing from seven days overdue to the
-    window's last day — the card's rule — and on no other day's summary yet.
+    window's last day — the card's rule — and on its own day's summary once
+    that day is behind the user.
     """
 
     window = upcoming_window(TODAY)
@@ -361,15 +362,10 @@ class TestTargetsForAListTaskDueDate:
 
     @pytest.mark.parametrize(
         "due_date",
-        [
-            TODAY,
-            TODAY + datetime.timedelta(days=7),
-            TODAY - datetime.timedelta(days=1),
-            TODAY - datetime.timedelta(days=7),
-        ],
-        ids=["today", "last-day-of-window", "a-day-overdue", "seven-days-overdue"],
+        [TODAY, TODAY + datetime.timedelta(days=7)],
+        ids=["today", "last-day-of-window"],
     )
-    def test_a_date_on_the_briefing_reaches_today(
+    def test_a_date_still_ahead_reaches_today_alone(
         self, due_date: datetime.date
     ) -> None:
         assert self._targets(due_date) == frozenset(
@@ -378,13 +374,28 @@ class TestTargetsForAListTaskDueDate:
 
     @pytest.mark.parametrize(
         "due_date",
-        [TODAY + datetime.timedelta(days=8), TODAY - datetime.timedelta(days=8)],
-        ids=["past-the-window", "eight-days-overdue"],
+        [TODAY - datetime.timedelta(days=1), TODAY - datetime.timedelta(days=7)],
+        ids=["a-day-overdue", "seven-days-overdue"],
     )
-    def test_a_date_off_the_briefing_reaches_nothing(
+    def test_an_overdue_date_reaches_today_and_its_own_day(
         self, due_date: datetime.date
     ) -> None:
-        assert self._targets(due_date) == frozenset()
+        assert self._targets(due_date) == frozenset(
+            {
+                InvalidationTarget.for_day(USER_ID, TODAY),
+                InvalidationTarget.for_day(USER_ID, due_date),
+            }
+        )
+
+    def test_a_date_past_the_briefing_reaches_its_own_day_alone(self) -> None:
+        due_date = TODAY - datetime.timedelta(days=8)
+
+        assert self._targets(due_date) == frozenset(
+            {InvalidationTarget.for_day(USER_ID, due_date)}
+        )
+
+    def test_a_date_past_the_window_reaches_nothing(self) -> None:
+        assert self._targets(TODAY + datetime.timedelta(days=8)) == frozenset()
 
 
 class TestAJournalThatCanHoldTodaysBriefedTasks:

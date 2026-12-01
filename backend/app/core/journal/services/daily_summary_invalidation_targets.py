@@ -19,11 +19,12 @@ lists: not-done tasks whose due journal *overlaps* ``[today, today + 7]`` and
 has not ended (a journal-only task lapses only once its journal's last day is
 over), list tasks with a due date in that window, and list tasks overdue for
 up to ``OVERDUE_DASHBOARD_DAYS`` — by their due date or their due journal's
-last day. A past day's prompt lists what was due in *that day's* journals,
-journal-only tasks alone, which is the overlap set again. So a due span behind
-the user invalidates the days it covers, one ahead of the user invalidates
-**today**, one under way invalidates both, and a list task still overdue
-invalidates today as well.
+last day. A past day's prompt lists what was due on *that day*: the tasks due
+in its journals, which is the overlap set again, and list tasks whose due date
+was that day. So a due span behind the user invalidates the days it covers, one
+ahead of the user invalidates **today**, one under way invalidates both, a list
+task still overdue invalidates today as well, and a due date behind the user
+invalidates its own day.
 
 The result is a set of **ranges** rather than dates on purpose: invalidation is
 one guarded ``UPDATE`` per range over rows that already exist, so an unbounded
@@ -231,8 +232,9 @@ def targets_for_list_task_due_date(
     """The days a change to a list task with a **due date** makes stale.
 
     Today, while the Tasks card — and so today's briefing — shows it: from
-    :data:`OVERDUE_DASHBOARD_DAYS` overdue to the window's last day. No past
-    day's summary names a due-date task yet.
+    :data:`OVERDUE_DASHBOARD_DAYS` overdue to the window's last day. And the
+    due date itself once it is behind the user, because that day's summary
+    reports how the task stands.
 
     Args:
         user_id: The task's owner
@@ -241,10 +243,13 @@ def targets_for_list_task_due_date(
         window: The week ahead, from the same ``today``
 
     Returns:
-        Today's target, or nothing.
+        Today's target, the due day's, both, or nothing.
     """
+    targets: set[InvalidationTarget] = set()
+    if due_date < today:
+        targets.add(InvalidationTarget.for_day(user_id, due_date))
     if (today - due_date).days <= OVERDUE_DASHBOARD_DAYS and (
         due_date <= window.last_day
     ):
-        return frozenset({InvalidationTarget.for_day(user_id, today)})
-    return frozenset()
+        targets.add(InvalidationTarget.for_day(user_id, today))
+    return frozenset(targets)

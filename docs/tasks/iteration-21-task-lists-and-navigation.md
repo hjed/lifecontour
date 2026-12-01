@@ -4168,8 +4168,10 @@ No E2E: no UI.
 - *Phase 5:* `_past_task_line` still calls `require_journal("due")`. Once due-date list tasks reach a past day, name the list and drop that narrowing. `targets_for_list_task_due_date` marks only today, so add the due day's own target at the same time.
 - *Phase 6:* only the **new** side of a change is targeted. A due-date edit's payload carries the pair `changed_fields["due_date"] = (old, new)` as ISO strings, and the old date is ignored. So a task moved **off** today's briefing — re-dated beyond the week, its overdue journal swapped for a distant one, moved, or put on an archived list — still leaves today fresh. Read the old date from that pair. Archive and unarchive need their own targets. **Renaming a list** needs a target too: today's briefing names a list task's list, and `TaskListUpdated` (which carries rename as well as archive/unarchive) is not yet handled, so a renamed list reads under its old name until the next refresh (raised by the PR's automated review; deferred here as the same event as archiving).
 
-#### Phase 5: Past-day summaries include list tasks
+#### Phase 5: Past-day summaries include list tasks 🚧 IN PROGRESS
 
+**Status:** 🚧 IN PROGRESS — planned as a three-PR stack: past due day invalidation (≈ 165 buffered), the past-day prompt line (≈ 170), the past-day read (≈ 620).
+- *Layer 1 (past due day invalidation):* done — `targets_for_list_task_due_date` also marks a due date's own day once it is behind the user.
 **Prerequisites:** Phase 4.
 **Estimated diff:** ~100 production → **~750 tracked**
 
