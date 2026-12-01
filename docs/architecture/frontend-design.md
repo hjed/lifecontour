@@ -200,7 +200,7 @@ The top bar's **New** button (`components/layout/new-dialog/`) opens one dialog 
 Below `md`, signed-in pages get a fixed bottom tab bar (`components/layout/bottom-tab-bar/`), mounted once in `app/layout.tsx` after `<main>`. The desktop keeps the sidebar.
 
 - **One registry.** `BOTTOM_TABS` (`tabs.ts`) lists the tabs in bar order: Home, Journals, Tasks, Contacts and More. Each entry is a `BottomTab`, either a section link (`kind: 'link'`, with an `href`) or More (`kind: 'more'`). A further top-level section, such as notes, is one more entry; More is the overflow.
-- **Current section.** `activeTabId(pathname)` names the current section. Its tab gets `aria-current="page"` on the section's own root and `aria-current="true"` on a page inside it, because on a journal's page the tab marks the section, not the page. Home matches `/` only. Every other tab matches its own path or anything under it, so `/journals/42` is Journals but `/journalsx` is nothing. Pages outside the four, such as settings and integrations, mark no tab. The mark is the primary colour, heavier text and an indicator line, so colour is not the only cue.
+- **Current section.** `activeTabId(pathname)` names the current section. Its tab gets `aria-current="page"` on the section's own root and `aria-current="true"` on a page inside it, because on a journal's page the tab marks the section, not the page. Home matches `/` only. Every other tab matches its own path or anything under it, so `/journals/42` is Journals but `/journalsx` is nothing. The match is `isInSection` (`lib/is-in-section.ts`), which the sidebar's links share. Pages outside the four, such as settings and integrations, mark no tab. The mark is the primary colour, heavier text and an indicator line, so colour is not the only cue.
 - **More opens the navigation sheet**, the full sidebar in a sheet. `NavigationSheet` (`Sidebar.tsx`) takes its trigger as a prop. The header's hamburger (`MobileSidebar`) and More are two instances, each owning its open state, so each trigger reports `aria-expanded` and gets focus back on close. More becomes a page in ITER21-003 Phase 9, and the hamburger goes in Phase 10.
 - **It never covers the end of a page.** The bar renders an `aria-hidden` in-flow spacer of its own height: 3.5rem of tabs, the 1px top border and the bottom safe area. However long a page is, its last control (a list's add row, the journal editor) can scroll clear of the bar.
 - **Safe areas.** The root `viewport` sets `viewportFit: 'cover'`, without which `env(safe-area-inset-*)` is always 0. Every surface that then reaches the screen edge pads for the insets:
@@ -1764,6 +1764,46 @@ list, which is what Phase 9's reorder wraps.
   lists. `onCreated` goes to `/tasks/{id}`, and Cancel gives focus back to
   whichever button opened the form.
 
+### The Sidebar Tasks Section
+
+The sidebar's **Tasks** section (ITER21-002 Phase 8) sits between Journals and
+Integrations, in the desktop rail and in the phone navigation sheet alike,
+because both render `SidebarContent`.
+
+- **What it holds.** *All lists* (`/tasks`), then `SidebarTaskLists`
+  (`components/layout/`): one entry per active list in the user's order,
+  linking `/tasks/{id}`. *Templates* and timely instance lists join it in
+  ITER21-007, once their pages exist; the section links only to pages that
+  exist.
+- **One read.** The entries read `useTaskLists()`, the `archived=active`
+  listing the Tasks overview reads, so the two share a cache entry. A task
+  write's `REFRESH_LIST_COUNTS` refreshes the counts, and a list write's
+  refresh adds, renames and removes entries. The entries mount only while the
+  section is expanded.
+- **Signed in only.** The sidebar sits outside `AuthGuard` and stays mounted
+  through a session expiry, which leaves the query cache in place. So the
+  shell renders every section's content slot (the contact and journal tag
+  trees, the task lists) only while `useAuth()` reports someone signed in: a
+  signed-out visitor sees the section links alone, and no listing is read.
+- **Open by default.** The section sets `defaultExpanded`, and
+  `SidebarContext`'s defaults hold `Tasks: true`. A stored state from before
+  the section existed is merged over the defaults, so it opens too.
+- **An entry** is named by the list alone (`aria-labelledby`) and described
+  by its count, "N open" (`aria-describedby`), as `TaskListLinkCard` is. The
+  visible count is `aria-hidden`, the icon is decoration with a blank slot
+  when the list has none, and a long name truncates. The current list carries
+  `aria-current="page"`. *All lists* matches `/tasks` exactly, so on a list's
+  page only its own entry is current.
+- **Loading and failure** follow the tag trees: a disabled "Loading lists..."
+  row, and nothing at all when the listing fails. *All lists* still reaches
+  the overview, which says why.
+- **On phones** the section's rows, every section header and the sections'
+  item links (`NavItemLink`) are at least 44px tall in the sheet
+  (`max-md:min-h-11`). The tag trees' rows, chevrons and Create Tag are not yet.
+  The desktop rail is unchanged.
+- **Section content** is a slot: a section's `renderContent` renders after its
+  items. It holds the contact and journal tag trees and the task lists.
+
 ### TypeScript Integration
 
 - Define interfaces for all component props
@@ -2412,8 +2452,9 @@ elements are numbered **W1**–**W33**.
   collapsible section because the specification makes the dashboard the
   post-sign-in default, and a section that folded away its only item would be a
   worse affordance. `isActiveLink` matches `/` **exactly**: every path starts
-  with `/`, so the shared prefix rule would otherwise mark Home current on
-  every page in the app.
+  with `/`, so a prefix rule would otherwise mark Home current on every page
+  in the app. Other links match on whole path segments (`isInSection`), so
+  `/tasks/1` is not current on `/tasks/12`.
 
 ## Outdoor Logbook Overview Page
 

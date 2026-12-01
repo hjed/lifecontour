@@ -32,8 +32,10 @@ import {
   Settings,
   Tag,
   Plus,
+  ListTodo,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { isInSection } from '@/lib/is-in-section';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import {
@@ -45,6 +47,7 @@ import {
 } from '@/components/ui/sheet';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useSidebar, useSidebarAvailable } from '@/contexts/SidebarContext';
+import { useAuth } from '@/lib/auth/AuthProvider';
 import { useTags } from '@/lib/api/contacts';
 import { useJournalTags } from '@/lib/api/journals';
 import {
@@ -60,6 +63,7 @@ import { TagContextMenu } from '@/components/contacts/TagContextMenu';
 import { CreateTagDialog } from '@/components/contacts/CreateTagDialog';
 import { JournalTagContextMenu } from '@/components/journals/JournalTagContextMenu';
 import { JournalCreateTagDialog } from '@/components/journals/JournalCreateTagDialog';
+import { SidebarTaskLists } from './SidebarTaskLists';
 
 interface NavigationItem {
   readonly label: string;
@@ -68,8 +72,8 @@ interface NavigationItem {
   readonly disabled?: boolean;
 }
 
-/** Props a section's tag tree needs from the rendering sidebar shell. */
-interface TagTreeRenderProps {
+/** Props a section's own content needs from the rendering sidebar shell. */
+export interface SectionContentRenderProps {
   readonly isActiveLink: (href: Route) => boolean;
   readonly onNavigate?: () => void;
 }
@@ -79,11 +83,11 @@ interface NavigationSection {
   readonly icon: React.ComponentType<{ className?: string }>;
   readonly items: NavigationItem[];
   /**
-   * Renders the section's tag tree. A callback rather than a `TagTreeNode[]`
-   * because each namespace carries a different tag resource shape, and the
-   * shell has no business knowing which.
+   * Renders what the section shows after its items: a tag tree, or the
+   * user's task lists. A callback because each section reads its own
+   * resource, and the shell has no business knowing which.
    */
-  readonly renderTagTree?: (props: TagTreeRenderProps) => ReactNode;
+  readonly renderContent?: (props: SectionContentRenderProps) => ReactNode;
   /**
    * Renders the section's create-tag dialog. Present only for sections whose
    * namespace supports tag management; the button and its open state are owned
@@ -117,7 +121,10 @@ const TAG_LINK_PATTERN = /^(\/contacts|\/journals)\?tag=(.+)$/;
  *
  * The tag-filterable list roots (`/contacts`, `/journals`) match exactly rather
  * than by prefix: when a `?tag=` param is present the plain "All" link is NOT
- * active — the tag-specific item is instead.
+ * active — the tag-specific item is instead. *All lists* (`/tasks`) is exact
+ * too, so a list's own entry is the one marked on its page. Everything else
+ * matches its section on whole path segments, so `/tasks/1` is not marked on
+ * `/tasks/12`.
  */
 function isActiveLink(
   href: Route,
@@ -129,16 +136,10 @@ function isActiveLink(
     // If a tag filter is active, "All" should not be highlighted
     return isOnList && !searchParams.has('tag');
   }
-  if (href === '/integrations') {
-    return pathname === '/integrations' || pathname === '/integrations/';
+  if (href === '/integrations' || href === '/tasks') {
+    return pathname === href || pathname === `${href}/`;
   }
-  // The home dashboard matches exactly, and it is the one entry that *must*:
-  // every path starts with '/', so the prefix rule below would light Home up
-  // on every page in the app.
-  if (href === '/') {
-    return pathname === '/';
-  }
-  return pathname.startsWith(href);
+  return isInSection(pathname, href);
 }
 
 /**
@@ -222,7 +223,7 @@ function useNavigationSections(): NavigationSection[] {
       icon: Users,
       defaultExpanded: true,
       items: contactItems,
-      renderTagTree: renderTagTreeSection(contactTagTree, {
+      renderContent: renderTagTreeSection(contactTagTree, {
         view: contactTagView,
         basePath: '/contacts',
         testIdPrefix: '',
@@ -239,7 +240,7 @@ function useNavigationSections(): NavigationSection[] {
       icon: BookOpen,
       defaultExpanded: false,
       items: journalItems,
-      renderTagTree: renderTagTreeSection(journalTagTree, {
+      renderContent: renderTagTreeSection(journalTagTree, {
         view: journalTagView,
         basePath: '/journals',
         testIdPrefix: 'journal-',
@@ -250,6 +251,13 @@ function useNavigationSections(): NavigationSection[] {
       }),
       renderCreateTagDialog: props => <JournalCreateTagDialog {...props} />,
       createTagTestId: 'journal-create-tag-button',
+    },
+    {
+      label: 'Tasks',
+      icon: ListTodo,
+      defaultExpanded: true,
+      items: [{ label: 'All lists', href: '/tasks' as Route }],
+      renderContent: renderTaskLists,
     },
     {
       label: 'Integrations',
@@ -267,7 +275,7 @@ function useNavigationSections(): NavigationSection[] {
 function renderTagTreeSection<T>(
   tree: TagTreeNode<T>[] | undefined,
   options: TagTreeOptions<T>
-): ((props: TagTreeRenderProps) => ReactNode) | undefined {
+): ((props: SectionContentRenderProps) => ReactNode) | undefined {
   if (!tree || tree.length === 0) {
     return undefined;
   }
@@ -277,7 +285,7 @@ function renderTagTreeSection<T>(
   return function renderBoundTagTree({
     isActiveLink: checkActiveLink,
     onNavigate,
-  }: TagTreeRenderProps) {
+  }: SectionContentRenderProps) {
     return (
       <TagTreeNavigation
         tree={tree}
@@ -287,6 +295,10 @@ function renderTagTreeSection<T>(
       />
     );
   };
+}
+
+function renderTaskLists(props: SectionContentRenderProps) {
+  return <SidebarTaskLists {...props} />;
 }
 
 /**
@@ -551,7 +563,7 @@ function NavItemLink({
       variant='ghost'
       size='sm'
       className={cn(
-        'h-auto w-full justify-start px-2 py-1.5 font-normal',
+        'h-auto w-full justify-start px-2 py-1.5 font-normal max-md:min-h-11',
         'hover:bg-accent hover:text-accent-foreground',
         'focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2',
         isActive && 'bg-accent text-accent-foreground font-medium'
@@ -602,6 +614,11 @@ function SidebarContentInner({
   readonly onNavigate?: () => void;
   readonly navigationSections: NavigationSection[];
 }) {
+  // The sidebar sits outside AuthGuard and stays mounted through a session
+  // expiry, which leaves the query cache in place, so the account's own
+  // content (tags, lists) shows only while someone is signed in.
+  const showsAccountContent = useAuth().state.isAuthenticated;
+
   return (
     <ScrollArea className='h-full flex-1'>
       <nav
@@ -630,7 +647,7 @@ function SidebarContentInner({
               <Button
                 variant='ghost'
                 className={cn(
-                  'h-auto w-full justify-start px-2 py-1.5 font-medium',
+                  'h-auto w-full justify-start px-2 py-1.5 font-medium max-md:min-h-11',
                   'hover:bg-accent hover:text-accent-foreground',
                   'focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2'
                 )}
@@ -717,8 +734,8 @@ function SidebarContentInner({
                     );
                   })}
 
-                  {/* Nested tag tree */}
-                  {section.renderTagTree?.({ isActiveLink, onNavigate })}
+                  {showsAccountContent &&
+                    section.renderContent?.({ isActiveLink, onNavigate })}
 
                   {/* Create Tag Button */}
                   {section.renderCreateTagDialog && (
