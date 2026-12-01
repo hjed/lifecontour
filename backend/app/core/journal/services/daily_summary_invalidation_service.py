@@ -110,8 +110,8 @@ TASK_SPAN_EVENTS = frozenset(
         "TaskUpdated",
         "TaskDueJournalRetargeted",
         "TaskJournalLinksRepointed",
-        # A dated task joining a list leaves its due day's summary, which leaves
-        # list tasks out; the event names no journal, so the task is read.
+        # A dated task joining a list is named by its list on its due day's
+        # summary; the event names no journal, so the task is read.
         "TaskListMembershipChanged",
     }
 )

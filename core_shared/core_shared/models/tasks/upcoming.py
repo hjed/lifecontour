@@ -59,13 +59,11 @@ from ..date_window import (
 )
 from ..date_window import upcoming_window as _shared_upcoming_window
 from .exceptions import TaskValidationError
-from .list_dates import list_task_due
 from .task_status import TaskStatus
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from .list_dates import ListTaskDue
     from .read_model import TaskReadModel
 
 __all__ = [
@@ -125,20 +123,6 @@ def upcoming_window(
         raise TaskValidationError(error.field, error.reason) from error
 
 
-def _due_of(model: TaskReadModel) -> ListTaskDue | None:
-    """The task's date and the day it becomes late, or ``None`` when undated.
-
-    One answer for both kinds of task, from the one date rule: a journal-only
-    task is always dated by its due journal, and a list task by its due date or
-    due journal. A cancelled due journal reads as undated — for a journal-only
-    task that is also a lapse, which the selection has already excluded it for.
-    """
-    return list_task_due(
-        due_date=model.task.due_date,
-        due_journal=None if model.due_journal is None else model.due_journal.days(),
-    )
-
-
 def upcoming_task_day(model: TaskReadModel, today: datetime.date) -> datetime.date:
     """The day the dashboard places a task on.
 
@@ -157,7 +141,7 @@ def upcoming_task_day(model: TaskReadModel, today: datetime.date) -> datetime.da
     Raises:
         ValueError: The task is undated, which the selection never admits.
     """
-    due = _due_of(model)
+    due = model.due()
     if due is None:
         raise ValueError(f"Task {model.task.id} is undated and has no day")
     if model.overdue:
@@ -177,7 +161,7 @@ def _is_shown(model: TaskReadModel, window: UpcomingWindow) -> bool:
         return False
     if model.task_list is not None and model.task_list.archived:
         return False
-    due = _due_of(model)
+    due = model.due()
     if due is None:
         return False
     today = window.first_day

@@ -540,7 +540,7 @@ def mock_task_read_service() -> AsyncMock:
     # Both listings default to *gathered, nothing found*, which is the shape a
     # quiet day really has. Left unset, an ``AsyncMock`` would hand back another
     # mock, and a test asserting "nothing was due" would pass against anything.
-    service.read_models_due_in_journals.return_value = []
+    service.read_models_due_on_day.return_value = []
     return service
 
 
@@ -854,7 +854,7 @@ class TestThePastDaysTasksAreAssembled:
         """The listing's answer arrives whole, in the order it came back."""
         first = _read_model(1, due_date=date(2026, 4, 26), text="book the venue")
         second = _read_model(2, due_date=date(2026, 4, 26), text="call the council")
-        mock_task_read_service.read_models_due_in_journals.return_value = [
+        mock_task_read_service.read_models_due_on_day.return_value = [
             first,
             second,
         ]
@@ -892,8 +892,9 @@ class TestThePastDaysTasksAreAssembled:
 
         await tasks_assembler.assemble("user123", date(2026, 4, 26), "UTC", now=now)
 
-        mock_task_read_service.read_models_due_in_journals.assert_awaited_once_with(
+        mock_task_read_service.read_models_due_on_day.assert_awaited_once_with(
             "user123",
+            date(2026, 4, 26),
             [11, 12],
             now=now,
             timezone=ZoneInfo("UTC"),
@@ -938,7 +939,7 @@ class TestThePastDaysTasksAreAssembled:
 
         assert past.past_day_tasks is not None
         assert current.past_day_tasks is None
-        assert mock_task_read_service.read_models_due_in_journals.await_count == 1
+        assert mock_task_read_service.read_models_due_on_day.await_count == 1
 
     @pytest.mark.asyncio
     async def test_today_is_resolved_west_of_utc(
@@ -958,7 +959,7 @@ class TestThePastDaysTasksAreAssembled:
             "user123", date(2026, 4, 25), FAR_WEST, now=now
         )
         assert past.past_day_tasks is not None
-        assert mock_task_read_service.read_models_due_in_journals.await_count == 1
+        assert mock_task_read_service.read_models_due_on_day.await_count == 1
 
 
 class TestPastDayTasksAreNotReadForAnyOtherDay:
@@ -979,7 +980,7 @@ class TestPastDayTasksAreNotReadForAnyOtherDay:
         )
 
         assert result.past_day_tasks is None
-        mock_task_read_service.read_models_due_in_journals.assert_not_awaited()
+        mock_task_read_service.read_models_due_on_day.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_a_future_day_does_not_read_them(
@@ -995,7 +996,7 @@ class TestPastDayTasksAreNotReadForAnyOtherDay:
         )
 
         assert result.past_day_tasks is None
-        mock_task_read_service.read_models_due_in_journals.assert_not_awaited()
+        mock_task_read_service.read_models_due_on_day.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_without_the_read_service_defaults_to_nothing_gathered(
@@ -1038,7 +1039,7 @@ class TestOnePastDayReadingPerAssembly:
         await tasks_assembler.assemble("user123", date(2026, 4, 26), "UTC")
 
         assert readings == 1
-        kwargs = mock_task_read_service.read_models_due_in_journals.await_args.kwargs
+        kwargs = mock_task_read_service.read_models_due_on_day.await_args.kwargs
         assert kwargs["now"] == instant
 
     @pytest.mark.asyncio
@@ -1061,7 +1062,7 @@ class TestOnePastDayReadingPerAssembly:
         )
 
         assert gathered.past_day_tasks is not None
-        kwargs = mock_task_read_service.read_models_due_in_journals.await_args.kwargs
+        kwargs = mock_task_read_service.read_models_due_on_day.await_args.kwargs
         assert kwargs["timezone"] == ZoneInfo(FAR_EAST)
         assert kwargs["now"] == now
 

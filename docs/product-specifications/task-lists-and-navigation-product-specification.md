@@ -35,6 +35,7 @@ Builds on and refines:
 | *Tasks over MCP*: an agent cannot create a task without both anchors; "no separate task list and no due date" | An agent may create a task on a list with neither anchor. Guidance rewritten. |
 | Dashboard Tasks card: journal-due tasks only | Extended (see *Dashboard and Daily Summary*). |
 | *Daily summary*: today's summary covers tasks due between today and seven days ahead | Today's briefing follows the Tasks card, so it also covers overdue list tasks for seven days, listed first (see *Daily summary*). |
+| *Daily summary*: a past day covers tasks due in that day's journals — done, cancelled, or left undone | Also list tasks whose due date was that day, each named by its list; an unfinished one reads as overdue rather than lapsed. Tasks on archived lists, and list tasks whose due journal is cancelled, are left out (see *Daily summary*). |
 | *Lapsed tasks*: a task lapses once its due journal's date has passed | Once its due journal has **ended** (its last day has passed). While a multi-day due journal is under way its tasks are due today, on the dashboard and in the briefing, for journal-only and list tasks alike (see *Which day counts*). |
 
 Everything else in that specification — statuses, retargeting and its acknowledgement, lapse and resurrection for journal-only tasks, contacts on tasks, tasks as a read-only record on contact pages, contact merge, history, the dashboard's other cards — continues to apply unless stated here.

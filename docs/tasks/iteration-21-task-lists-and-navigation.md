@@ -4180,17 +4180,38 @@ No E2E: no UI.
 - *Phase 5:* `_past_task_line` still calls `require_journal("due")`. Once due-date list tasks reach a past day, name the list and drop that narrowing. `targets_for_list_task_due_date` marks only today, so add the due day's own target at the same time.
 - *Phase 6:* only the **new** side of a change is targeted. A due-date edit's payload carries the pair `changed_fields["due_date"] = (old, new)` as ISO strings, and the old date is ignored. So a task moved **off** today's briefing — re-dated beyond the week, its overdue journal swapped for a distant one, moved, or put on an archived list — still leaves today fresh. Read the old date from that pair. Archive and unarchive need their own targets. **Renaming a list** needs a target too: today's briefing names a list task's list, and `TaskListUpdated` (which carries rename as well as archive/unarchive) is not yet handled, so a renamed list reads under its old name until the next refresh (raised by the PR's automated review; deferred here as the same event as archiving).
 
-#### Phase 5: Past-day summaries include list tasks 🚧 IN PROGRESS
+#### Phase 5: Past-day summaries include list tasks ✅ DONE
 
-**Status:** 🚧 IN PROGRESS — planned as a three-PR stack: past due day invalidation (≈ 165 buffered), the past-day prompt line (≈ 170), the past-day read (≈ 620).
-- *Layer 1 (past due day invalidation):* done — `targets_for_list_task_due_date` also marks a due date's own day once it is behind the user.
-- *Layer 2 (past-day prompt line):* done — `_past_task_line` names a task's list and its due journal through the `_placement` helper it shares with the briefing's line, no longer narrows with `require_journal("due")`, and reads an overdue list task as *still not done; now overdue*.
+**Status:** ✅ DONE
 **Prerequisites:** Phase 4.
-**Estimated diff:** ~100 production → **~750 tracked**
+**Estimated diff:** ~100 production → **~750 tracked** · planned as a three-PR stack (≈ 165 / 170 / 620 buffered) · **Actual:** invalidation PR 63 insertions, 33 deletions; prompt-line PR 115 insertions, 16 deletions; read PR 788 insertions, 202 deletions (about 120 production with docstrings, ~600 tests — about 130 of them renames of the past-day read in existing tests — the rest docs). Production landed close to the estimate; the read layer ran ×1.6 on its buffered estimate, mostly tests and renames, and shipped as one PR by the user's choice rather than splitting the renames out.
 
 **Acceptance Criteria:**
 
-- [ ] Tasks whose due date was that day, with outcome.
+- [x] Tasks whose due date was that day, with outcome.
+
+**Delivered:**
+- **A past day tells its list tasks.** `find_tasks_due_in_journals` became `find_tasks_due_on_day(journal_ids, day, user_id)`: a `LEFT JOIN` to journals, `due_journal_id = ANY(:ids) OR due_date = :day`, ordered by the due journal's start `NULLS LAST`, then id — so the day's journal tasks come first and its due-date tasks after. The `task_list_id IS NULL` guard is gone, so list tasks **due in the day's journals** are told too (the spec's "tasks due in that day's journals" is unqualified). `TaskReadService.read_models_due_in_journals` became `read_models_due_on_day`, and the assembler passes the summary date.
+- **The selection** `select_tasks_due_on_past_day` (core_shared `past_day.py`, pure) keeps every status and drops a task on an **archived** list and a list task whose due journal is **cancelled** (undated while it stays so). A journal-only task in a cancelled journal stays, with its lapse. It reads `TaskReadModel.due()`, the upcoming selection's private `_due_of` promoted onto the read model so both rules share it.
+- **The line** (`_past_task_line`) names the list and the due journal through `_placement`, the helper it shares with the briefing's line, no longer narrows with `require_journal("due")`, and reads an unfinished overdue list task as *still not done; now overdue* (one in a journal still under way: *still not done*). The section intro: *"The commitments due on this day — in its journals, or on a list by date — and how each one stands now."*
+- **Refresh.** `targets_for_list_task_due_date` also marks the due date's own day once it is behind the user, so ticking off, cancelling or editing such a task refreshes the day that names it. A list task due in a journal already refreshed its past days through `targets_for_task_due_span`.
+- Docs: `domain-architecture.md` (*The past-day resolution read*, the read model and read service paragraphs, the invalidation table); the task-lists spec's *Superseded behaviour* table; the `get_daily_summary` MCP docstring.
+
+**Tests:**
+- **Unit:** `test_task_past_day_selection.py` (new: every status kept for both kinds, archived and cancelled-journal list tasks dropped, order kept); `test_daily_summary_prompt_builder.py` › `TestListTasksOnAPastDay`; `test_daily_summary_invalidation_targets.py` › `TestTargetsForAListTaskDueDate` (rewritten: the past due day); `test_daily_summary_invalidation_service.py` (completing an overdue due-date task marks its day and today); `test_task_read_service_due_on_day.py` (renamed; the day handed through, a day with no journals still read, the selection applied); `test_daily_summary_input_assembler.py` (the summary date passed).
+- **Integration:** `test_task_repository_integration.py` › `TestTasksDueOnADay` (renamed; every status for both kinds, a day with no journals) and `TestListTasksDueOnTheDay` (a list task in the journal, only the day's own due date, a second user, journals before due dates); `test_daily_summary_past_tasks_input.py` › `TestListTasksDueOnThePastDay` (replaces `TestListTasksStayOutOfThePastDay`: a list task in the day's journal, a due-date task with its list, overdue not lapsed, another day absent, archived list absent, cancelled due journal absent) and › `TestWhoseDayItIs` (a far-east user's due-date chore is on their local day and overdue by their today); `test_summary_task_date_invalidation_integration.py` (ticking off a chore due two days ago marks that day and today, not the day between); `test_daily_summary_freshness_mcp.py` › `TestAPastDayCarriesListTasks` (yesterday's `get_daily_summary` prompt carries done and overdue chores by list, not a second user's).
+- **E2E:** none. No UI changes, and the e2e stack answers every summary with `DAILY_SUMMARY_STUB_TEXT`, so the prompt is never visible (Phase 4's reasoning).
+- **Gates run locally:** ruff format/check and mypy (backend, core_shared); backend unit (6,517) and core_shared (924); the whole backend integration suite in four chunks (5,644 passed, 7 skipped).
+- **Independent review** (subagent, against the spec and this document): no bugs; its gaps — two stale docstrings, the far-east due-date test, a derived MCP test date — were applied.
+
+**Decisions:**
+- **List tasks due in the day's journals are told**, not only due-date ones: the spec says "tasks due in that day's journals" without qualification, and their past days were already refreshed.
+- **Archived lists and cancelled due journals are the selection's**, not the SQL's, as on the dashboard (Phase 1): the cancellation is the read service's batched lookup.
+- **Renamed rather than widened in name**: `find_tasks_due_on_day` / `read_models_due_on_day`, since the old names would have stopped being true.
+- **Accepted:** an ineligible past day (fewer than two journals) now runs the task read whose answer is discarded — one per-user statement; past summaries generated before deploy keep their journal-only text until invalidated; at the 20-line cap the due-date tasks, ordered last, are the ones cut and counted; a deleted due-date task stays named on its past day (the existing `TaskDeleted` limitation).
+
+**Notes for later phases:**
+- *Phase 6:* past days now name list tasks, so the **old** side of each change must reach them too: re-dating a task whose old due date is behind the user must mark that old day as well as today (the pair is `changed_fields["due_date"]`); moving a task off a list, archiving or unarchiving a list, and **renaming** a list change the past days that name its tasks — by due date or through their due journals — not only today.
 
 #### Phase 6: Summary refresh triggers
 

@@ -65,7 +65,8 @@ class DailySummaryInput:
     reached through the one service that asks it.
 
     ``past_day_tasks`` is the mirror image, and the **past day's only** input:
-    the commitments due in this day's journals, each carrying how it resolved.
+    the commitments due on this day — in its journals, or on a list by date —
+    each carrying how it resolved.
     It is populated for a day already behind the user's today and for no other,
     so it and ``upcoming_tasks`` can never both be present — a task due today
     would otherwise appear in two sections of one prompt. The same ``None``

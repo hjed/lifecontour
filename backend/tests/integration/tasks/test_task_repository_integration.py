@@ -20,7 +20,7 @@ journal existing, being owned by the acting user, and being future-dated — are
 service-layer concerns and arrive with Phases 3 and 4.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -43,6 +43,7 @@ from tests.integration.tasks.task_seeding import (
     link_intermediate_journal,
     make_task_container,
     seed_task_list,
+    seed_task_list_id,
 )
 
 _COUNT_INTERMEDIATE = (
@@ -50,6 +51,10 @@ _COUNT_INTERMEDIATE = (
 )
 _COUNT_CONTACTS = "SELECT COUNT(*) FROM task_contacts WHERE task_id = :task_id"
 _COUNT_TASKS_BY_ID = "SELECT COUNT(*) FROM tasks WHERE id = :task_id"
+
+#: The past day the due-on-day read is asked about. Journal-only tests pass
+#: their journals by id, so for them it only has to hold no due-date task.
+PAST_DAY = date(2026, 5, 4)
 
 
 @pytest_asyncio.fixture
@@ -1073,8 +1078,8 @@ class TestDueTaskCounts:
 
 
 @pytest.mark.integration
-class TestTasksDueInJournals:
-    """Every task due in a set of journals, whatever became of it.
+class TestTasksDueOnADay:
+    """Every task due in a day's journals or on its date, whatever became of it.
 
     The daily summary's past-day read. Its subject is a *journal* rather than a
     task, like ``count_not_done_tasks_by_due_journal`` above and unlike anything
@@ -1102,6 +1107,7 @@ class TestTasksDueInJournals:
         """
         creating_id = await create_journal(journal_repository, title="Where it arose")
         due_id = await create_journal(journal_repository, title="Due", days_offset=-1)
+        list_id = await seed_task_list_id(async_connection)
         for status in (TaskStatus.NOT_DONE, TaskStatus.DONE, TaskStatus.CANCELLED):
             await create_task(
                 async_connection,
@@ -1110,14 +1116,22 @@ class TestTasksDueInJournals:
                 text=f"a {status.value} task",
                 status=status,
             )
+            await create_list_task(
+                async_connection,
+                task_list_id=list_id,
+                due_date=PAST_DAY,
+                text=f"a {status.value} chore",
+                status=status,
+            )
 
-        tasks = await task_repository.find_tasks_due_in_journals([due_id], USER_ID)
+        tasks = await task_repository.find_tasks_due_on_day([due_id], PAST_DAY, USER_ID)
 
-        assert {task.status for task in tasks} == {
-            TaskStatus.NOT_DONE,
-            TaskStatus.DONE,
-            TaskStatus.CANCELLED,
-        }
+        statuses = [(task.task_list_id is None, task.status) for task in tasks]
+        assert sorted(statuses) == sorted(
+            (journal_only, status)
+            for journal_only in (True, False)
+            for status in (TaskStatus.NOT_DONE, TaskStatus.DONE, TaskStatus.CANCELLED)
+        )
 
     async def test_a_task_carries_its_whole_row_back(
         self,
@@ -1136,7 +1150,9 @@ class TestTasksDueInJournals:
             status=TaskStatus.DONE,
         )
 
-        (task,) = await task_repository.find_tasks_due_in_journals([due_id], USER_ID)
+        (task,) = await task_repository.find_tasks_due_on_day(
+            [due_id], PAST_DAY, USER_ID
+        )
 
         assert task.id == task_id
         assert task.user_id == USER_ID
@@ -1171,8 +1187,8 @@ class TestTasksDueInJournals:
             async_connection, task_id=task_id, journal_id=mentioned_id
         )
 
-        found = await task_repository.find_tasks_due_in_journals(
-            [creating_id, mentioned_id], USER_ID
+        found = await task_repository.find_tasks_due_on_day(
+            [creating_id, mentioned_id], PAST_DAY, USER_ID
         )
 
         assert found == []
@@ -1200,7 +1216,10 @@ class TestTasksDueInJournals:
             user_id=OTHER_USER_ID,
         )
 
-        assert await task_repository.find_tasks_due_in_journals([due_id], USER_ID) == []
+        assert (
+            await task_repository.find_tasks_due_on_day([due_id], PAST_DAY, USER_ID)
+            == []
+        )
 
     async def test_journals_outside_the_set_are_not_read(
         self,
@@ -1228,7 +1247,9 @@ class TestTasksDueInJournals:
                 text=task_text,
             )
 
-        tasks = await task_repository.find_tasks_due_in_journals([asked_id], USER_ID)
+        tasks = await task_repository.find_tasks_due_on_day(
+            [asked_id], PAST_DAY, USER_ID
+        )
 
         assert [task.text for task in tasks] == ["on the day"]
 
@@ -1260,7 +1281,9 @@ class TestTasksDueInJournals:
             )
 
         with recorded_statements(async_connection) as statements:
-            tasks = await task_repository.find_tasks_due_in_journals(due_ids, USER_ID)
+            tasks = await task_repository.find_tasks_due_on_day(
+                due_ids, PAST_DAY, USER_ID
+            )
 
         assert len(tasks) == 3
         assert len(statements) == 1
@@ -1303,49 +1326,104 @@ class TestTasksDueInJournals:
                 text=task_text,
             )
 
-        tasks = await task_repository.find_tasks_due_in_journals(
-            [later_id, earlier_id], USER_ID
+        tasks = await task_repository.find_tasks_due_on_day(
+            [later_id, earlier_id], PAST_DAY, USER_ID
         )
 
         assert [task.text for task in tasks] == ["first", "second", "third"]
 
-    async def test_an_empty_set_issues_no_statement(
+    async def test_a_day_with_no_journals_still_has_its_due_dates(
         self, task_repository: SqlTaskRepository, async_connection: AsyncConnection
     ):
-        """A day with no journals has nothing to ask about.
+        """A day with no journals can still hold a list task due by date."""
+        list_id = await seed_task_list_id(async_connection)
+        task_id = await create_list_task(
+            async_connection, task_list_id=list_id, due_date=PAST_DAY
+        )
 
-        The quiet-day case the always-eligible rule exists for, and the same
-        short-circuit ``count_not_done_tasks_by_due_journal`` takes.
-        """
-        with recorded_statements(async_connection) as statements:
-            tasks = await task_repository.find_tasks_due_in_journals([], USER_ID)
+        tasks = await task_repository.find_tasks_due_on_day([], PAST_DAY, USER_ID)
 
-        assert tasks == []
-        assert statements == []
+        assert [task.id for task in tasks] == [task_id]
 
 
 @pytest.mark.integration
-class TestTasksDueInJournalsAreJournalOnly:
-    """The daily summary's past-day read leaves list tasks out."""
+class TestListTasksDueOnTheDay:
+    """List tasks belong to the day too: by due date, or by the day's journals."""
 
-    async def test_a_list_task_due_in_the_journal_is_left_out(
+    async def test_a_list_task_due_in_the_journal_is_found(
         self,
         task_repository: SqlTaskRepository,
         journal_repository: SqlJournalRepository,
         async_connection: AsyncConnection,
     ) -> None:
-        """Both are due in the day's journal; only the journal-only one returns."""
+        """Both are due in the day's journal, so both are the day's."""
         creating_id = await create_journal(journal_repository, title="Where it arose")
         due_id = await create_journal(journal_repository, title="Due", days_offset=-1)
         journal_only = await create_task(
             async_connection, creating_journal_id=creating_id, due_journal_id=due_id
         )
-        task_list = await seed_task_list(async_connection)
-        assert task_list.id is not None
-        await create_list_task(
-            async_connection, task_list_id=task_list.id, due_journal_id=due_id
+        list_id = await seed_task_list_id(async_connection)
+        on_a_list = await create_list_task(
+            async_connection, task_list_id=list_id, due_journal_id=due_id
         )
 
-        tasks = await task_repository.find_tasks_due_in_journals([due_id], USER_ID)
+        tasks = await task_repository.find_tasks_due_on_day([due_id], PAST_DAY, USER_ID)
 
-        assert [task.id for task in tasks] == [journal_only]
+        assert [task.id for task in tasks] == [journal_only, on_a_list]
+
+    async def test_only_the_days_own_due_date_qualifies(
+        self, task_repository: SqlTaskRepository, async_connection: AsyncConnection
+    ) -> None:
+        """The day before and the day after are other days' answers."""
+        list_id = await seed_task_list_id(async_connection)
+        for offset, task_text in ((-1, "before"), (0, "on the day"), (1, "after")):
+            await create_list_task(
+                async_connection,
+                task_list_id=list_id,
+                due_date=PAST_DAY + timedelta(days=offset),
+                text=task_text,
+            )
+
+        tasks = await task_repository.find_tasks_due_on_day([], PAST_DAY, USER_ID)
+
+        assert [task.text for task in tasks] == ["on the day"]
+        assert tasks[0].due_date == PAST_DAY
+
+    async def test_another_users_due_date_task_is_invisible(
+        self, task_repository: SqlTaskRepository, async_connection: AsyncConnection
+    ) -> None:
+        """The date branch is owner-scoped as well as the journal branch."""
+        theirs = await seed_task_list_id(async_connection, user_id=OTHER_USER_ID)
+        await create_list_task(
+            async_connection,
+            task_list_id=theirs,
+            due_date=PAST_DAY,
+            user_id=OTHER_USER_ID,
+        )
+
+        assert await task_repository.find_tasks_due_on_day([], PAST_DAY, USER_ID) == []
+
+    async def test_the_days_journals_come_first_then_its_due_dates(
+        self,
+        task_repository: SqlTaskRepository,
+        journal_repository: SqlJournalRepository,
+        async_connection: AsyncConnection,
+    ) -> None:
+        """A due date has no time of day, so it reads after the day's journals."""
+        creating_id = await create_journal(journal_repository, title="Where it arose")
+        list_id = await seed_task_list_id(async_connection)
+        by_date = await create_list_task(
+            async_connection, task_list_id=list_id, due_date=PAST_DAY
+        )
+        due_id = await create_journal(
+            journal_repository,
+            title="Evening",
+            start=datetime(2026, 5, 4, 19, tzinfo=UTC),
+        )
+        in_the_journal = await create_task(
+            async_connection, creating_journal_id=creating_id, due_journal_id=due_id
+        )
+
+        tasks = await task_repository.find_tasks_due_on_day([due_id], PAST_DAY, USER_ID)
+
+        assert [task.id for task in tasks] == [in_the_journal, by_date]
