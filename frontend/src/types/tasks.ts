@@ -326,9 +326,13 @@ type OneChange = {
 export type TaskUpdateInput = {
   taskId: string;
   acknowledge_reopen?: boolean;
-} & OneChange &
-  // A list task has a due date or a due journal, never both, and the backend
-  // refuses a body setting the two together.
+} & TaskChangeSet;
+
+/**
+ * A non-empty set of changes to one task, as a `PATCH` sends them: at least one
+ * field, and never a due date beside a due journal, which the backend refuses.
+ */
+export type TaskChangeSet = OneChange &
   ({ due_date?: never } | { due_journal_id?: never });
 
 /**

@@ -7,18 +7,9 @@ import { FormItem, FormMessage, useFormField } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { SegmentedSwitch } from '@/components/ui/segmented-switch';
 import { useUserTimezone } from '@/lib/api/settings';
-import { todayIn } from '@/lib/date-utils';
-import type { FutureJournalOption } from '@/lib/future-journals';
-
-/**
- * When a task on a list is due: never, on a day, or in a future journal —
- * never two at once, which the backend refuses. `day` is empty and `journal`
- * null until the user has given one.
- */
-export type ListTaskDue =
-  | { readonly kind: 'none' }
-  | { readonly kind: 'date'; readonly day: string }
-  | { readonly kind: 'journal'; readonly journal: FutureJournalOption | null };
+import { formatIsoShortWeekdayDate, todayIn } from '@/lib/date-utils';
+import type { ListTaskDue } from '@/lib/list-task-due';
+import type { TaskJournalRef } from '@/types/tasks';
 
 type DueKind = ListTaskDue['kind'];
 
@@ -28,7 +19,11 @@ const KINDS = [
   { value: 'journal', label: 'In a journal' },
 ] as const satisfies readonly { value: DueKind; label: string }[];
 
-function emptyDue(kind: DueKind): ListTaskDue {
+function dueOfKind(
+  kind: DueKind,
+  opened: ListTaskDue | undefined
+): ListTaskDue {
+  if (opened?.kind === kind) return opened;
   switch (kind) {
     case 'none':
       return { kind };
@@ -44,6 +39,17 @@ export interface ListTaskDueFieldProps {
   readonly value: ListTaskDue;
   readonly onChange: (due: ListTaskDue) => void;
   readonly disabled: boolean;
+  /**
+   * The due an existing task opened with, restored when its kind is chosen
+   * again. Absent when creating.
+   */
+  readonly opened?: ListTaskDue;
+  /**
+   * The journal an existing task is due in, named under the picker while it
+   * is the value: the picker lists only future journals, so it may not show
+   * it at all. It stays choosable, so the user can go back to it.
+   */
+  readonly currentDueJournal?: TaskJournalRef;
 }
 
 /**
@@ -56,9 +62,12 @@ export function ListTaskDueField({
   value,
   onChange,
   disabled,
+  opened,
+  currentDueJournal,
 }: ListTaskDueFieldProps) {
   const labelId = useId();
   const today = todayIn(useUserTimezone());
+  const currentDueJournalId = currentDueJournal && String(currentDueJournal.id);
 
   return (
     <FormItem>
@@ -70,7 +79,7 @@ export function ListTaskDueField({
         options={KINDS}
         value={value.kind}
         onChange={kind => {
-          if (kind !== value.kind) onChange(emptyDue(kind));
+          if (kind !== value.kind) onChange(dueOfKind(kind, opened));
         }}
         locked={disabled}
       />
@@ -99,6 +108,9 @@ export function ListTaskDueField({
             onSelect={journal => onChange({ kind: 'journal', journal })}
             disabled={disabled}
           />
+          {currentDueJournal && value.journal?.id === currentDueJournalId && (
+            <CurrentDueJournal journal={currentDueJournal} />
+          )}
         </>
       )}
       <FormMessage />
@@ -136,5 +148,20 @@ function DueDateInput({
       aria-describedby={error ? formMessageId : undefined}
       className='h-11 md:h-9'
     />
+  );
+}
+
+function CurrentDueJournal({ journal }: { readonly journal: TaskJournalRef }) {
+  return (
+    <p className='text-muted-foreground text-sm wrap-anywhere'>
+      Currently due in {journal.title} ·{' '}
+      {journal.cancelled ? (
+        'journal cancelled'
+      ) : (
+        <time dateTime={journal.date}>
+          {formatIsoShortWeekdayDate(journal.date)}
+        </time>
+      )}
+    </p>
   );
 }
