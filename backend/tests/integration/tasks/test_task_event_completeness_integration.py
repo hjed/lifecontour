@@ -909,11 +909,11 @@ PORT_READ_METHODS = frozenset(
         # again here — this test was the phase's first failure.
         "count_not_done_tasks_by_due_journal",
         # The daily summary's past-day read (ITER18-005 Phase 5). Returns the
-        # tasks due in a set of journals in every status, so that a summary of a
+        # tasks due in a day's journals or on its date in every status, so that a summary of a
         # day gone by can say how each commitment resolved. It reads the current
         # rows and nothing else — no history replay, no write, no event — and the
         # guard caught it too, on the phase's first full integration run.
-        "find_tasks_due_in_journals",
+        "find_tasks_due_on_day",
         # A list's reads: its open tasks in order, a page of its closed tasks,
         # and open-task counts per list. Current rows only, no write, no event.
         "find_open_tasks_on_list",

@@ -18,9 +18,10 @@ mean — stays with the service that did the fetching.
 
 **Either anchor may be absent.** A task on a list may have no journal at all, or
 only one of the two, so both refs are optional. A journal-only task always has
-both, and the surfaces that only ever show journal-only tasks (the dashboard,
-the daily summary) narrow through :meth:`TaskReadModel.require_journal` rather
-than checking for ``None`` themselves.
+both, and code that holds one narrows through
+:meth:`TaskReadModel.require_journal` rather than checking for ``None`` itself.
+Every summary and dashboard surface now names a list task by its list and a due
+journal only when it has one.
 
 **Lapsed or overdue is one answer.** Both come from
 :func:`~.list_dates.derive_task_date_state`, the single rule for every task: a
@@ -36,7 +37,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .exceptions import TaskAnchorMissingError
-from .list_dates import DueJournalDays, derive_task_date_state
+from .list_dates import DueJournalDays, derive_task_date_state, list_task_due
 
 if TYPE_CHECKING:
     import datetime
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
     from .entities import Task
     from .exceptions import TaskJournalAnchor
     from .lapse import LapseReason
+    from .list_dates import ListTaskDue
     from .task_icon import TaskIcon
 
 
@@ -160,6 +162,19 @@ class TaskReadModel:
         flag and the reason can never disagree about the same task.
         """
         return self.lapse_reason is not None
+
+    def due(self) -> ListTaskDue | None:
+        """The task's date and the day it becomes late, or ``None`` when undated.
+
+        One answer for both kinds of task, from the one date rule: a journal-only
+        task is dated by its due journal, and a list task by its due date or due
+        journal. A cancelled due journal reads as undated — for a journal-only
+        task that is also a lapse.
+        """
+        return list_task_due(
+            due_date=self.task.due_date,
+            due_journal=None if self.due_journal is None else self.due_journal.days(),
+        )
 
     def require_journal(self, anchor: TaskJournalAnchor) -> TaskJournalRef:
         """One of the task's anchor journals, which must be present.

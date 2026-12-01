@@ -70,6 +70,7 @@ from tests.integration.tasks.task_seeding import (
     link_intermediate_journal,
     mark_journal_as_event,
     seed_task_list,
+    seed_task_list_id,
 )
 
 pytestmark = pytest.mark.integration
@@ -650,6 +651,36 @@ class TestWhoseDayItIs:
 
         assert texts(assembled) == ["their lapsed commitment"]
 
+    async def test_a_far_east_users_due_date_task_is_on_their_day(
+        self,
+        assembler: DailySummaryInputAssembler,
+        async_connection: AsyncConnection,
+        user_settings_repository: SqlUserSettingsRepository,
+    ) -> None:
+        """A due date is a day in their zone, judged overdue by their today.
+
+        Their today is the 12th, so the 11th is their past day: a chore due on
+        it is told on the 11th's summary and is already overdue, though UTC's
+        today is still the 11th.
+        """
+        await user_settings_repository.save(
+            UserSettings(user_id=USER_ID, timezone=FAR_EAST)
+        )
+        list_id = await seed_task_list_id(async_connection)
+        await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            due_date=TODAY,
+            text="their chore",
+        )
+
+        assembled = await assembler.assemble(USER_ID, TODAY, FAR_EAST, now=NOW)
+
+        assert assembled.past_day_tasks is not None
+        (model,) = assembled.past_day_tasks
+        assert model.task.text == "their chore"
+        assert model.overdue
+
     async def test_the_same_instant_gathers_nothing_for_their_today(
         self,
         assembler: DailySummaryInputAssembler,
@@ -676,16 +707,16 @@ class TestWhoseDayItIs:
         assert assembled.past_day_tasks is None
 
 
-class TestListTasksStayOutOfThePastDay:
-    """The past-day input is journal-only until the summary describes list tasks."""
+class TestListTasksDueOnThePastDay:
+    """A past day tells its list tasks too: due in its journals, or due by date."""
 
-    async def test_a_list_task_due_in_the_days_journal_is_left_out(
+    async def test_a_list_task_due_in_the_days_journal_is_told(
         self,
         assembler: DailySummaryInputAssembler,
         async_connection: AsyncConnection,
         journal_repository: SqlJournalRepository,
     ) -> None:
-        """Both were due in yesterday's journal; only the journal-only one is told."""
+        """Both were due in yesterday's journal, so both are yesterday's news."""
         creating = await creating_journal(journal_repository)
         due = await create_journal(
             journal_repository, title="Site visit", start=at(YESTERDAY)
@@ -697,15 +728,139 @@ class TestListTasksStayOutOfThePastDay:
             text="book the venue",
             status=TaskStatus.DONE,
         )
-        task_list = await seed_task_list(async_connection)
-        assert task_list.id is not None
+        list_id = await seed_task_list_id(async_connection)
         await create_list_task(
             async_connection,
-            task_list_id=task_list.id,
+            task_list_id=list_id,
             due_journal_id=due,
             text="pack the head torch",
         )
 
         assembled = await assembler.assemble(USER_ID, YESTERDAY, "UTC", now=NOW)
 
-        assert resolutions(assembled) == [("book the venue", TaskStatus.DONE)]
+        assert resolutions(assembled) == [
+            ("book the venue", TaskStatus.DONE),
+            ("pack the head torch", TaskStatus.NOT_DONE),
+        ]
+
+    async def test_a_list_task_due_that_day_by_date_is_told_with_its_list(
+        self,
+        assembler: DailySummaryInputAssembler,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """No journal names it, so only its due date makes it the day's."""
+        await create_journal(journal_repository, title="A walk", start=at(YESTERDAY))
+        chores = await seed_task_list(async_connection, "Chores")
+        assert chores.id is not None
+        await create_list_task(
+            async_connection,
+            task_list_id=chores.id,
+            due_date=YESTERDAY,
+            text="put the bins out",
+            status=TaskStatus.DONE,
+        )
+
+        assembled = await assembler.assemble(USER_ID, YESTERDAY, "UTC", now=NOW)
+
+        assert assembled.past_day_tasks is not None
+        (model,) = assembled.past_day_tasks
+        assert model.task.text == "put the bins out"
+        assert model.task.status is TaskStatus.DONE
+        assert model.task_list is not None
+        assert model.task_list.name == "Chores"
+        assert model.due_journal is None
+
+    async def test_an_unfinished_one_is_overdue_rather_than_lapsed(
+        self,
+        assembler: DailySummaryInputAssembler,
+        async_connection: AsyncConnection,
+    ) -> None:
+        """A list task never lapses; past its date it stays open, overdue."""
+        list_id = await seed_task_list_id(async_connection)
+        await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            due_date=YESTERDAY,
+            text="put the bins out",
+        )
+
+        assembled = await assembler.assemble(USER_ID, YESTERDAY, "UTC", now=NOW)
+
+        assert assembled.past_day_tasks is not None
+        (model,) = assembled.past_day_tasks
+        assert model.overdue
+        assert model.lapse_reason is None
+
+    async def test_a_task_due_on_another_day_by_date_is_absent(
+        self,
+        assembler: DailySummaryInputAssembler,
+        async_connection: AsyncConnection,
+    ) -> None:
+        """The day before's chore is the day before's, read for the right day."""
+        list_id = await seed_task_list_id(async_connection)
+        for day, task_text in (
+            (YESTERDAY - timedelta(days=1), "before"),
+            (YESTERDAY, "on the day"),
+        ):
+            await create_list_task(
+                async_connection, task_list_id=list_id, due_date=day, text=task_text
+            )
+
+        assembled = await assembler.assemble(USER_ID, YESTERDAY, "UTC", now=NOW)
+
+        assert texts(assembled) == ["on the day"]
+
+    async def test_a_task_on_an_archived_list_is_absent(
+        self,
+        assembler: DailySummaryInputAssembler,
+        async_connection: AsyncConnection,
+    ) -> None:
+        """Archiving a list hides its tasks from the daily summary."""
+        archived = await seed_task_list_id(async_connection, archived=True)
+        await create_list_task(
+            async_connection,
+            task_list_id=archived,
+            due_date=YESTERDAY,
+            text="on an archived list",
+        )
+
+        assembled = await assembler.assemble(USER_ID, YESTERDAY, "UTC", now=NOW)
+
+        assert assembled.past_day_tasks == []
+
+    async def test_a_list_task_whose_due_journal_was_cancelled_is_absent(
+        self,
+        assembler: DailySummaryInputAssembler,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """Undated while its journal is cancelled; the journal-only task lapses.
+
+        The cancellation comes from the real batched lookup, which is why this
+        is proven here and not only on the pure selection.
+        """
+        creating = await creating_journal(journal_repository)
+        due = await create_journal(
+            journal_repository, title="Site visit", start=at(YESTERDAY)
+        )
+        await mark_journal_as_event(
+            async_connection, due, event_state=EventState.CANCELLED
+        )
+        await create_task(
+            async_connection,
+            creating_journal_id=creating,
+            due_journal_id=due,
+            text="bring the permit",
+        )
+        list_id = await seed_task_list_id(async_connection)
+        await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            due_journal_id=due,
+            text="pack the head torch",
+        )
+
+        assembled = await assembler.assemble(USER_ID, YESTERDAY, "UTC", now=NOW)
+
+        assert texts(assembled) == ["bring the permit"]

@@ -11,20 +11,21 @@ as the REST endpoint would answer.
 The clock the DI-built checkers read is pinned so "today" is a fixed date and
 the seeded rows are stale or fresh by construction rather than by luck.
 
-The same stubbed call also captures the prompt, which is how the last class
-shows today's briefing — reached through the tool — follows the Tasks card's
-rules for list tasks.
+The same stubbed call also captures the prompt, which is how the last two
+classes show today's briefing — reached through the tool — follows the Tasks
+card's rules for list tasks, and a past day tells the list tasks due on it.
 """
 
 import json
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from core_shared.models.contacts.entities import SummaryStatus
 from core_shared.models.journals.daily_summary import JournalDailySummary
+from core_shared.models.tasks import TaskStatus
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.journal.adapters.sql.daily_summary_repository import (
@@ -99,10 +100,10 @@ async def seed_todays_summary(
     )
 
 
-async def call_get_daily_summary(client: Any) -> dict[str, Any]:
-    """Today's summary, unwrapped from the tool's ``{"data": ...}`` envelope."""
+async def call_get_daily_summary(client: Any, day: date = TODAY) -> dict[str, Any]:
+    """A day's summary, unwrapped from the tool's ``{"data": ...}`` envelope."""
     payload = await call_mcp_tool(
-        client, "get_daily_summary", {"summary_date": TODAY.isoformat()}
+        client, "get_daily_summary", {"summary_date": day.isoformat()}
     )
     summary: dict[str, Any] = payload["data"]
     return summary
@@ -272,4 +273,71 @@ class TestTodaysBriefingCarriesListTasks:
             "Due 30 Aug (4 days ago), now overdue: return the hire car "
             '(on list "Chores") (in "Coast walk")'
         ) in prompt
+        assert "someone else's errand" not in prompt
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("pinned_clock", "gemini_configured")
+class TestAPastDayCarriesListTasks:
+    """The prompt behind a past day's ``get_daily_summary`` tells its list tasks."""
+
+    @pytest.mark.asyncio
+    async def test_a_list_task_due_that_day_reaches_the_prompt_with_its_outcome(
+        self,
+        authenticated_lifespan_client,
+        clean_database: AsyncConnection,
+        gemini_stub: AsyncMock,
+    ) -> None:
+        """Yesterday's chores by date: one done, one now overdue; not another user's.
+
+        Two journals make the past day eligible for a summary at all.
+        """
+        yesterday = TODAY - timedelta(days=1)
+        journals = SqlJournalRepository(clean_database)
+        for hour, title in ((9, "Morning walk"), (18, "Dinner")):
+            await create_journal(
+                journals,
+                title=title,
+                start=datetime.combine(yesterday, time(hour), tzinfo=UTC),
+            )
+        chores = await seed_task_list(clean_database, "Chores")
+        assert chores.id is not None
+        await create_list_task(
+            clean_database,
+            task_list_id=chores.id,
+            position=0,
+            due_date=yesterday,
+            text="put the bins out",
+            status=TaskStatus.DONE,
+        )
+        await create_list_task(
+            clean_database,
+            task_list_id=chores.id,
+            position=1,
+            due_date=yesterday,
+            text="water the plants",
+        )
+        theirs = await seed_task_list(clean_database, "Theirs", user_id=OTHER_USER_ID)
+        assert theirs.id is not None
+        await create_list_task(
+            clean_database,
+            task_list_id=theirs.id,
+            due_date=yesterday,
+            text="someone else's errand",
+            user_id=OTHER_USER_ID,
+        )
+
+        async with authenticated_lifespan_client() as client:
+            payload = await call_get_daily_summary(client, yesterday)
+
+        assert payload["status"] == "generated"
+        gemini_stub.assert_awaited_once()
+        assert gemini_stub.await_args is not None
+        prompt = gemini_stub.await_args.args[0]
+        assert "## Tasks Due On This Day" in prompt
+        assert '- put the bins out (on list "Chores") — done' in prompt
+        assert (
+            '- water the plants (on list "Chores") — still not done; now overdue'
+            in prompt
+        )
         assert "someone else's errand" not in prompt

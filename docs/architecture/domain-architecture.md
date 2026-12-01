@@ -1109,9 +1109,10 @@ The pieces:
   `TaskJournalRef.days()` — and `task_list` (`TaskListRef`: id, name, icon, archived), which must be
   the task's own list or the builder raises. `TaskReadModel.lapsed` is defined as "there is a
   reason" rather than computed a second way. **Both anchor refs are optional**, since a list task may have no journal or only one;
-  `TaskReadModel.require_journal(anchor)` narrows to a ref for the surfaces that only ever see
-  journal-only tasks (the past-day summary's lines); the dashboard row and today's briefing name a
-  list task by its list and a due journal only when it has one. A journal's task groups order
+  `TaskReadModel.require_journal(anchor)` narrows to a ref where a journal-only task is known to be
+  held (no read surface relies on it any more); the dashboard row, today's briefing and a past day's summary name a list task
+  by its list and a due journal only when it has one. `TaskReadModel.due()` answers when any task is
+  due — its due date, or its due journal's days, a cancelled journal reading as undated. A journal's task groups order
   by the due journal's date, else a list task's due date, with undated tasks last, then by id.
 - **`TaskReadService`** (`backend/app/core/tasks/services/task_read_service.py`), request-scoped
   from `TaskProvider`. An anchor the task does not have reads as a `None` ref; a *present* anchor
@@ -1126,8 +1127,8 @@ The pieces:
   `UpcomingTaskBounds` built by `upcoming_task_bounds`, so `GET /api/tasks/upcoming` and
   `list_upcoming_tasks` list them, and so do the dashboard's tasks card and today's briefing, which
   takes the same answer whole — the prompt names a list task's list, its due journal when it has
-  one, and "now overdue" on an overdue one. The past-day read (`find_tasks_due_in_journals`) is **journal-only** in SQL
-  (`task_list_id IS NULL`).
+  one, and "now overdue" on an overdue one. The past-day read (`find_tasks_due_on_day`) fetches
+  **both kinds** too: tasks due in the day's journals, and list tasks whose due date is the day.
   The journal list's due-task count does include list tasks. It is **read-only** — no `@transactional`, no lock, no domain event — because
   a read that opened a unit of work would hold a transaction for the length of a page render.
 
@@ -1577,14 +1578,18 @@ no timezone of its own and so has nothing to disagree with.
 
 ### The past-day resolution read
 
-`TaskReadService.read_models_due_in_journals` answers the question the daily summary asks about a day
-that has already happened: *what was due in these journals, and what became of each of it?* It is the
-fourth task listing and, unlike the three above it, applies **no exclusions at all**.
+`TaskReadService.read_models_due_on_day` answers the question the daily summary asks about a day
+that has already happened: *what was due on it, and what became of each of it?* — the tasks due in the
+day's journals, of either kind, and list tasks whose due date was the day. It is the fourth task listing
+and, unlike the three above it, applies **no status exclusion**. Its selection,
+`select_tasks_due_on_past_day` (core_shared `past_day.py`), drops only a task on an **archived** list and a
+list task whose due journal is **cancelled** (undated while it stays so); a journal-only task in a
+cancelled journal stays, its lapse being the news.
 
 **The absent status filter is the method.** `find_upcoming_tasks` and `count_not_done_tasks_by_due_journal`
 both filter `status = NOT_DONE`, because a finished commitment is neither upcoming nor live. Here a
 finished commitment is the answer — *done* and *cancelled* are two of the three resolutions a past day can
-report — so `TaskRepository.find_tasks_due_in_journals` is a **sibling** query rather than a widening of
+report — so `TaskRepository.find_tasks_due_on_day` is a **sibling** query rather than a widening of
 either. Widening one would falsify a contract its own callers depend on, and the single most likely way to
 write this query wrong is to copy its neighbour's `WHERE` clause whole; a mutation check pins that.
 
@@ -1597,13 +1602,15 @@ stated in the port, the read service, the input field and the prompt, and the pr
 too, because a model reading "done" beside a past date and not told otherwise will narrate the user
 finishing it on the day.
 
-**The day arrives as journal ids, not as a date window** — the one place this listing's shape differs from
+**The day arrives as journal ids and a date, not as a journal window** — the one place this listing's shape differs from
 the upcoming window's, and the reason is which journals a day *has*. `DailySummaryInputAssembler` selects
 them by **overlap** (`event_date_range_end >= day_start AND event_date_range_start <= day_end`), so a
 three-day trip that began on Sunday is one of Tuesday's journals and the summary describes it as such. A
 window over `journals.event_date_range_start`, which is what `find_upcoming_tasks` takes, would answer for
-a quietly different set than the prompt goes on to name. Passing the ids also makes the empty day free: the
-listing short-circuits before any query, so the assembler's guard stays purely about *which day it is*.
+a quietly different set than the prompt goes on to name. The date is for list tasks due on it, so a day
+with no journals is still read (`due_journal_id = ANY(:ids) OR due_date = :day`), and the assembler's guard
+stays purely about *which day it is*. A past day with fewer than two journals is not summarised, so that
+read is discarded there — one small per-user statement, accepted.
 
 **Only the due anchor qualifies**, as on the journal listing's counter. A journal a task was created in or
 merely mentions did not have it due, and the creating anchor is nearly always in the past — a read
@@ -1616,7 +1623,8 @@ wrong table.
 lapse derivation and the one-read-per-collection guarantee. The lapse is not an exclusion here but part of
 the answer — *how* an unfinished commitment lapsed is what the summary reports, and the two causes are
 worded apart because "the day went by" and "the meeting was called off" ask the user for different things.
-Ordering is the query's — due-journal start, then task id, the day's own sequence — and is not re-sorted
+Ordering is the query's — due-journal start, then task id, the day's own sequence, with the tasks due by
+date last (`NULLS LAST`), since a date has no time of day — and is not re-sorted
 in the service, because a second ordering could disagree with the first.
 
 **Its guard and the upcoming window's are exclusive**, which is what keeps a task out of two sections of
@@ -1653,7 +1661,7 @@ configured timezone, never UTC's date.
 | `JournalTypeAdded` / `JournalTypeRemoved` | The journal's span | `event_count` is derived from types, and removing EVENT takes the journal off the agenda |
 | `ContactSummaryRefreshRequested` **with a `journal_id`** | That journal's span | Attaching or detaching a contact publishes only this, and the summary's contact names and count come from exactly those rows |
 | Journal **tag** events | None | `AgendaEntry` carries no tags and the prompt renders none — checked, and pinned by a negative test, because the dashboard's agenda *card* does show them (**W15**) |
-| `TaskCreated` / `TaskUpdated` / `TaskDueJournalRetargeted` / `TaskJournalLinksRepointed` / `TaskListMembershipChanged` | The **due** journal's span up to today if it is under way; its span if it is behind the user; else **today** if it starts inside the week ahead. A **list** task read for the event also marks **today** while it is on the briefing: a due date from `OVERDUE_DASHBOARD_DAYS` overdue to the week's last day, or a due journal that ended no more than that long ago — and a due date behind the user marks **its own day** | The current day's prompt lists the Tasks card's tasks; a past day's lists what was due in *its* journals. A retarget names two journals and so marks both days. Due-date changes, list moves and archiving are not yet answered for the day a list task leaves |
+| `TaskCreated` / `TaskUpdated` / `TaskDueJournalRetargeted` / `TaskJournalLinksRepointed` / `TaskListMembershipChanged` | The **due** journal's span up to today if it is under way; its span if it is behind the user; else **today** if it starts inside the week ahead. A **list** task read for the event also marks **today** while it is on the briefing: a due date from `OVERDUE_DASHBOARD_DAYS` overdue to the week's last day, or a due journal that ended no more than that long ago — and a due date behind the user marks **its own day** | The current day's prompt lists the Tasks card's tasks; a past day's lists what was due in *its* journals and list tasks due on its date. A retarget names two journals and so marks both days. Due-date changes, list moves and archiving are not yet answered for the day a list task leaves |
 | `TaskDeleted` | **Today** | The payload is deliberately minimal and the row is gone, so no day can be resolved. A past day that named the task keeps doing so — a recorded limitation |
 | `TaskJournalLinksRemoved` with a `due_journal_id` pair | **Today** | A journal delete took a list task's due anchor, so the task leaves today's briefing; the row that would place it is gone. The journal's own days come from `JournalDeleted` |
 | `TaskJournalLinked` / `TaskJournalUnlinked` | None | A task's intermediate journals are on the read model and never rendered |

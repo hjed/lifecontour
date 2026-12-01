@@ -23,6 +23,7 @@ and the user's timezone, so they live in the service layer where REST and MCP
 both inherit them.
 """
 
+import datetime
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 
@@ -431,13 +432,14 @@ class TaskRepository(ABC):
         """
 
     @abstractmethod
-    async def find_tasks_due_in_journals(
-        self, journal_ids: list[int], user_id: str
+    async def find_tasks_due_on_day(
+        self, journal_ids: list[int], day: datetime.date, user_id: str
     ) -> list[Task]:
-        """The user's journal-only tasks due in any of these journals, in **every** status.
+        """The user's tasks due on a day, in **every** status.
 
-        **Journal-only**: a list task due in one of these journals is left out
-        of the summary that reads this.
+        Those due in any of the day's journals, of either kind, and list tasks
+        whose due date is the day. Archiving and a cancelled due journal are the
+        caller's selection, as on :meth:`find_upcoming_tasks`.
 
         The daily summary's past-day read: *what was due on this day, and what
         became of it*. Its subject is a journal rather than a task, like
@@ -464,7 +466,7 @@ class TaskRepository(ABC):
         holding two roles in one journal is therefore returned once without
         needing to be de-duplicated.
 
-        **Journal ids rather than a date window**, unlike
+        **Journal ids rather than a journal window**, unlike
         :meth:`find_upcoming_tasks`. The caller — the summary's input assembler —
         has already selected the day's journals, by *overlap* rather than by
         start date, so a multi-day journal running through the day is one of
@@ -479,7 +481,8 @@ class TaskRepository(ABC):
         an unfinished commitment lapsed is what the summary reports.
 
         Args:
-            journal_ids: The day's journals. An empty list reads nothing at all.
+            journal_ids: The day's journals; may be empty
+            day: The day, in the user's timezone, for the due-date branch
             user_id: The acting user. Load-bearing, as on
                 :meth:`count_not_done_tasks_by_due_journal`: nothing in the
                 schema stops a task being anchored to a journal somebody else
@@ -489,7 +492,8 @@ class TaskRepository(ABC):
         Returns:
             The matching tasks, ordered by due-journal start then task id — the
             day's own order, so a caller renders down the day rather than down
-            the ``tasks`` table. The tie-break makes the order total: a journal
+            the ``tasks`` table — with the tasks due by date last, since a date
+            has no time of day. The tie-break makes the order total: a journal
             commonly holds several tasks sharing one start.
         """
 

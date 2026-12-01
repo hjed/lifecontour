@@ -44,6 +44,7 @@ from core_shared.models.tasks import (
     build_task_read_model,
     derive_lapse_reason,
     group_tasks_by_link_role,
+    select_tasks_due_on_past_day,
     select_upcoming_tasks,
     upcoming_window,
 )
@@ -381,23 +382,26 @@ class TaskReadService:
         )
         return select_upcoming_tasks(models, window)
 
-    async def read_models_due_in_journals(
+    async def read_models_due_on_day(
         self,
         user_id: str,
+        day: datetime.date,
         journal_ids: Sequence[int],
         *,
         now: datetime.datetime | None = None,
         timezone: ZoneInfo | None = None,
     ) -> list[TaskReadModel]:
-        """The journal-only tasks due in these journals, whatever became of each.
+        """The tasks due on a day, whatever became of each.
 
-        A task on a list is left out, as the summary reading this leaves list
-        tasks out.
+        Those due in the day's journals, of either kind, and list tasks whose
+        due date is the day — less what ``select_tasks_due_on_past_day`` leaves
+        out: tasks on an archived list, and list tasks whose due journal is
+        cancelled.
 
         The daily summary's past-day read. The upcoming window asks *what is
         still outstanding*; this asks *what was due here, and how did it
         resolve* — so where that listing drops done, cancelled and lapsed tasks,
-        this one drops nothing at all. The finished tasks are the answer.
+        this one drops none of them. The finished tasks are the answer.
 
         **The status is the current one, and there is no reconstruction.** The
         row is read as it stands; ``field_history`` is never replayed and no
@@ -417,8 +421,8 @@ class TaskReadService:
         already selected the day's journals — by overlap, so a multi-day journal
         running through the day is one of them — and re-deriving that span here
         would be a second definition of "that day" quietly different from the one
-        the prompt is describing. It is also what makes the read cost nothing on
-        a day with no journals.
+        the prompt is describing. A day with no journals is still read, for the
+        list tasks due on its date.
 
         **Both halves of "which day is it" are injectable from birth.** ``now``
         fixes the instant and ``timezone`` the zone; the lapse verdict on every
@@ -431,7 +435,9 @@ class TaskReadService:
 
         Args:
             user_id: The acting user; every read below is scoped to them
-            journal_ids: The day's journals. Empty reads nothing at all.
+            day: The day, in the user's timezone; a list task due on it belongs
+                to it whatever journals it holds
+            journal_ids: The day's journals; may be empty
             now: The instant to judge "today" from, for tests that need a
                 specific side of a day boundary. Production hands one down.
             timezone: The acting user's zone, when the caller has **already
@@ -439,23 +445,20 @@ class TaskReadService:
 
         Returns:
             The models, in the query's order — the due journal's start, then the
-            task id, which is the day's own sequence. Not re-sorted here: the
+            tasks due by date, each by task id, which is the day's own sequence. Not re-sorted here: the
             statement already decided it, and a second ordering could disagree.
 
         Raises:
             JournalNotFoundError: An anchor journal is missing, which the
                 foreign keys make unreachable.
         """
-        if not journal_ids:
-            return []
-
         zone = (
             timezone
             if timezone is not None
             else await self.date_resolver.timezone_for(user_id)
         )
-        tasks = await self.task_repo.find_tasks_due_in_journals(
-            list(journal_ids), user_id
+        tasks = await self.task_repo.find_tasks_due_on_day(
+            list(journal_ids), day, user_id
         )
         task_ids = [task.id for task in tasks if task.id is not None]
 
@@ -472,7 +475,7 @@ class TaskReadService:
             today=today_in(zone, now),
             timezone=zone,
         )
-        return models
+        return select_tasks_due_on_past_day(models)
 
     async def read_models_on_list(
         self,

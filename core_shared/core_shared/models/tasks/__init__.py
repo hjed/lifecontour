@@ -41,6 +41,7 @@ from .list_dates import (
     list_task_due,
 )
 from .list_order import arrange_open_tasks, reorder_open_tasks
+from .past_day import select_tasks_due_on_past_day
 from .read_model import (
     TaskContactRef,
     TaskJournalRef,
@@ -156,6 +157,7 @@ __all__ = [
     "reorder_open_tasks",
     "list_task_due",
     "reorder_task_lists",
+    "select_tasks_due_on_past_day",
     "select_upcoming_tasks",
     "upcoming_task_day",
     "upcoming_window",

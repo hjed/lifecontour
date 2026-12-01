@@ -25,8 +25,8 @@ would be a second copy of a rule with fifty-six unit tests, in a place none of
 them could reach.
 
 **A past day gets its own listing instead**, and only ever instead:
-``read_models_due_in_journals`` reports what was due in that day's journals and
-how each commitment stands **now**. The two are complementary rather than
+``read_models_due_on_day`` reports what was due that day — in its journals, or
+on a list by date — and how each commitment stands **now**. The two are complementary rather than
 alternatives to one query — the week's window excludes done, cancelled and
 lapsed tasks, which are exactly the answers a past day is being asked for — and
 their guards are exclusive, so no task can appear in two sections of one prompt.
@@ -412,9 +412,8 @@ class DailySummaryInputAssembler:
         ``None`` for any other day, and distinct from an empty answer on the same
         terms the week's window keeps: ``None`` was never asked, while a past day
         with nothing due is a fact about that day. The read is reached even when
-        the day holds no journals at all, because that guard belongs to the
-        listing — which answers without a query — and keeping it there leaves
-        this one purely about *which day it is*.
+        the day holds no journals at all, because a list task can be due on the
+        date alone, which leaves this guard purely about *which day it is*.
 
         Both halves of "which day is it" travel, as they do above and for the
         same reason: one instant and one already-resolved zone, so no two
@@ -424,8 +423,9 @@ class DailySummaryInputAssembler:
             return None
         if self._task_read_service is None:
             return None
-        return await self._task_read_service.read_models_due_in_journals(
+        return await self._task_read_service.read_models_due_on_day(
             user_id,
+            summary_date,
             journal_ids,
             now=now,
             timezone=tz,

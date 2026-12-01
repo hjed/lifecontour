@@ -15,6 +15,7 @@ and never "was that your task".
 """
 
 from collections.abc import Callable, Sequence
+from datetime import date
 from typing import Any, assert_never
 
 from core_shared.models.tasks import (
@@ -95,15 +96,14 @@ _COUNT_DUE_BY_JOURNAL = text(
 # absence of that predicate is the statement's whole point rather than an
 # omission. Journal-only (``task_list_id IS NULL``): the summary leaves list
 # tasks out until it learns to describe them.
-_TASKS_DUE_IN_JOURNALS = text(
+_TASKS_DUE_ON_DAY = text(
     f"""
     SELECT {_TASK_COLUMNS_PREFIXED}
     FROM tasks t
-    JOIN journals j ON j.id = t.due_journal_id
-    WHERE t.due_journal_id = ANY(:ids)
-      AND t.user_id = :user_id
-      AND t.task_list_id IS NULL
-    ORDER BY j.event_date_range_start, t.id
+    LEFT JOIN journals j ON j.id = t.due_journal_id
+    WHERE t.user_id = :user_id
+      AND (t.due_journal_id = ANY(:ids) OR t.due_date = :day)
+    ORDER BY j.event_date_range_start NULLS LAST, t.id
     """
 )
 
@@ -823,28 +823,28 @@ class SqlTaskRepository(TaskRepository):
         )
         return [_row_to_task(row) for row in result.fetchall()]
 
-    async def find_tasks_due_in_journals(
-        self, journal_ids: list[int], user_id: str
+    async def find_tasks_due_on_day(
+        self, journal_ids: list[int], day: date, user_id: str
     ) -> list[Task]:
-        """The user's journal-only tasks due in any of these journals, in every status.
+        """The user's tasks due in these journals or on this date, in every status.
 
-        **Journal-only** (``task_list_id IS NULL``): the daily summary reads
-        this and leaves list tasks out.
+        Both kinds of task: the daily summary's past-day read tells list tasks
+        too, and leaves archived lists and cancelled due journals to its
+        selection.
 
-        The second join to ``journals`` in this repository, and an inner one on
-        the due anchor, which every row it selects has (the ids name it). Here it earns its place for the
-        **order** rather than for the filter — the ids alone already select the
-        rows — so that a day's tasks come back in the day's own sequence.
+        The join to ``journals`` is a ``LEFT JOIN`` because a task due by date
+        has no due journal. It earns its place for the **order** rather than
+        for the filter — the ids and the date already select the rows — so that
+        a day's tasks come back in the day's own sequence, the tasks due by date
+        last.
 
         The ids go in as a single ``integer[]`` rather than a bind parameter
         each, following :data:`_COUNT_DUE_BY_JOURNAL`: the parameter count stays
-        at one whatever the day holds.
+        at one whatever the day holds. An empty list matches no journal, so a
+        day with none still answers for its due dates.
         """
-        if not journal_ids:
-            return []
-
         result = await self.conn.execute(
-            _TASKS_DUE_IN_JOURNALS, {"ids": journal_ids, "user_id": user_id}
+            _TASKS_DUE_ON_DAY, {"ids": journal_ids, "day": day, "user_id": user_id}
         )
         return [_row_to_task(row) for row in result.fetchall()]
 

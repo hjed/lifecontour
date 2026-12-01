@@ -1,6 +1,6 @@
 """Unit tests for the past-day listing: what was due here, and what became of it.
 
-``read_models_due_in_journals`` is the daily summary's read of a day that has
+``read_models_due_on_day`` is the daily summary's read of a day that has
 already happened. Its siblings answer *what is still live*; this answers *how it
 resolved*, and the difference is a filter that must **not** be there — so the
 first thing below is that a done and a cancelled task both come back, which is
@@ -28,7 +28,7 @@ from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
 import pytest
-from core_shared.models.tasks import LapseReason, Task, TaskStatus
+from core_shared.models.tasks import LapseReason, Task, TaskList, TaskStatus
 
 from app.core.tasks.services.task_read_service import TaskReadService
 from tests.unit.tasks.read_service_doubles import (
@@ -37,7 +37,12 @@ from tests.unit.tasks.read_service_doubles import (
     make_journal,
     make_task,
 )
-from tests.unit.tasks.task_doubles import OTHER_USER_ID, USER_ID
+from tests.unit.tasks.task_doubles import (
+    OTHER_USER_ID,
+    TASK_LIST_ID,
+    USER_ID,
+    make_list_task,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -82,7 +87,7 @@ def due_task(
 def task_repo() -> AsyncMock:
     """A task repository holding one outstanding task due on the day."""
     repo = AsyncMock()
-    repo.find_tasks_due_in_journals.return_value = [due_task(1)]
+    repo.find_tasks_due_on_day.return_value = [due_task(1)]
     repo.list_intermediate_journal_ids_for_tasks.return_value = {}
     repo.list_contact_ids_for_tasks.return_value = {}
     return repo
@@ -116,7 +121,7 @@ def seed_many(task_repo: AsyncMock, count: int) -> None:
     at once.
     """
     tasks = [due_task(task_id) for task_id in range(1, count + 1)]
-    task_repo.find_tasks_due_in_journals.return_value = tasks
+    task_repo.find_tasks_due_on_day.return_value = tasks
     task_repo.list_intermediate_journal_ids_for_tasks.return_value = {
         task.id: [MENTIONED_ID] for task in tasks
     }
@@ -139,10 +144,10 @@ class TestEveryResolutionIsReported:
         A summary of a past day says what became of each commitment, and two of
         the three answers are the statuses its siblings exist to drop.
         """
-        task_repo.find_tasks_due_in_journals.return_value = [due_task(1, status=status)]
+        task_repo.find_tasks_due_on_day.return_value = [due_task(1, status=status)]
 
-        models = await read_service.read_models_due_in_journals(
-            USER_ID, [MORNING_ID], now=NOW
+        models = await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID], now=NOW
         )
 
         assert [model.task.status for model in models] == [status]
@@ -155,27 +160,52 @@ class TestEveryResolutionIsReported:
         Not a window: the caller resolved which journals the day holds, and a
         second definition of that here is the drift the reuse exists to avoid.
         """
-        await read_service.read_models_due_in_journals(
-            USER_ID, [MORNING_ID, AFTERNOON_ID], now=NOW
+        await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID, AFTERNOON_ID], now=NOW
         )
 
-        task_repo.find_tasks_due_in_journals.assert_awaited_once_with(
-            [MORNING_ID, AFTERNOON_ID], USER_ID
+        task_repo.find_tasks_due_on_day.assert_awaited_once_with(
+            [MORNING_ID, AFTERNOON_ID], SUMMARY_DAY, USER_ID
         )
 
-    async def test_a_day_with_no_journals_reads_nothing_at_all(
+    async def test_a_day_with_no_journals_still_asks_for_its_due_dates(
         self, read_service: TaskReadService, task_repo: AsyncMock
     ) -> None:
-        """The quiet day the always-eligible rule exists for costs no query.
+        """A list task due by date belongs to the day whatever journals it holds."""
+        task_repo.find_tasks_due_on_day.return_value = []
 
-        Asserted as ``assert_not_awaited`` rather than as an empty answer: a
-        service that asked anyway and got nothing back would satisfy the second
-        and fail the user's database.
-        """
-        models = await read_service.read_models_due_in_journals(USER_ID, [], now=NOW)
+        await read_service.read_models_due_on_day(USER_ID, SUMMARY_DAY, [], now=NOW)
 
-        assert models == []
-        task_repo.find_tasks_due_in_journals.assert_not_awaited()
+        task_repo.find_tasks_due_on_day.assert_awaited_once_with(
+            [], SUMMARY_DAY, USER_ID
+        )
+
+    async def test_a_task_on_an_archived_list_is_left_out(
+        self,
+        read_service: TaskReadService,
+        task_repo: AsyncMock,
+        mock_task_list_repo: AsyncMock,
+    ) -> None:
+        """The day's selection is applied: archiving hides a list's tasks."""
+        task_repo.find_tasks_due_on_day.return_value = [
+            due_task(1),
+            make_list_task(task_id=2, due_date=SUMMARY_DAY),
+        ]
+        mock_task_list_repo.find_by_ids.return_value = {
+            TASK_LIST_ID: TaskList(
+                id=TASK_LIST_ID,
+                user_id=USER_ID,
+                name="Packing",
+                position=0,
+                archived_at=NOW,
+            )
+        }
+
+        models = await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID], now=NOW
+        )
+
+        assert [model.task.id for model in models] == [1]
 
     async def test_a_task_carries_its_journals_and_its_contacts(
         self,
@@ -195,8 +225,8 @@ class TestEveryResolutionIsReported:
         task_repo.list_contact_ids_for_tasks.return_value = {1: [7]}
         contact_repo.find_names_by_ids.return_value = {7: ("Sarah", "Chen", None)}
 
-        (model,) = await read_service.read_models_due_in_journals(
-            USER_ID, [MORNING_ID], now=NOW
+        (model,) = await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID], now=NOW
         )
 
         assert model.require_journal("due").title == "Morning standup"
@@ -214,13 +244,13 @@ class TestEveryResolutionIsReported:
         is the order the prompt should read down. Re-sorting would be a second
         definition of it that could disagree.
         """
-        task_repo.find_tasks_due_in_journals.return_value = [
+        task_repo.find_tasks_due_on_day.return_value = [
             due_task(9, due_journal_id=MORNING_ID),
             due_task(2, due_journal_id=AFTERNOON_ID),
         ]
 
-        models = await read_service.read_models_due_in_journals(
-            USER_ID, [MORNING_ID, AFTERNOON_ID], now=NOW
+        models = await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID, AFTERNOON_ID], now=NOW
         )
 
         assert [model.task.id for model in models] == [9, 2]
@@ -233,8 +263,8 @@ class TestTheLapseVerdictTravels:
         self, read_service: TaskReadService
     ) -> None:
         """The ordinary past-day verdict, and the one the summary reports most."""
-        (model,) = await read_service.read_models_due_in_journals(
-            USER_ID, [MORNING_ID], now=NOW
+        (model,) = await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID], now=NOW
         )
 
         assert model.lapse_reason is LapseReason.DATE_PASSED
@@ -249,8 +279,8 @@ class TestTheLapseVerdictTravels:
         """
         calendar_info_repo.find_cancelled_journal_ids.return_value = {MORNING_ID}
 
-        (model,) = await read_service.read_models_due_in_journals(
-            USER_ID, [MORNING_ID], now=NOW
+        (model,) = await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID], now=NOW
         )
 
         assert model.lapse_reason is LapseReason.DUE_JOURNAL_CANCELLED
@@ -266,10 +296,10 @@ class TestTheLapseVerdictTravels:
         Read from ``build_task_read_model`` rather than re-derived, so the
         summary and the journal cannot disagree about the same task.
         """
-        task_repo.find_tasks_due_in_journals.return_value = [due_task(1, status=status)]
+        task_repo.find_tasks_due_on_day.return_value = [due_task(1, status=status)]
 
-        (model,) = await read_service.read_models_due_in_journals(
-            USER_ID, [MORNING_ID], now=NOW
+        (model,) = await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID], now=NOW
         )
 
         assert model.lapse_reason is None
@@ -297,10 +327,10 @@ class TestWhoseDayItIs:
             make_journal(CREATED_IN_ID, SUMMARY_DAY - datetime.timedelta(days=30)),
             make_journal(MORNING_ID, TODAY_KIRITIMATI, title="Their today"),
         ]
-        task_repo.find_tasks_due_in_journals.return_value = [due_task(1)]
+        task_repo.find_tasks_due_on_day.return_value = [due_task(1)]
 
-        (model,) = await read_service.read_models_due_in_journals(
-            USER_ID, [MORNING_ID], now=NOW
+        (model,) = await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID], now=NOW
         )
 
         assert model.require_journal("due").date == TODAY_KIRITIMATI
@@ -318,8 +348,8 @@ class TestWhoseDayItIs:
         defect the upcoming window's review found; this listing is born with both
         halves injectable.
         """
-        models = await read_service.read_models_due_in_journals(
-            USER_ID, [MORNING_ID], now=NOW, timezone=KIRITIMATI
+        models = await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID], now=NOW, timezone=KIRITIMATI
         )
 
         assert [model.require_journal("due").date for model in models] == [SUMMARY_DAY]
@@ -329,7 +359,9 @@ class TestWhoseDayItIs:
         self, read_service: TaskReadService, settings_repo: AsyncMock
     ) -> None:
         """Every surface omits it, so the default has to work on its own."""
-        await read_service.read_models_due_in_journals(USER_ID, [MORNING_ID], now=NOW)
+        await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID], now=NOW
+        )
 
         settings_repo.get_timezone.assert_awaited_once_with(USER_ID)
 
@@ -340,11 +372,11 @@ class TestWhoseDayItIs:
         journal_repo: AsyncMock,
     ) -> None:
         """The id reaches the statements rather than being checked afterwards."""
-        await read_service.read_models_due_in_journals(
-            OTHER_USER_ID, [MORNING_ID], now=NOW
+        await read_service.read_models_due_on_day(
+            OTHER_USER_ID, SUMMARY_DAY, [MORNING_ID], now=NOW
         )
 
-        assert task_repo.find_tasks_due_in_journals.await_args.args[1] == OTHER_USER_ID
+        assert task_repo.find_tasks_due_on_day.await_args.args[2] == OTHER_USER_ID
         assert journal_repo.find_by_ids_for_user.await_args.args[0] == OTHER_USER_ID
 
 
@@ -369,12 +401,12 @@ class TestOneReadPerCollection:
         """
         seed_many(task_repo, count)
 
-        models = await read_service.read_models_due_in_journals(
-            USER_ID, [MORNING_ID], now=NOW
+        models = await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID], now=NOW
         )
 
         assert len(models) == count
-        assert task_repo.find_tasks_due_in_journals.await_count == 1
+        assert task_repo.find_tasks_due_on_day.await_count == 1
         assert task_repo.list_intermediate_journal_ids_for_tasks.await_count == 1
         assert task_repo.list_contact_ids_for_tasks.await_count == 1
         assert journal_repo.find_by_ids_for_user.await_count == 1
@@ -385,6 +417,8 @@ class TestOneReadPerCollection:
         self, read_service: TaskReadService, contact_repo: AsyncMock
     ) -> None:
         """The floor is lower than the ceiling, and the skip is deliberate."""
-        await read_service.read_models_due_in_journals(USER_ID, [MORNING_ID], now=NOW)
+        await read_service.read_models_due_on_day(
+            USER_ID, SUMMARY_DAY, [MORNING_ID], now=NOW
+        )
 
         contact_repo.find_names_by_ids.assert_not_awaited()
