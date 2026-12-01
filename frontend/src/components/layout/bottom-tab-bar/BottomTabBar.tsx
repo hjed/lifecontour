@@ -8,6 +8,10 @@
  * same height: the end of every page can scroll clear of it, which keeps it
  * off a page's last control (a list's add row, the journal editor). Its
  * height is the tabs' 3.5rem, the bar's 1px top border and the safe area.
+ *
+ * While the user types into the page the bar is hidden, out of the way of the
+ * on-screen keyboard. It stays mounted, and the spacer stays, so nothing it
+ * opened is lost and the page does not jump.
  */
 
 import Link from 'next/link';
@@ -24,6 +28,7 @@ import {
   type SectionTab,
   type SectionTabId,
 } from './tabs';
+import { useTypingOnPage } from './useTypingOnPage';
 
 const TAB_CLASSES =
   'relative flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-xs font-medium transition-colors focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset';
@@ -54,6 +59,7 @@ function currentMark(
 export function BottomTabBar() {
   const { state } = useAuth();
   const pathname = usePathname();
+  const typing = useTypingOnPage();
 
   if (!state.isAuthenticated) return null;
 
@@ -68,6 +74,7 @@ export function BottomTabBar() {
       <nav
         aria-label='Main sections'
         data-testid='bottom-tab-bar'
+        hidden={typing}
         className='bg-background border-border fixed inset-x-0 bottom-0 z-40 border-t pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:hidden'
       >
         <ul className='grid grid-cols-5'>

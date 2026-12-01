@@ -3906,16 +3906,38 @@ No E2E: no UI.
 
 #### Phase 6: Bottom tab bar
 
-**Status:** 🚧 In progress — two stacked PRs: the tab bar (five tabs, More opening the existing sheet, current section, spacer, safe areas), then hiding while typing and the design sync.
+**Status:** ✅ Complete. It shipped as a stack of two PRs: the tab bar, then hiding it while typing plus the design sync. The design-sync card is added but not published: run `/design-sync`.
 **Prerequisites:** ITER21-002 Phase 7.
 **Estimated diff:** ~200 production → **~1,000 tracked**
+**Actual diff:** ~1,330 tracked in total: ~740 in the tab-bar layer and ~590 in the typing and design-sync layer, about 750 of it tests. Production is about 330 lines. The typing layer ran over its estimate (~430) on two press cases found in testing: a press that ends typing, and the touch event order.
 
 **Acceptance Criteria:**
 
-- [ ] Five tabs below the desktop breakpoint; current section marked; safe areas; hidden while the on-screen keyboard is open; never over the inline add row or the journal editor; search still one tap away.
-- [ ] More opens the existing sheet, so nothing is lost yet.
-- [ ] Added to the design sync.
-- [ ] Creates `mobile-navigation.spec.ts`.
+- [x] Five tabs below the desktop breakpoint; current section marked; safe areas; hidden while the on-screen keyboard is open; never over the inline add row or the journal editor; search still one tap away.
+  - **One registry.** `BOTTOM_TABS` (`components/layout/bottom-tab-bar/tabs.ts`) lists Home, Journals, Tasks, Contacts and More, so a note section is one entry. `activeTabId` puts `aria-current="page"` on the section the page belongs to; Home matches `/` only. Pages outside the four, such as settings, mark none.
+  - **Never over the end of a page.** The bar renders an in-flow spacer of its own height, so a list's add row and a journal page always scroll clear of it.
+  - **Safe areas.** The viewport sets `viewport-fit=cover`, so `env(safe-area-inset-*)` reports the insets. The bar, the body wrapper, the desktop sidebar, the navigation sheet and the New sheet pad for them. E2E checks this with Chromium's inset emulation (`Emulation.setSafeAreaInsetsOverride`).
+  - **Keyboard.** The bar takes the `hidden` attribute while a text entry on the page has focus (`useTypingOnPage`); focus is what raises a phone keyboard. It stays mounted. Typing inside a modal dialog or sheet does not hide it: the modal covers the bar, and More must stay focusable to take focus back. Typing in a popover, which is not modal, does hide it. A `MutationObserver` brings the bar back when a focused editor is removed without a `focusout`, as in Firefox. Chromium fires one, so only the RTL test proves this path. The bar returns only after the press that ended the typing has finished: shown mid-press, it took the click meant for *Create Journal* on Mobile Chrome (`journal-creation-ui.spec.ts`). Mouse and touch presses are both tracked, because a touch moves focus only at the mousedown sent after pointer-up.
+  - **Search and New** stay in the header on phones.
+- [x] More opens the existing sheet, so nothing is lost yet. `MobileSidebar`'s sheet is now `NavigationSheet`, which takes its trigger: the hamburger and More are two instances, each reporting `aria-expanded` and getting focus back.
+- [x] Added to the design sync: `BottomTabBar` (50 primaries), with a phone-width card in a transformed frame.
+- [x] Creates `mobile-navigation.spec.ts`. On Mobile Chrome it covers:
+  - one-tap moves between the four sections;
+  - 44px tabs, no sideways scroll, and search and New one tap away;
+  - More opening the sheet;
+  - safe areas;
+  - clearing a 15-task list's add row and a journal page;
+  - stepping aside for the add row, a task's inline edit and the journal editor;
+  - staying put while typing in a dialog opened from More.
+
+  On Firefox it checks that the desktop has no bar. The full Mobile Chrome suite passes with the bar in place.
+
+**Decisions:**
+- **Dev overlays.** Next's dev indicator (bottom-left) and the React Query devtools button (bottom-right) sat over the Home and More tabs in `next dev`. The indicator is off (`devIndicators: false`; errors still show) and the devtools button sits in the page flow.
+- **More is not marked current** on pages outside the four sections; it opens a sheet, not a page, until Phase 9.
+
+**Note for Phase 9:** More becomes a link to the More page by changing its `BOTTOM_TABS` entry to `kind: 'link'`; `activeTabId` then marks it for its own pages.
+**Note for Phase 10:** Phase 9 has already pointed More at its page, so removing the hamburger leaves `NavigationSheet` unused: delete it with `MobileSidebar`. The bar's `useTypingOnPage` and spacer do not depend on the sheet.
 
 #### Phase 7: Tags on the Journals tab
 

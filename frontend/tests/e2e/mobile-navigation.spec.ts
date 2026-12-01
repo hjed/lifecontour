@@ -19,7 +19,13 @@ import {
   tabBar,
   type SectionTabName,
 } from './utils/tab-bar';
-import { addTaskRow, gotoTaskList } from './utils/task-lists';
+import { journalSection } from './utils/sidebar-tags';
+import {
+  addTaskRow,
+  gotoTaskList,
+  taskTextButton,
+  taskTextEditor,
+} from './utils/task-lists';
 
 function uniqueName(prefix: string): string {
   return `${prefix}${crypto.randomUUID().slice(0, 8)}`;
@@ -167,6 +173,100 @@ test.describe('Tab bar — phone', () => {
     await expect(page.getByTestId('journal-content')).toBeVisible();
     await expect(tabBar(page)).toBeVisible();
     await expectClearOfTabBarAtPageEnd(page, page.getByRole('main'));
+  });
+});
+
+test.describe('Tab bar — while typing on a phone', () => {
+  test.skip(({ isMobile }) => !isMobile, 'The tab bar is the phone layout');
+
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("steps aside for a list's add row and a task's inline edit", async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const list = await dataManager.createTaskList(uniqueName('Typing list '));
+    const text = uniqueName('Typing task ');
+    await dataManager.createListTask({ taskListId: list.id, text });
+
+    await gotoTaskList(page, list.id);
+    await expect(tabBar(page)).toBeVisible();
+
+    await addTaskRow(page).focus();
+    await expect(tabBar(page)).toBeHidden();
+    await addTaskRow(page).blur();
+    await expect(tabBar(page)).toBeVisible();
+
+    // Enter ends the edit by removing the field, with no blur of its own.
+    await taskTextButton(page, text).click();
+    const editor = taskTextEditor(page);
+    await expect(editor).toBeFocused();
+    await expect(tabBar(page)).toBeHidden();
+    await editor.fill(`${text} renamed`);
+    await editor.press('Enter');
+    await expect(taskTextButton(page, `${text} renamed`)).toBeVisible();
+    await expect(tabBar(page)).toBeVisible();
+  });
+
+  test('steps aside for the journal editor until it closes', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const journal = await dataManager.createRelativeJournal({
+      title: uniqueName('Typing journal '),
+      dayOffset: 0,
+    });
+
+    await page.goto(`/journals/${journal.id}`);
+    await expect(tabBar(page)).toBeVisible();
+    await page.getByTestId('journal-content').click();
+    const editor = page.getByRole('textbox', { name: 'Edit content' });
+    await editor.click();
+    await editor.pressSequentially(' more', { delay: 60 });
+    await expect(tabBar(page)).toBeHidden();
+
+    // Escape closes the editor by removing it.
+    await page.keyboard.press('Escape');
+    await expect(editor).toBeHidden();
+    await expect(tabBar(page)).toBeVisible();
+  });
+
+  test('stays put while typing in a dialog opened from More', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const name = uniqueName('Moretag');
+
+    await page.goto('/journals');
+    await moreTab(page).click();
+    const sheet = page.getByRole('dialog', { name: 'Navigation' });
+    const journals = sheet.getByRole('button', { name: 'Journals' });
+    await journals.click();
+    await expect(journals).toHaveAttribute('aria-expanded', 'true');
+    await journalSection(page).getByTestId('journal-create-tag-button').click();
+
+    const dialog = page.getByRole('dialog', { name: 'Create Tag' });
+    await dialog.getByLabel('Name', { exact: true }).pressSequentially(name);
+    // The modal covers the bar; hiding it would strand More's focus return.
+    await expect(page.getByTestId('bottom-tab-bar')).toBeVisible();
+
+    const [created] = await Promise.all([
+      page.waitForResponse(
+        response =>
+          response.url().includes('/api/journals/tags') &&
+          response.request().method() === 'POST'
+      ),
+      dialog.getByRole('button', { name: 'Create Tag' }).click(),
+    ]);
+    expect(created.ok()).toBe(true);
+    dataManager.trackJournalTag((await created.json()).data.id as string);
+    await expect(dialog).toBeHidden();
   });
 });
 
