@@ -64,7 +64,7 @@ record and grade only what changed.
 ## Scope
 
 - Synced: `ui/` primitives plus shared app chrome (`layout/`, `navigation/`,
-  `auth/UserMenu`, `history/`, `shared/`). **49 primary components.**
+  `auth/UserMenu`, `history/`, `shared/`). **50 primary components.**
 - Deliberately excluded: the ~130 feature components under `journals/`,
   `contacts/`, `integrations/`, `settings/`, `search/` — app features bound to
   the API and React Query, not design-system parts.
@@ -77,9 +77,9 @@ record and grade only what changed.
   destination, and its API reads fail offline; the forms fall back to their
   empty defaults, and the list Select offers only New list…. `NewTaskPanel` reads `usePathname`, which the
   preview providers' mock router supplies.
-- The 42 in-scope files export **160** components (shadcn compounds ship all
-  their parts). All 160 are in the bundle and importable from `window.Lifecontour`; only
-  the 49 primaries get cards and `.d.ts` contracts, with parts composed into
+- The 43 in-scope files export **162** components (shadcn compounds ship all
+  their parts). All 162 are in the bundle and importable from `window.Lifecontour`; only
+  the 50 primaries get cards and `.d.ts` contracts, with parts composed into
   their parent's preview.
 
 ## The two generated inputs (`prepare.mjs`)
@@ -349,6 +349,11 @@ moved, which is why `canary` is `null` and no `[SPOT_CHECK]` sheets appear.
   the same shape will stop `prepare.mjs` the same way — export the type.
 - **`NewDialog`'s card is sized for the Task panel's _On a list_ form**
   (`820x1100`). If that form grows, its footer is the first thing to clip.
+- `BottomTabBar` is `fixed` to the viewport and `md:hidden`, so its card is
+  phone-width (420px) and wraps it in a transformed frame, which becomes the
+  containing block for the fixed bar. `NavigationSheet` (More's and the
+  hamburger's sheet) is exported from `Sidebar` but composed into those two
+  cards rather than carded.
 - Preview cards that drive real controls (`MobileSidebar`, `UserMenu`,
   `ActivityItem`, `ContextMenu`) depend on current DOM structure and Radix event
   semantics; they are the first to break on a Radix upgrade.
