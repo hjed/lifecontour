@@ -31,10 +31,7 @@ import { useForm, useWatch, type SubmitErrorHandler } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 
-import {
-  ListTaskDueField,
-  type ListTaskDue,
-} from '@/components/tasks/ListTaskDueField';
+import { ListTaskDueField } from '@/components/tasks/ListTaskDueField';
 import {
   type SharedText,
   useFollowSharedText,
@@ -75,6 +72,7 @@ import {
   taskAnchorField,
   taskValidationField,
 } from '@/lib/api/tasks';
+import { listTaskDueSchema, type ListTaskDue } from '@/lib/list-task-due';
 import { taskListFormSchema } from '@/lib/task-list-form';
 import { TASK_ICONS } from '@/types/task-icons';
 
@@ -91,21 +89,6 @@ const listChoiceSchema = z.custom<ListChoice>().superRefine((choice, ctx) => {
         message: name.error.issues[0]?.message ?? 'Name the new list.',
       });
     }
-  }
-});
-
-const listTaskDueSchema = z.custom<ListTaskDue>().superRefine((due, ctx) => {
-  if (due.kind === 'date' && due.day === '') {
-    ctx.addIssue({
-      code: 'custom',
-      message: 'Choose the day this task is due.',
-    });
-  }
-  if (due.kind === 'journal' && due.journal === null) {
-    ctx.addIssue({
-      code: 'custom',
-      message: 'Choose the journal this task is due in.',
-    });
   }
 });
 

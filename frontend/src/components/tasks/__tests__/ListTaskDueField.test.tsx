@@ -8,11 +8,18 @@ import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 
-import { createTestQueryClient } from '@/components/journals/test-helpers';
+import {
+  createMockTaskJournalRef,
+  createTestQueryClient,
+} from '@/components/journals/test-helpers';
 import { Form, FormField } from '@/components/ui/form';
 import { todayIn } from '@/lib/date-utils';
+import { dueJournalOption } from '@/lib/task-details';
+import type { TaskJournalRef } from '@/types/tasks';
 
-import { ListTaskDueField, type ListTaskDue } from '../ListTaskDueField';
+import type { ListTaskDue } from '@/lib/list-task-due';
+
+import { ListTaskDueField } from '../ListTaskDueField';
 
 const ZONE = 'Pacific/Kiritimati';
 
@@ -26,8 +33,12 @@ function Harness({
   disabled = false,
   error,
   onDue,
+  opened,
+  currentDueJournal,
 }: {
   readonly initial?: ListTaskDue;
+  readonly opened?: ListTaskDue;
+  readonly currentDueJournal?: TaskJournalRef;
   readonly disabled?: boolean;
   /** A message the form holds against the field from the start. */
   readonly error?: string;
@@ -56,6 +67,8 @@ function Harness({
                 rerender(count => count + 1);
               }}
               disabled={disabled}
+              {...(opened ? { opened } : {})}
+              {...(currentDueJournal ? { currentDueJournal } : {})}
             />
           )}
         />
@@ -137,5 +150,95 @@ describe('ListTaskDueField', () => {
       'aria-describedby',
       message.id
     );
+  });
+
+  describe('editing a task’s due', () => {
+    const HUT_TRIP = createMockTaskJournalRef({
+      id: 5,
+      title: 'Hut trip',
+      date: '2026-03-02',
+    });
+    const IN_HUT_TRIP: ListTaskDue = {
+      kind: 'journal',
+      journal: dueJournalOption(HUT_TRIP),
+    };
+    const ON_A_DAY: ListTaskDue = { kind: 'date', day: '2030-02-14' };
+
+    it('restores the day the task opened with when its kind is chosen again', async () => {
+      const user = userEvent.setup();
+      const onDue = jest.fn();
+      render(<Harness initial={ON_A_DAY} opened={ON_A_DAY} onDue={onDue} />);
+
+      await user.click(kindButton('No date'));
+      await user.click(kindButton('On a date'));
+
+      expect(onDue).toHaveBeenLastCalledWith(ON_A_DAY);
+      expect(screen.getByLabelText('Due date')).toHaveValue('2030-02-14');
+    });
+
+    it('restores the journal the task opened with when its kind is chosen again', async () => {
+      const user = userEvent.setup();
+      const onDue = jest.fn();
+      render(
+        <Harness
+          initial={IN_HUT_TRIP}
+          opened={IN_HUT_TRIP}
+          currentDueJournal={HUT_TRIP}
+          onDue={onDue}
+        />
+      );
+
+      await user.click(kindButton('On a date'));
+      await user.click(kindButton('In a journal'));
+
+      expect(onDue).toHaveBeenLastCalledWith(IN_HUT_TRIP);
+    });
+
+    it('says which journal the task is due in, even one the picker no longer offers', () => {
+      render(
+        <Harness
+          initial={IN_HUT_TRIP}
+          opened={IN_HUT_TRIP}
+          currentDueJournal={HUT_TRIP}
+        />
+      );
+
+      expect(
+        screen.getByText(/Currently due in/).closest('p')
+      ).toHaveTextContent('Currently due in Hut trip · Mon 2 Mar');
+    });
+
+    it('says a cancelled due journal is cancelled', () => {
+      const cancelled = { ...HUT_TRIP, cancelled: true };
+      const due: ListTaskDue = {
+        kind: 'journal',
+        journal: dueJournalOption(cancelled),
+      };
+      render(
+        <Harness initial={due} opened={due} currentDueJournal={cancelled} />
+      );
+
+      expect(
+        screen.getByText(/Currently due in/).closest('p')
+      ).toHaveTextContent('Currently due in Hut trip · journal cancelled');
+    });
+
+    it('stops saying so once another journal is chosen', () => {
+      const clubNight: ListTaskDue = {
+        kind: 'journal',
+        journal: dueJournalOption(
+          createMockTaskJournalRef({ id: 9, title: 'Club night' })
+        ),
+      };
+      render(
+        <Harness
+          initial={clubNight}
+          opened={IN_HUT_TRIP}
+          currentDueJournal={HUT_TRIP}
+        />
+      );
+
+      expect(screen.queryByText(/Currently due in/)).not.toBeInTheDocument();
+    });
   });
 });
