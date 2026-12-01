@@ -62,6 +62,33 @@ function unique(what: string): string {
 }
 
 /**
+ * Create a list through the sidebar's *New list* and return its id, tracked
+ * for cleanup.
+ */
+async function createListFromSidebar(
+  page: Page,
+  data: TestDataManager,
+  section: Locator,
+  name: string
+): Promise<string> {
+  await expect(section.getByText('Loading lists...')).toHaveCount(0);
+  await section.getByRole('button', { name: 'New list' }).click();
+  const form = page.getByRole('dialog', { name: 'New list' });
+  await form.getByRole('textbox', { name: 'Name' }).fill(name);
+  const created = page.waitForResponse(
+    response =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/api/task-lists'
+  );
+  await form.getByRole('button', { name: 'Create list' }).click();
+  const response = await created;
+  expect(response.status()).toBe(201);
+  const listId = ((await response.json()) as { data: { id: string } }).data.id;
+  data.trackTaskList(listId);
+  return listId;
+}
+
+/**
  * Radix moves focus on a timeout after the keydown, and an arrow checks the
  * radio it lands on only while the key is still down. A person's keypress
  * outlasts that timeout; Playwright's default press does not.
@@ -1457,6 +1484,27 @@ test.describe('Sidebar Tasks section', () => {
 
       await expect(entry).toHaveAccessibleDescription('1 open');
     });
+
+    test('creates a list from New list and goes to it', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const name = unique('Camping');
+
+      await page.goto('/journals');
+      await waitForSidebarSettled(desktopSidebar(page));
+      const section = sidebarTasksSection(desktopSidebar(page));
+      const listId = await createListFromSidebar(page, data, section, name);
+
+      await expect(page).toHaveURL(new RegExp(`/tasks/${listId}$`));
+      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+      await expect(sidebarListLink(section, name)).toHaveAttribute(
+        'aria-current',
+        'page'
+      );
+    });
   });
 
   test.describe('on a phone', () => {
@@ -1494,6 +1542,31 @@ test.describe('Sidebar Tasks section', () => {
       await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
       await expect(sheet).toBeHidden();
       await expect(openTasksRegion(page)).toBeVisible();
+    });
+
+    test('creates a list from the sheet, and the list page is usable', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const name = unique('Hut trip');
+
+      await page.goto('/journals');
+      await moreTab(page).click();
+      const sheet = page.getByRole('dialog', { name: 'Navigation' });
+      await waitForSidebarSettled(sheet);
+      const section = sidebarTasksSection(sheet);
+      await expectTouchTarget(
+        section.getByRole('button', { name: 'New list' }),
+        { retry: true }
+      );
+      const listId = await createListFromSidebar(page, data, section, name);
+
+      await expect(page).toHaveURL(new RegExp(`/tasks/${listId}$`));
+      await expect(sheet).toBeHidden();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await addTask(page, unique('Stove fuel'));
     });
   });
 });

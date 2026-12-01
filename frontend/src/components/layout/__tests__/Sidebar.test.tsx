@@ -26,6 +26,7 @@ import { createMockTaskListSummary } from '@/test-utils/tasks';
 jest.mock('next/navigation', () => ({
   usePathname: jest.fn(),
   useSearchParams: jest.fn(() => new URLSearchParams()),
+  useRouter: jest.fn(() => ({ push: jest.fn() })),
 }));
 
 // Mock the API hooks
@@ -402,6 +403,15 @@ describe('Sidebar Components', () => {
         .getAllByRole('link')
         .map(link => link.getAttribute('href'));
       expect(hrefs).toEqual(['/tasks', '/tasks/1', '/tasks/12']);
+    });
+
+    it('ends with New list, described by the section it acts on', () => {
+      render(<DesktopSidebar />);
+
+      const newList = within(tasksGroup()).getByRole('button', {
+        name: 'New list',
+      });
+      expect(newList).toHaveAccessibleDescription('Tasks');
     });
 
     it.each([

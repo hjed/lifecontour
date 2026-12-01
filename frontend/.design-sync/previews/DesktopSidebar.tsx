@@ -14,10 +14,12 @@ const frame = {
 };
 
 /**
- * Sections come from `SidebarContext`: Contacts starts expanded, Journals and
- * Integrations collapsed. The tag tree is fed by `useTags()`, which has no API
- * to reach in a static preview, so the Contacts section shows its static items
- * and the Create Tag action only.
+ * Sections come from `SidebarContext`: Contacts and Tasks start expanded,
+ * Journals and Integrations collapsed. The tag tree is fed by `useTags()`,
+ * which has no API to reach in a static preview, so the Contacts section shows
+ * its static items and the Create Tag action only. The Tasks section's lists
+ * come from the preview harness's stubbed listing (the artboard's four lists),
+ * with *All lists* above them and *New list* below.
  */
 export function Default() {
   return (

@@ -7,7 +7,8 @@ import { Sidebar } from 'lifecontour-frontend';
  * is present in the DOM but `md:hidden`.
  *
  * The rail is `md:fixed`, so the transformed wrapper gives it a containing
- * block and keeps it inside the card.
+ * block and keeps it inside the card. The Tasks section shows the preview
+ * harness's stubbed lists, each with its icon and open-task count.
  */
 export function Default() {
   return (

@@ -34,6 +34,8 @@ import {
 import { AuthProvider } from '../src/lib/auth/AuthProvider';
 import { SidebarProvider } from '../src/contexts/SidebarContext';
 import { TooltipProvider } from '../src/components/ui/tooltip';
+import type { TaskIcon } from '../src/types/task-icons';
+import type { TaskListsResponse } from '../src/types/task-lists';
 
 /**
  * The signed-in user every preview renders as. `AuthContext` is not exported
@@ -54,9 +56,46 @@ const PREVIEW_USER = {
 // Matches API_ENDPOINTS.AUTH.SESSION in src/lib/constants.ts.
 const SESSION_URL = '/api/auth/status';
 
+// The active-lists listing the sidebar's Tasks section reads.
+const TASK_LISTS_URL = '/api/task-lists?archived=active';
+
+/** A listing entry, as `GET /api/task-lists` answers it. */
+function previewList(
+  id: string,
+  name: string,
+  icon: TaskIcon,
+  openTaskCount: number
+): TaskListsResponse['data'][number] {
+  return {
+    type: 'task-lists',
+    id,
+    attributes: {
+      name,
+      icon,
+      position: Number(id),
+      archived: false,
+      archived_at: null,
+      associated_journal_id: null,
+      created_at: '2026-11-02T09:00:00Z',
+      updated_at: '2026-11-02T09:00:00Z',
+      open_task_count: openTaskCount,
+    },
+  };
+}
+
+/** The lists the canvas's *Sidebar with Tasks section* artboard draws. */
+const PREVIEW_TASK_LISTS: TaskListsResponse = {
+  data: [
+    previewList('1', 'Groceries', 'shopping-cart', 4),
+    previewList('2', 'House', 'house', 7),
+    previewList('3', 'Hut trip packing', 'mountain', 12),
+    previewList('4', 'Meeting prep', 'clipboard-list', 3),
+  ],
+};
+
 /**
- * Answer the session check locally and let every other request through
- * untouched. Installed at import time so it is in place before AuthProvider's
+ * Answer the session check and the task-lists listing locally, and let every
+ * other request through untouched. Installed at import time so it is in place before AuthProvider's
  * mount-time query fires.
  */
 function installSessionStub() {
@@ -77,6 +116,12 @@ function installSessionStub() {
         JSON.stringify({ authenticated: true, user: PREVIEW_USER }),
         { status: 200, headers: { 'content-type': 'application/json' } }
       );
+    }
+    if (url.includes(TASK_LISTS_URL)) {
+      return new Response(JSON.stringify(PREVIEW_TASK_LISTS), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
     }
     if (!realFetch) {
       return new Response('{}', {

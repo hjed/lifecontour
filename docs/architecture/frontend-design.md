@@ -1778,7 +1778,7 @@ because both render `SidebarContent`.
 
 - **What it holds.** *All lists* (`/tasks`), then `SidebarTaskLists`
   (`components/layout/`): one entry per active list in the user's order,
-  linking `/tasks/{id}`. *Templates* and timely instance lists join it in
+  linking `/tasks/{id}`; then `SidebarNewList`, *New list*. *Templates* and timely instance lists join it in
   ITER21-007, once their pages exist; the section links only to pages that
   exist.
 - **One read.** The entries read `useTaskLists()`, the `archived=active`
@@ -1807,6 +1807,14 @@ because both render `SidebarContent`.
   item links (`NavItemLink`) are at least 44px tall in the sheet
   (`max-md:min-h-11`). The tag trees' rows, chevrons and Create Tag are not yet.
   The desktop rail is unchanged.
+- **New list** opens `TaskListFormDialog` in create mode, as the overview's
+  does. It is described by the section header (`aria-describedby`), as each
+  section's Create Tag is, which tells it apart from the overview's *New list*
+  without changing its name. `onCreated` closes the form, then calls
+  `onNavigate` (which closes the phone sheet), then goes to the new list. The
+  form's close is in the same render as the sheet's, and the sheet's exit
+  animation keeps the form mounted while Radix releases its scroll lock; the
+  phone E2E adds a task on the new list to prove the page is usable.
 - **Section content** is a slot: a section's `renderContent` renders after its
   items. It holds the contact and journal tag trees and the task lists.
 
