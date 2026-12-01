@@ -3546,25 +3546,93 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 - *ITER21-007:* the overview relies on `archived=active` never returning template lists. The Templates link belongs beside *New list*.
 - *ITER21-003 Phase 6:* the phone Tasks tab points at `/tasks`. The artboard's header Search and **+** are that chrome's.
 
-#### Phase 8: Sidebar Tasks section 🚧 IN PROGRESS
+#### Phase 8: Sidebar Tasks section ✅ DONE
 
-**Status:** 🚧 IN PROGRESS — a native stack of two layers: (1) the section and its list entries, (2) *New list*, the design-sync preview and docs.
+**Status:** ✅ DONE — a native stack of two layers: (1) the section and its list entries, (2) *New list*, the design-sync preview and docs.
 **Prerequisites:** Phase 7.
-**Estimated diff:** ~180 production → **~900 tracked** · re-estimated in planning at ~1,050 tracked with a 10% buffer (layers ~680 and ~370).
+**Estimated diff:** ~180 production → **~900 tracked** · re-estimated in planning at ~1,050 tracked with a 10% buffer (layers ~680 and ~370). · **Actual:** layer 1 ~810 tracked, layer 2 ~480, about 1,290 in all, about 280 of them production. That is ×1.4 on the original estimate and ×1.2 on the planning re-estimate. Layer 1 grew with the devtools fix, the review's E2E waits, and the PR review's signed-in gate.
 
 **Acceptance Criteria:**
 
-- [ ] *All lists*, list entries with icon and count, *New list*; `Sidebar` design-sync preview updated.
-- [ ] Every link already has a destination.
+- [x] *All lists*, list entries with icon and count, *New list*; `Sidebar` design-sync preview updated.
+- [x] Every link already has a destination.
 
-**Progress:**
-- **Layer 1 (the section and its entries)**, ~710 tracked:
-  - A Tasks section between Journals and Integrations, open by default. It holds *All lists* and `SidebarTaskLists`: one entry per active list, named by the list and described by "N open". It reads the overview's listing.
-  - `isInSection` moved to `lib/` and is shared with the tab bar. `/tasks` is exact, so `/tasks/1` is not current on `/tasks/12`.
-  - Sheet rows are 44px on phones.
-  - From PR review: the sidebar sits outside `AuthGuard` and kept showing cached tags and lists after a session expired. Each section's content slot (tag trees and lists alike) now shows only while someone is signed in, which an RTL test and a signed-out E2E cover.
-  - The overview's E2E `gotoTasksOverview` now matches its *Lists* list exactly, because the sidebar's *Task lists* also matched.
-  - Tests: Jest 4,050 passing. The new *Sidebar Tasks section* E2E passes 19 of 19 with `--repeat-each 3`, and `task-lists`, `sidebar`, `sidebar-tag-management`, `mobile-navigation` and `app-shell` pass on Firefox and Mobile Chrome.
+**What landed:**
+- **The Tasks section** (`Sidebar.tsx`):
+  - It sits between Journals and Integrations, open by default: the section's `defaultExpanded`, and `Tasks: true` in `SidebarContext`'s defaults, which a stored state is merged over.
+  - It renders in the desktop rail and the phone navigation sheet alike.
+  - It holds *All lists* (`/tasks`), then `SidebarTaskLists`, then `SidebarNewList`.
+  - The section slot `renderTagTree` is now `renderContent` (`SectionContentRenderProps`), since it holds the task lists as well as the tag trees.
+- **`SidebarTaskLists`:**
+  - One entry per active list in the user's order, linking `/tasks/{id}`.
+  - Each is named by the list alone and described by "N open", as `TaskListLinkCard` is. The count is visible but `aria-hidden`. The icon is decoration, with a blank slot when the list has none.
+  - It reads `useTaskLists()`, the overview's listing, so the two share one request, and the existing task-write count refresh keeps it current.
+  - Loading shows a disabled row. A failed listing shows nothing, as the tag trees do.
+- **Signed in only** (from PR review): the sidebar sits outside `AuthGuard` and kept showing cached tags and lists after a session expired. Each section's content slot (tag trees and lists alike) now renders only while `useAuth()` reports someone signed in, so a signed-out visitor sees the section links alone and no listing is read.
+- **`SidebarNewList`:** opens `TaskListFormDialog` in create mode.
+  - It is described by the section header, as Create Tag is, which tells it apart from the overview's *New list*.
+  - On create it closes the form, then the phone sheet (`onNavigate`), then goes to the list.
+- **Current page:**
+  - `isInSection` moved from the tab bar to `lib/is-in-section.ts`, and the sidebar's prefix fallback uses it, so `/tasks/1` is not current on `/tasks/12`.
+  - *All lists* matches `/tasks` exactly.
+- **Phones:** section headers, the sections' item links (`NavItemLink`), list entries and *New list* are 44px tall in the sheet (`max-md:min-h-11`). The desktop rail is unchanged. The tag trees' rows, chevrons and Create Tag were already under 44px and are unchanged.
+- **Dev only:** the React Query devtools, in the page's flow since the tab bar landed, now sit in the content column (`md:pl-64`). On a short page their full-width band covered the fixed desktop sidebar and swallowed clicks on it. Production builds do not render them.
+- **Design sync:**
+  - The preview harness's fetch stub answers `/api/task-lists?archived=active` with the artboard's four lists, so the `Sidebar`, `DesktopSidebar` and `MobileSidebar` cards show a populated section.
+  - The preview comments and `NOTES.md` say so.
+  - `prepare.mjs` was not run: `.ds-sync/` does not exist in this worktree. The next `/design-sync` re-captures the cards.
+- **Docs:** `frontend-design.md` has *The Sidebar Tasks Section*, the tab bar's current-section rule naming `isInSection`, and the Home-link note.
+
+**Tests:**
+- **Unit:**
+  - `is-in-section.test.ts`: Home, root, child and the `/tasks/1` vs `/tasks/12` boundary.
+  - `Sidebar.test`, *Tasks section*: section order; expanded by default and folding; links are exactly *All lists* and the lists; *New list* described by the section; the current page on `/tasks`, `/tasks/12` and `/tasks/1`.
+  - `SidebarContext.test`: `Tasks` defaults open, also under a stored state from before it.
+  - `Sidebar.test`: signed out, the sidebar shows no tags or lists.
+  - The other hand-mocked sidebar tests mock `useTaskLists` and `useRouter`.
+- **Frontend integration** (real `QueryClient`):
+  - `SidebarTaskLists.test.tsx`, 8 cases: one `archived=active` read in order; name and description; icon and blank slot; the current list; loading; no lists; failure; `onNavigate`.
+  - `SidebarNewList.test.tsx`, 4 cases: description; opens with the name focused; the exact POST, then navigate, then `push('/tasks/12')`; Cancel returns focus and sends nothing.
+- **E2E** (`task-lists.spec.ts`, *Sidebar Tasks section*, Firefox and Mobile Chrome):
+  - Desktop, 1280×800:
+    - entries in order with icon and count, going to a list and to *All lists* with `aria-current` following;
+    - a count following a tick on the list page;
+    - *New list* creating a list that lands current;
+    - signed out, the login page's sidebar shows no lists and reads none.
+  - Phone, 390×844, through More:
+    - the sheet reaches a list, with no sideways scroll and 44px rows;
+    - *New list* from the sheet lands on a usable page (a task is added).
+  - `gotoTasksOverview` matches its *Lists* list exactly (the sidebar's *Task lists* matched too), and `newListButton` is scoped to `main`.
+  - Every sidebar click first waits for `waitForSidebarSettled`: the lists and the contact tags above them each replace a loading row as they arrive.
+- **Gates run locally:**
+  - `pnpm quality:check`: 0 errors (126 warnings, all already there).
+  - Full Jest suite: 4,055 tests. Pre-commit ran on each layer.
+  - The full Playwright suite: 877 passed, 25 skipped and 1 failed, the devtools overlap above; after the fix, *Sidebar Tasks section* passed 16 of 16 on Firefox with `--repeat-each 3` and 19 of 19 on both projects before it.
+  - No Python or `core_shared` changed, so no backend gate applies.
+
+**Decisions:**
+- **One read, shared with the overview**; no backend or MCP change.
+- **Naming follows `TaskListLinkCard`**: the list name, with "N open" as the description, which avoids "1 open tasks".
+- **Counts always shown**, 0 included, as the artboard draws them.
+- **A failed listing degrades silently**, as the tag trees do; *All lists* still leads to the overview, which reports the error.
+- **Phone rows are 44px for every section header and item link in the sheet**, not only Tasks, so the sheet's rows stay even.
+- **The preview's lists come from the harness's fetch stub**, like the session check, rather than a seeded query cache.
+
+- **Independent review after implementation.** It found no blocking bugs. Applied:
+  - E2E waits for the sidebar to finish loading before clicking it;
+  - an empty-listing case;
+  - the inert `aria-disabled` dropped from the loading row;
+  - the 44px wording corrected;
+  - `SidebarNewList`'s comment on close order corrected.
+
+  Not applied: an entry's accessible name leaves out its visible count. That is the `TaskListLinkCard` precedent, and the name starts the visible label.
+
+**Notes for later phases:**
+- *Phase 9:* `useMoveTaskList` patches the listing the sidebar reads, so the sidebar follows a reorder with no change here.
+- *ITER21-005 Phase 4:* the artboard draws a list's associated journal under its sidebar entry ("Club meeting · Wed 18 Nov"). Add it to `SidebarTaskLists`'s entry as a second description line.
+- *ITER21-007 Phases 17 and 21:* *Templates* (`/tasks/templates`) goes between the lists and *New list*, as the artboard draws it. Timely instance lists join the entries once the listing returns them.
+- *Phase 13:* *All lists* matches `/tasks` exactly, so the archived lists page marks no sidebar entry current. Decide there whether it should mark *All lists*.
+- *ITER21-003 Phases 9 and 10:* the section lives in `SidebarContent`, so the More page, or whatever replaces the sheet, keeps it.
 
 #### Phase 9: Reorder lists
 

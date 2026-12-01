@@ -255,10 +255,13 @@ export function cardTaskTexts(card: Locator): Locator {
 
 /**
  * The overview's *New list*: the header's from `sm` up, the dashed one below
- * it. Only one is visible at each width.
+ * it. Only one is visible at each width. Scoped to the page's content, since
+ * the sidebar's Tasks section has a *New list* of its own.
  */
 export function newListButton(page: Page): Locator {
-  return page.getByRole('button', { name: 'New list', exact: true });
+  return page
+    .getByRole('main')
+    .getByRole('button', { name: 'New list', exact: true });
 }
 
 /**

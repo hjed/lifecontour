@@ -22,6 +22,7 @@ import { useTags } from '@/lib/api/contacts';
 jest.mock('next/navigation', () => ({
   usePathname: jest.fn(),
   useSearchParams: jest.fn(() => new URLSearchParams()),
+  useRouter: jest.fn(() => ({ push: jest.fn() })),
 }));
 
 jest.mock('@/lib/api/contacts', () => ({

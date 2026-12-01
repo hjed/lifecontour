@@ -192,7 +192,11 @@ app's own `AuthProvider` + `SidebarProvider` + `TooltipProvider`.
 `AuthProvider` and `useAuth`. The only way to reach an authenticated state is
 through the session request the provider makes on mount, so the harness stubs
 `fetch` for `/api/auth/status` and returns a fixed preview user (Alex Taylor).
-Everything else falls through to the real `fetch`.
+It also answers the sidebar's task-lists listing
+(`/api/task-lists?archived=active`) with the four lists the canvas's _Sidebar
+with Tasks section_ artboard draws, so the `Sidebar`, `DesktopSidebar` and
+`MobileSidebar` cards show a populated Tasks section. Everything else falls
+through to the real `fetch`.
 
 ## Authoring preview cards — accumulated technique
 
@@ -334,6 +338,9 @@ moved, which is why `canary` is `null` and no `[SPOT_CHECK]` sheets appear.
 - **The session stub is keyed on the literal `/api/auth/status`**, mirroring
   `API_ENDPOINTS.AUTH.SESSION`. If that constant moves, the stub silently stops
   matching and the chrome renders logged-out instead of failing loudly.
+- **The task-lists stub is keyed on the literal
+  `/api/task-lists?archived=active`**, the URL `useTaskLists()` builds. If that
+  query string changes, the Tasks section renders with no lists.
 - **`process.env.__NEXT_*` names** are Next-internal; a bump could add a new one
   the shim's empty `env` handles fine, but a bare non-`env` `process` member
   would need adding to the shim.

@@ -13,6 +13,7 @@ import { BottomTabBar } from '../BottomTabBar';
 jest.mock('next/navigation', () => ({
   usePathname: jest.fn(),
   useSearchParams: jest.fn(() => new URLSearchParams()),
+  useRouter: jest.fn(() => ({ push: jest.fn() })),
 }));
 
 jest.mock('@/lib/auth/AuthProvider', () => ({ useAuth: jest.fn() }));

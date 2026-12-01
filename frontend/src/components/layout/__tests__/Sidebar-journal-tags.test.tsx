@@ -47,6 +47,7 @@ jest.mock('@/lib/auth/AuthProvider');
 jest.mock('next/navigation', () => ({
   usePathname: jest.fn(() => '/journals'),
   useSearchParams: jest.fn(() => new URLSearchParams()),
+  useRouter: jest.fn(() => ({ push: jest.fn() })),
 }));
 
 const mockUseTags = useTags as jest.MockedFunction<typeof useTags>;

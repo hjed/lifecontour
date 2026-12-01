@@ -63,6 +63,7 @@ import { TagContextMenu } from '@/components/contacts/TagContextMenu';
 import { CreateTagDialog } from '@/components/contacts/CreateTagDialog';
 import { JournalTagContextMenu } from '@/components/journals/JournalTagContextMenu';
 import { JournalCreateTagDialog } from '@/components/journals/JournalCreateTagDialog';
+import { SidebarNewList } from './SidebarNewList';
 import { SidebarTaskLists } from './SidebarTaskLists';
 
 interface NavigationItem {
@@ -298,7 +299,15 @@ function renderTagTreeSection<T>(
 }
 
 function renderTaskLists(props: SectionContentRenderProps) {
-  return <SidebarTaskLists {...props} />;
+  return (
+    <>
+      <SidebarTaskLists {...props} />
+      <SidebarNewList
+        describedBy='section-tasks-header'
+        onNavigate={props.onNavigate}
+      />
+    </>
+  );
 }
 
 /**
