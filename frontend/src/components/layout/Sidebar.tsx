@@ -824,7 +824,7 @@ export function NavigationSheet({
       <SheetTrigger asChild>{trigger}</SheetTrigger>
       <SheetContent
         side='left'
-        className='w-[calc(16rem+env(safe-area-inset-left))] p-0 pl-[env(safe-area-inset-left)]'
+        className='w-[calc(16rem+env(safe-area-inset-left))] p-0 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]'
       >
         <SheetHeader className='border-b px-4 py-2'>
           <SheetTitle>Navigation</SheetTitle>

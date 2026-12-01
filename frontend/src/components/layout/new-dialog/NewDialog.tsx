@@ -163,7 +163,7 @@ function NewDialogContent({ types, onClose }: NewDialogContentProps) {
       }}
       className={cn(
         // Phones: a sheet across the top of the screen.
-        'top-0 left-0 max-h-[100dvh] w-full max-w-none translate-x-0 translate-y-0 gap-4 overflow-y-auto rounded-none rounded-b-xl border-x-0 border-t-0 p-4 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] sm:max-w-none',
+        'top-0 left-0 max-h-[100dvh] w-full max-w-none translate-x-0 translate-y-0 gap-4 overflow-y-auto rounded-none rounded-b-xl border-x-0 border-t-0 p-4 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] sm:max-w-none',
         // Desktop: the centred dialog.
         'md:top-[50%] md:left-[50%] md:max-h-[90dvh] md:max-w-lg md:translate-x-[-50%] md:translate-y-[-50%] md:rounded-lg md:border md:p-6'
       )}
