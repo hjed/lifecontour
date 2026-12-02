@@ -35,7 +35,10 @@ export function JournalTagContextMenu({
       <ContextMenu>
         <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
         <ContextMenuContent className='w-48'>
-          <ContextMenuItem onSelect={() => setShowEditDialog(true)}>
+          <ContextMenuItem
+            className='max-md:min-h-11'
+            onSelect={() => setShowEditDialog(true)}
+          >
             <Pencil className='mr-2 h-4 w-4' aria-hidden='true' />
             Edit Tag
           </ContextMenuItem>

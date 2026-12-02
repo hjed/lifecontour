@@ -4074,18 +4074,41 @@ No E2E: no UI.
 **Note for Phase 9:** More becomes a link to the More page by changing its `BOTTOM_TABS` entry to `kind: 'link'`; `activeTabId` then marks it for its own pages.
 **Note for Phase 10:** Phase 9 has already pointed More at its page, so removing the hamburger leaves `NavigationSheet` unused: delete it with `MobileSidebar`. The bar's `useTypingOnPage` and spacer do not depend on the sheet.
 
-#### Phase 7: Tags on the Journals tab
+#### Phase 7: Tags on the Journals tab ✅ DONE
 
-**Status:** 🚧 In progress. Planned as a stack of three PRs: move the tag tree out of the sidebar, the Tags sheet, then managing tags by touch.
-**Progress:**
-- Layer 1 (move the tag tree out of the sidebar): ✅ ~560 tracked (~320 added, ~240 removed; estimate ~490), most of it the move counted on both sides.
-- Layer 2 (the Tags sheet): ✅ ~900 tracked (estimate ~620), about 560 of it tests. `TagTreeSheet` (`components/layout/tag-tree/`) is the generic sheet, with loading, failed and empty states; `JournalTagsSheet` binds it to journal tags and sits `md:hidden` in the Journals toolbar. `TagTreeSheet` joins the design sync (51 primaries); not yet published. `TagTree` is in `components/layout/tag-tree/`, `useActiveLinkCheck` in `components/layout/`; phone rows and chevrons are 44px.
+**Status:** ✅ Complete. Shipped as a stack of three PRs: move the tag tree out of the sidebar, the Tags sheet, then managing tags by touch.
 **Prerequisites:** Phase 6.
 **Estimated diff:** ~200 production → **~1,000 tracked**
+**Actual diff:** ~1,810 tracked, about 60% of it tests:
+- Layer 1 (move the tag tree out of the sidebar): ~560 (~320 added, ~240 removed; planned ~490), most of it the move counted on both sides.
+- Layer 2 (the Tags sheet): ~900 (planned ~620), about 560 of it tests; kept as one PR.
+- Layer 3 (managing tags by touch): ~350 (planned ~380), with 44px actions in the shared tag dialog.
+
+**Departures from the delivery rules:**
+- **One phase, three PRs.** Rule 2's one PR per phase would have been ~1,810 lines; each layer is safe to merge alone. The user chose to keep the Tags-sheet layer whole at ~900.
+- **The touch tests run on Mobile Chrome only.** The Tags control is `md:hidden` and pressing and holding is a touch gesture, so the phone tests skip the desktop Firefox project, as Phase 6's tab-bar tests do; on Firefox the desktop test asserts the control is hidden.
+- **Nested tags are a tap further.** A root tag is two taps from the Journals tab (Tags, then the tag), as mobile navigation requirement 4 asks; a child tag needs its parent expanded first, as in the desktop sidebar.
 
 **Acceptance Criteria:**
 
-- [ ] Tags control opening the journal tag tree as a sheet, with create, rename, move and delete by touch.
+- [x] Tags control opening the journal tag tree as a sheet, with create, rename, move and delete by touch.
+  - Below `md` the Journals toolbar carries a **Tags** control that opens *Journal tags*, a bottom sheet. Tapping a tag filters the list and closes the sheet. The current tag is marked `aria-current="page"`.
+  - **New tag** opens the journal create dialog, Parent Tag included, over the sheet, which stays open.
+  - Pressing and holding a tag opens the sidebar's own management menu, `JournalTagContextMenu`; **Edit Tag** renames, moves (Parent Tag) and deletes through the desktop's dialog. Right-click and the keyboard's context-menu key open it too.
+  - At 390px nothing scrolls sideways, and the trigger, Close, chevrons, links, New tag, the Edit Tag menu item and the tag dialog's actions (Save Changes, Delete Tag, Merge and their confirmations) are at least 44px. The sheet pads for the bottom and side safe areas (requirement 5); the tag dialogs scroll within 90% of the viewport. No test raises the on-screen keyboard, which Playwright's phone emulation does not produce (see Phase 6).
+  - Tests: `TagTreeSheet.test.tsx`, `JournalTagsSheet.test.tsx`, `useActiveLinkCheck.test.ts` and a `page.test.tsx` case; `mobile-navigation.spec.ts` *Journal tags sheet — phone* (open and filter, create, phone fit) and *managing tags by touch* (rename, move, delete) on Mobile Chrome, and the desktop test asserts the control is hidden on Firefox.
+
+**Decisions:**
+
+- **Shared tag tree.** `TagTree` (`components/layout/tag-tree/`) and `useActiveLinkCheck` (`components/layout/`) moved out of `Sidebar.tsx`, so the sidebar and the sheet render one tree. Its rows and chevrons are 44px below `md` (`max-md:`), which also enlarges the hamburger sheet's tag rows.
+- **Press and hold, as on the canvas**, rather than a visible per-row actions button. Radix's context-menu trigger opens on a 700ms touch press, so the desktop menu is reused unchanged.
+- **Tags sits in the page toolbar**, not the canvas's chip row; Outdoor Logbook moves in Phase 9. No per-tag journal counts: `JournalTag` carries none.
+- **`TagTreeSheet` is design-system chrome** and joins the design sync (51 primaries), not yet published. `JournalTagsSheet` is a feature binding and is left out.
+- **The Edit Tag dialog scrolled 9px sideways at 390px**: the Merge row's min-content widened the dialog's grid column. `min-w-0` on the dialog's grid children fixes it for journal and contact tags alike, and its action buttons are 44px below `md` (`max-md:min-h-11`) for both. The contact `TagContextMenu`'s item is left to Phase 8.
+
+**Note for Phase 8:** bind `TagTreeSheet` to contact tags as `JournalTagsSheet` does: `contactTagView`, `basePath: '/contacts'`, a distinct `testIdPrefix`, the contact create dialog, and `TagContextMenu` as `wrapItem`, giving its Edit Tag item `max-md:min-h-11` as `JournalTagContextMenu` does.
+
+**Note for Phase 10:** the phone helpers to move the hamburger-sheet specs onto are in `tests/e2e/utils/journal-tags-sheet.ts` (`openJournalTagsSheet`, `sheetTagLink`, `sheetTagToggle`, `longPress`, `openSheetEditDialog`) and `utils/phone-layout.ts` (`emulateSafeAreaInsets`).
 
 #### Phase 8: Tags on the Contacts tab
 

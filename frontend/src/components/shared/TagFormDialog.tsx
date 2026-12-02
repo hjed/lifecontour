@@ -322,7 +322,7 @@ export function TagFormDialog({
         <Form {...form}>
           <form
             onSubmit={form.handleSubmit(handleSubmit)}
-            className='space-y-4'
+            className='min-w-0 space-y-4'
           >
             <FormField
               control={form.control}
@@ -423,7 +423,12 @@ export function TagFormDialog({
                   onOpenChange={setShowDeleteConfirm}
                 >
                   <AlertDialogTrigger asChild>
-                    <Button type='button' variant='destructive' disabled={busy}>
+                    <Button
+                      type='button'
+                      variant='destructive'
+                      className='max-md:min-h-11'
+                      disabled={busy}
+                    >
                       {isDeleting ? 'Deleting...' : 'Delete Tag'}
                     </Button>
                   </AlertDialogTrigger>
@@ -439,11 +444,13 @@ export function TagFormDialog({
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogCancel className='max-md:min-h-11'>
+                        Cancel
+                      </AlertDialogCancel>
                       <AlertDialogAction
                         onClick={handleDelete}
                         disabled={isDeleting}
-                        className='bg-destructive hover:bg-destructive/90 text-white'
+                        className='bg-destructive hover:bg-destructive/90 text-white max-md:min-h-11'
                       >
                         {isDeleting ? 'Deleting...' : 'Delete'}
                       </AlertDialogAction>
@@ -451,12 +458,17 @@ export function TagFormDialog({
                   </AlertDialogContent>
                 </AlertDialog>
               ) : (
-                <Button type='button' variant='outline' onClick={closeDialog}>
+                <Button
+                  type='button'
+                  variant='outline'
+                  className='max-md:min-h-11'
+                  onClick={closeDialog}
+                >
                   Cancel
                 </Button>
               )}
 
-              <Button type='submit' disabled={busy}>
+              <Button type='submit' className='max-md:min-h-11' disabled={busy}>
                 {isSubmitting ? submittingLabel : submitLabel}
               </Button>
             </DialogFooter>
@@ -467,7 +479,7 @@ export function TagFormDialog({
           <>
             <Separator className='my-4' />
 
-            <div className='space-y-4'>
+            <div className='min-w-0 space-y-4'>
               <div>
                 <h4 className='text-sm font-medium'>Merge Tag</h4>
                 <p className='text-muted-foreground mt-1 text-sm'>
@@ -479,7 +491,10 @@ export function TagFormDialog({
 
               <div className='flex gap-2'>
                 <Select onValueChange={setMergeTargetId} value={mergeTargetId}>
-                  <SelectTrigger className='flex-1' aria-label='Merge into'>
+                  <SelectTrigger
+                    className='min-w-0 flex-1 max-md:min-h-11'
+                    aria-label='Merge into'
+                  >
                     <SelectValue placeholder='Select target tag to merge into' />
                   </SelectTrigger>
                   <SelectContent>
@@ -499,6 +514,7 @@ export function TagFormDialog({
                     <Button
                       type='button'
                       variant='secondary'
+                      className='max-md:min-h-11'
                       disabled={!mergeTargetId || busy}
                     >
                       {isMerging ? 'Merging...' : 'Merge'}
@@ -515,10 +531,13 @@ export function TagFormDialog({
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogCancel className='max-md:min-h-11'>
+                        Cancel
+                      </AlertDialogCancel>
                       <AlertDialogAction
                         onClick={handleMerge}
                         disabled={isMerging}
+                        className='max-md:min-h-11'
                       >
                         {isMerging ? 'Merging...' : 'Confirm Merge'}
                       </AlertDialogAction>
