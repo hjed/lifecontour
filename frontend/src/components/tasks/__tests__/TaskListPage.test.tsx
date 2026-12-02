@@ -676,6 +676,17 @@ describe('TaskListPage', () => {
       ).toBeDisabled();
     });
 
+    it('places the list under Archived lists in its breadcrumb', async () => {
+      answerArchived();
+      renderPage();
+
+      await screen.findByTestId('task-list-archived-notice');
+      const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
+      expect(
+        within(breadcrumb).getByRole('link', { name: 'Archived lists' })
+      ).toHaveAttribute('href', '/tasks/archived');
+    });
+
     it('becomes editable again once unarchived, without a reload', async () => {
       answerArchived();
       renderPage();

@@ -62,6 +62,13 @@ describe('Breadcrumb', () => {
       expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     });
 
+    it('does not render on the archived lists page, which draws its own', () => {
+      mockUsePathname.mockReturnValue('/tasks/archived');
+      render(<Breadcrumb />);
+
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
     it.each(['/tasks/templates', '/journals/5'])(
       'still renders on %s',
       pathname => {

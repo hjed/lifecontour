@@ -11,7 +11,15 @@ import {
 import {
   addTask,
   addTaskRow,
+  archivedListRow,
+  archivedListRows,
+  archivedListsHeading,
+  archivedListsSummary,
+  archivedListUnarchive,
   archivedNotice,
+  filterArchivedLists,
+  gotoArchivedLists,
+  showMoreArchivedLists,
   cardTaskTexts,
   chooseTaskDetailsList,
   completeTask,
@@ -1781,6 +1789,172 @@ test.describe('Archived lists', () => {
         await expectNoHorizontalScroll(page);
         await expectTouchTarget(
           archivedNotice(page).getByRole('button', { name: 'Unarchive' })
+        );
+      });
+    });
+  });
+
+  test.describe('the archived lists page', () => {
+    /** The month heading and day a list archived now reads under, in UTC: the e2e user has no timezone. */
+    function archivedOn(archivedAt: string) {
+      const instant = new Date(archivedAt);
+      const format = (options: Intl.DateTimeFormatOptions) =>
+        new Intl.DateTimeFormat('en-AU', {
+          ...options,
+          timeZone: 'UTC',
+        }).format(instant);
+      return {
+        month: format({ month: 'long', year: 'numeric' }),
+        day: format({ day: 'numeric', month: 'short' }),
+      };
+    }
+
+    test('is reached from an archived list, and opens it read-only', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const { list, archivedAt } = await seedArchivedList(data, 'Porch');
+      const { month, day } = archivedOn(archivedAt);
+
+      await gotoTaskList(page, list.id);
+      await page
+        .getByRole('navigation', { name: 'Breadcrumb' })
+        .getByRole('link', { name: 'Archived lists' })
+        .click();
+      await expect(page).toHaveURL(/\/tasks\/archived$/);
+      await expect(archivedListsHeading(page)).toBeVisible();
+      await filterArchivedLists(page, list.name);
+
+      const row = page
+        .getByRole('region', { name: month })
+        .locator(`li[data-list-id="${list.id}"]`);
+      await expect(row).toContainText(`Archived ${day} · 1 task still open`);
+      await row.getByRole('link', { name: list.name }).click();
+      await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
+      await expect(archivedNotice(page)).toBeVisible();
+    });
+
+    test('filters the archived lists by name', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const prefix = unique('Filter');
+      const garage = await data.createTaskList(`${prefix} garage`);
+      const attic = await data.createTaskList(`${prefix} attic`);
+      await data.archiveTaskList(garage.id);
+      await data.archiveTaskList(attic.id);
+
+      await gotoArchivedLists(page);
+      await filterArchivedLists(page, prefix);
+      await expect(archivedListsSummary(page)).toContainText('2 lists match.');
+      await expect(archivedListRows(page)).toHaveCount(2);
+
+      await filterArchivedLists(page, `${prefix} gar`);
+      await expect(archivedListsSummary(page)).toContainText('1 list matches.');
+      await expect(archivedListRows(page)).toHaveCount(1);
+      await expect(archivedListRow(page, garage.id)).toBeVisible();
+
+      await filterArchivedLists(page, `${prefix} cellar`);
+      await expect(
+        page.getByText(`No archived lists match “${prefix} cellar”`)
+      ).toBeVisible();
+    });
+
+    test('loads the archived lists a page at a time', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const prefix = unique('Paged');
+      const ids: string[] = [];
+      for (let n = 1; n <= 21; n += 1) {
+        const list = await data.createTaskList(`${prefix} ${n}`);
+        await data.archiveTaskList(list.id);
+        ids.push(list.id);
+      }
+
+      await gotoArchivedLists(page);
+      await filterArchivedLists(page, prefix);
+      await expect(archivedListsSummary(page)).toContainText('21 lists match.');
+      await expect(archivedListRows(page)).toHaveCount(20);
+      await expect(archivedListRows(page).first()).toHaveAttribute(
+        'data-list-id',
+        ids[20]!
+      );
+
+      await showMoreArchivedLists(page, 21);
+      await expect(archivedListRows(page).last()).toHaveAttribute(
+        'data-list-id',
+        ids[0]!
+      );
+      await expect(
+        page.getByRole('button', { name: /^Show \d+ more$/ })
+      ).toHaveCount(0);
+    });
+
+    test('unarchives a list from the keyboard, back among the active lists', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const prefix = unique('Keys');
+      const older = await data.createTaskList(`${prefix} older`);
+      const newer = await data.createTaskList(`${prefix} newer`);
+      await data.archiveTaskList(older.id);
+      await data.archiveTaskList(newer.id);
+
+      await gotoArchivedLists(page);
+      await filterArchivedLists(page, prefix);
+      await expect(archivedListRows(page)).toHaveCount(2);
+
+      await archivedListUnarchive(page, newer.name).focus();
+      await page.keyboard.press('Enter');
+
+      await expect(archivedListRow(page, newer.id)).toHaveCount(0);
+      await expect(archivedListUnarchive(page, older.name)).toBeFocused();
+      await expect(archivedListsSummary(page)).toContainText('1 list matches.');
+
+      await gotoTasksOverview(page);
+      await expect(
+        page
+          .getByRole('list', { name: 'Lists', exact: true })
+          .getByRole('link', { name: newer.name })
+      ).toBeVisible();
+
+      await gotoTaskList(page, newer.id);
+      await expect(archivedNotice(page)).toHaveCount(0);
+      await expect(addTaskRow(page)).toBeVisible();
+    });
+
+    test.describe('on a phone', () => {
+      test.use({ viewport: { width: 390, height: 844 } });
+
+      test('fits the page and keeps its controls 44px targets', async ({
+        authenticatedPage: page,
+        testCleanup,
+      }) => {
+        const data = new TestDataManager(page);
+        testCleanup(async () => await data.cleanup());
+        const longWord = 'Supercalifragilisticexpialidocious'.repeat(3);
+        const { list } = await seedArchivedList(data, longWord);
+
+        await gotoArchivedLists(page);
+        await filterArchivedLists(page, list.name);
+        await expect(archivedListRows(page)).toHaveCount(1);
+
+        await expectNoHorizontalScroll(page);
+        await expectTouchTarget(archivedListUnarchive(page, list.name));
+        await expectTouchTarget(
+          archivedListRow(page, list.id).getByRole('link', { name: list.name })
+        );
+        await expectTouchTarget(
+          page.getByRole('searchbox', { name: 'Filter archived lists by name' })
         );
       });
     });

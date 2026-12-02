@@ -1821,6 +1821,58 @@ list, which is what Phase 9's reorder wraps.
   lists. `onCreated` goes to `/tasks/{id}`, and Cancel gives focus back to
   whichever button opened the form.
 
+### The Archived Lists Page
+
+`/tasks/archived` (`app/tasks/archived/page.tsx`, a static segment resolved
+before `[id]`, under `AuthGuard`) renders `ArchivedTaskLists`
+(`components/tasks/`), the *Tasks — archived* artboard. It draws its own
+breadcrumb, `TaskListBreadcrumb name="Archived lists"`: Home › Tasks ›
+*Archived lists*. The layout `Breadcrumb` is hidden there, as on `/tasks` and
+`/tasks/{id}`.
+
+- **One paged read.** `useArchivedTaskLists({ name })` reads
+  `archived=archived` a page of `ARCHIVED_LISTS_PAGE_SIZE` (20) at a time,
+  newest archived first (`archived_at DESC, id DESC`, server-side). Its answer
+  is typed `ArchivedTaskListSummaryResource`, whose `archived_at` is a string:
+  the filter guarantees it. The key sits under `taskListKeys.listings()`, so
+  every list write's refresh reaches it. Rows are de-duplicated by id should
+  two pages overlap.
+- **Header.** An `h1` *Archived lists* (`tabIndex=-1`, the focus fallback), and
+  a summary from `archivedListsSummary`: "N lists, newest first." or, filtered,
+  "N lists match." / "1 list matches.", the latest page's `total_count`,
+  followed by "Archived lists are read-only until unarchived."
+- **Filter.** A `role="search"` region holding a search input named *Filter
+  archived lists by name*, debounced 300ms (`useDebounce`) and trimmed; a blank
+  filter is left out of the query rather than refused. It is a plain controlled
+  input, not a react-hook-form `Form`: there is nothing to submit or validate.
+- **Month groups.** `groupByArchivedMonth` (`lib/archived-task-lists.ts`)
+  splits the server's order into runs by the month each list was archived in
+  the **user's timezone** (`useUserTimezone`, derived on every render, never
+  seeded), keyed `YYYY-MM` and titled "November 2026" (`enAU`). Each group is a
+  `<section>` named by its `h2`, holding a `<ul>`.
+- **A row** (`ArchivedTaskListRow`, an `<li data-list-id>`) holds the icon tile
+  if the list has one, the name as a link to its read-only page, the note from
+  `archivedListNote` ("Archived 2 Oct · 2 tasks still open", "1 task still
+  open", "no open tasks"), and an outline **Unarchive** named *Unarchive
+  {name}*. Unarchive is `aria-busy`/`aria-disabled` (never `disabled`, which
+  would drop focus) from the press until the refetch takes the row away. A 404
+  shows its toast and leaves the button ready.
+- **Paging.** *Show N more* (N is the smaller of a page and what is left) is
+  busy while any read is out. A failed next page keeps the rows and shows an
+  alert with *Try again*.
+- **States.** A `role="status"` skeleton while the first page is out; a
+  first-load failure alert with *Try again*; "No archived lists" (with "Lists
+  you archive appear here."); and, filtered, "No archived lists match
+  “{name}”". A failed refetch keeps the rows.
+- **Focus.** Both hand-offs take `RowFocus { idAttribute: 'data-list-id',
+  target: 'button' }`, so focus moves to a row's Unarchive:
+  - `useRowFocusHandOff`: an unarchived row leaving gives focus to the next
+    row, else the new last row, else the `h1`;
+  - `useFocusAfterRead`: *Show more* or *Try again* leaving gives focus to the
+    first row the read brought, else the `h1`.
+- **Phones.** Rows wrap; the name link, Unarchive, *Show more* and the filter
+  are 44px targets below `sm`, and names break with `wrap-anywhere`.
+
 ### The Sidebar Tasks Section
 
 The sidebar's **Tasks** section (ITER21-002 Phase 8) sits between Journals and

@@ -95,7 +95,7 @@ export function TaskListPage({ rawId }: TaskListPageProps) {
 
   return (
     <div className='mx-auto max-w-3xl space-y-5'>
-      <TaskListBreadcrumb name={name} />
+      <TaskListBreadcrumb name={name} archived={readOnly} />
       <TaskListHeader
         name={name}
         icon={icon}

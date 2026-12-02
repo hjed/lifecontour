@@ -5,8 +5,8 @@
 import { render, screen, within } from '@testing-library/react';
 import { TaskListBreadcrumb } from '../TaskListBreadcrumb';
 
-function renderBreadcrumb(name = 'House') {
-  render(<TaskListBreadcrumb name={name} />);
+function renderBreadcrumb(name = 'House', archived = false) {
+  render(<TaskListBreadcrumb name={name} archived={archived} />);
   return screen.getByRole('navigation', { name: 'Breadcrumb' });
 }
 
@@ -49,5 +49,24 @@ describe('TaskListBreadcrumb', () => {
       'aria-current',
       'page'
     );
+  });
+
+  describe('on an archived list', () => {
+    it('places the list under Archived lists', () => {
+      const nav = renderBreadcrumb('House', true);
+
+      const items = within(within(nav).getByRole('list')).getAllByRole(
+        'listitem'
+      );
+      expect(items.map(item => item.textContent)).toEqual([
+        'Home',
+        'Tasks',
+        'Archived lists',
+        'House',
+      ]);
+      expect(
+        within(nav).getByRole('link', { name: 'Archived lists' })
+      ).toHaveAttribute('href', '/tasks/archived');
+    });
   });
 });

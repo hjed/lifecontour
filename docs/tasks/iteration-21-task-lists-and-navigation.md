@@ -3811,6 +3811,11 @@ No E2E: no UI.
   - Each row's *Unarchive {name}* stays busy from the press until the refetch takes the row away. Focus goes to the next row's Unarchive, then the last row's, then the `h1`.
   - A 404 shows its toast and leaves the button ready. An already-unarchived list's 200 takes the row away.
   - `test-utils/archived-task-lists-server.ts` fakes the listing and unarchive for both RTL suites.
+- **Layer 5 (the route and breadcrumbs):**
+  - `/tasks/archived` (`app/tasks/archived/page.tsx`, *Archived lists*, under `AuthGuard`); the layout breadcrumb is hidden there.
+  - `TaskListBreadcrumb archived` puts an archived list under Home › Tasks › *Archived lists*.
+  - E2E, *the archived lists page*, on Firefox and Mobile Chrome: reached from an archived list's crumb, with the month heading and note, opening it read-only; the filter; paging over 21 lists; keyboard Unarchive with focus to the next row; the phone fit with 44px targets.
+  - `frontend-design.md` § *The Archived Lists Page*.
 
 #### Phase 14: Archive and delete from the list header
 

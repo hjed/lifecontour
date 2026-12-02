@@ -127,6 +127,64 @@ export async function unarchiveFromNotice(page: Page): Promise<void> {
   await expect(addTaskRow(page)).toBeVisible();
 }
 
+export function archivedListsHeading(page: Page): Locator {
+  return page.getByRole('heading', { level: 1, name: 'Archived lists' });
+}
+
+export function archivedListsSummary(page: Page): Locator {
+  return page.getByTestId('archived-lists-summary');
+}
+
+export async function gotoArchivedLists(page: Page): Promise<void> {
+  await page.goto('/tasks/archived');
+  await expect(archivedListsHeading(page)).toBeVisible();
+  await expect(archivedListsSummary(page)).toContainText('newest first.');
+}
+
+/** Every row on the archived lists page, newest first. */
+export function archivedListRows(page: Page): Locator {
+  return page.locator('li[data-list-id]');
+}
+
+export function archivedListRow(page: Page, listId: string): Locator {
+  return page.locator(`li[data-list-id="${listId}"]`);
+}
+
+export function archivedListUnarchive(page: Page, name: string): Locator {
+  return page.getByRole('button', { name: `Unarchive ${name}` });
+}
+
+/**
+ * Type into the archived lists filter. The page asks once typing pauses, so
+ * the caller waits on what the answer shows.
+ */
+export async function filterArchivedLists(
+  page: Page,
+  name: string
+): Promise<void> {
+  await page
+    .getByRole('searchbox', { name: 'Filter archived lists by name' })
+    .fill(name);
+}
+
+/**
+ * Press *Show N more* and wait for the rows to reach `rows`. The press is
+ * repeated only while the rows are still short and no read is out.
+ */
+export async function showMoreArchivedLists(
+  page: Page,
+  rows: number
+): Promise<void> {
+  const button = page.getByRole('button', { name: /^Show \d+ more$/ });
+  await expect(async () => {
+    const ready =
+      (await archivedListRows(page).count()) < rows &&
+      (await button.getAttribute('aria-busy')) !== 'true';
+    if (ready) await button.click({ timeout: 2_000 });
+    await expect(archivedListRows(page)).toHaveCount(rows, { timeout: 3_000 });
+  }).toPass({ timeout: 15_000 });
+}
+
 export function listActionsTrigger(page: Page): Locator {
   return page.getByRole('button', { name: 'List actions' });
 }
