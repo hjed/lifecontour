@@ -455,6 +455,101 @@ describe('TaskListPage', () => {
     );
   });
 
+  it('hands focus to the next row once a task is taken off the list from its details', async () => {
+    const removals: string[] = [];
+    const journal = {
+      id: 5,
+      title: 'Hut trip',
+      date: '2030-03-02',
+      cancelled: false,
+    };
+    const removable = createMockListTaskRead({
+      id: '1',
+      text: 'Clean the gutters',
+      creating_journal_id: 3,
+      creating_journal: { ...journal, id: 3, title: 'Planning' },
+      due_journal_id: 5,
+      due_journal: journal,
+    });
+    let tasksAnswer = openTasks(removable, PLUMBER);
+    globalThis.fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        removals.push(url);
+        tasksAnswer = openTasks(PLUMBER);
+        return Promise.resolve(
+          mockApiResponse({
+            data: {
+              ...removable,
+              attributes: {
+                ...removable.attributes,
+                task_list_id: null,
+                task_list: null,
+              },
+            },
+          })
+        );
+      }
+      if (url === '/api/task-lists/7') {
+        return Promise.resolve(mockApiResponse(HOUSE));
+      }
+      if (url === '/api/task-lists/7/tasks') {
+        return Promise.resolve(mockApiResponse(tasksAnswer));
+      }
+      if (url.startsWith('/api/task-lists/7/tasks/completed')) {
+        return Promise.resolve(mockApiResponse(completedTasks()));
+      }
+      if (url.includes('/api/user-settings')) {
+        return Promise.resolve(
+          mockApiResponse({ data: { attributes: { timezone: 'UTC' } } })
+        );
+      }
+      if (url.startsWith('/api/task-lists?')) {
+        return Promise.resolve(
+          mockApiResponse({
+            data: [
+              createMockTaskListSummary({ id: '7', name: 'House' }),
+              createMockTaskListSummary({ id: '8', name: 'Groceries' }),
+            ],
+          })
+        );
+      }
+      return Promise.resolve(mockApiResponse({ data: [] }));
+    }) as unknown as typeof fetch;
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Task details: Clean the gutters',
+      })
+    );
+    const panel = screen.getByRole('dialog', { name: 'Task' });
+    const list = within(panel).getByRole('combobox', { name: 'List' });
+    await waitFor(() => expect(list).toBeEnabled());
+    await user.click(list);
+    await user.click(
+      screen.getByRole('option', { name: 'No list (journal task)' })
+    );
+    await user.click(within(panel).getByRole('button', { name: 'Save' }));
+    await user.click(
+      within(
+        screen.getByRole('alertdialog', { name: 'Remove from its list?' })
+      ).getByRole('button', { name: 'Remove from list' })
+    );
+
+    await waitFor(() =>
+      expect(removals).toEqual(['/api/tasks/1/remove-from-list'])
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId('task-row-1')).not.toBeInTheDocument()
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('task-row-2')).toContainElement(
+        document.activeElement as HTMLElement
+      )
+    );
+  });
+
   describe('with its Completed group', () => {
     const PAINTED = createMockListTaskRead({
       id: '3',

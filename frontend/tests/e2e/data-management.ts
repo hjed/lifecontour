@@ -1894,8 +1894,8 @@ export class TestDataManager {
 
   /**
    * Take a task off its list through the API, making it journal-only. Only a
-   * task holding both a creating and a due journal may leave. No control does
-   * this until the task's remove UI exists.
+   * task holding both a creating and a due journal may leave. The task
+   * details panel's *No list* does the same from the UI.
    */
   async removeTaskFromList(taskId: string): Promise<void> {
     const response = await this.page.request.post(

@@ -366,6 +366,47 @@ export async function submitTaskDetails(
   await expect(panel).toBeHidden();
 }
 
+/** The confirmation a Save asks for before taking a task off its list. */
+export function removeFromListConfirm(page: Page): Locator {
+  return page.getByRole('alertdialog', { name: 'Remove from its list?' });
+}
+
+/**
+ * Save a panel whose List is *No list*, and return the confirmation it asks
+ * for once its zoom-in has finished, so its buttons are measured at size.
+ */
+export async function saveForRemoval(
+  page: Page,
+  panel: Locator
+): Promise<Locator> {
+  await panel.getByRole('button', { name: 'Save' }).click();
+  const confirm = removeFromListConfirm(page);
+  await expect(confirm).toBeVisible();
+  await confirm.evaluate(element =>
+    Promise.all(element.getAnimations().map(animation => animation.finished))
+  );
+  return confirm;
+}
+
+/**
+ * Confirm taking the task off its list, and wait for the removal to be
+ * answered and the panel to close.
+ */
+export async function confirmRemoveFromList(page: Page): Promise<void> {
+  const removed = page.waitForResponse(
+    response =>
+      response.request().method() === 'POST' &&
+      /^\/api\/tasks\/\d+\/remove-from-list$/.test(
+        new URL(response.url()).pathname
+      )
+  );
+  await removeFromListConfirm(page)
+    .getByRole('button', { name: 'Remove from list' })
+    .click();
+  expect((await removed).ok()).toBe(true);
+  await expect(taskDetailsPanel(page)).toBeHidden();
+}
+
 /** Choose where the task goes in the panel's List field, by the list's name. */
 export async function chooseTaskDetailsList(
   page: Page,
