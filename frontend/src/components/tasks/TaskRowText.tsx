@@ -27,7 +27,7 @@ const requireText = (value: string) =>
  * save: the other write's rollback would put the old text back over it.
  */
 export function TaskRowText({ task }: TaskRowTextProps) {
-  const { text, status } = task.attributes;
+  const { text } = task.attributes;
   const update = useUpdateTask();
   const writing = useTaskWriteInFlight(task.id);
   const errorId = useId();
@@ -131,14 +131,30 @@ export function TaskRowText({ task }: TaskRowTextProps) {
       className='focus-visible:ring-ring/50 w-full cursor-text rounded-sm text-left wrap-anywhere outline-none focus-visible:ring-3 max-sm:min-h-11'
     >
       <span className='sr-only'>Edit: </span>
-      <span
-        data-testid='task-row-text'
-        className={cn(
-          status !== TaskStatus.NOT_DONE && 'text-muted-foreground line-through'
-        )}
-      >
-        {text}
-      </span>
+      <TaskTextSpan task={task} />
     </button>
+  );
+}
+
+function TaskTextSpan({ task }: TaskRowTextProps) {
+  const { text, status } = task.attributes;
+  return (
+    <span
+      data-testid='task-row-text'
+      className={cn(
+        status !== TaskStatus.NOT_DONE && 'text-muted-foreground line-through'
+      )}
+    >
+      {text}
+    </span>
+  );
+}
+
+/** A list task's text where it cannot be edited: on an archived list. */
+export function TaskRowPlainText({ task }: TaskRowTextProps) {
+  return (
+    <p className='wrap-anywhere'>
+      <TaskTextSpan task={task} />
+    </p>
   );
 }

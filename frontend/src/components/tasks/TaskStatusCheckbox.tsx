@@ -8,6 +8,8 @@ import { TaskStatus, type ListTaskReadResource } from '@/types/tasks';
 interface TaskStatusCheckboxProps {
   readonly task: ListTaskReadResource;
   readonly describedById?: string;
+  /** The task cannot be changed here: its list is archived. */
+  readonly disabled?: boolean;
 }
 
 function moveTo(task: ListTaskReadResource, done: boolean) {
@@ -20,6 +22,7 @@ function moveTo(task: ListTaskReadResource, done: boolean) {
 export function TaskStatusCheckbox({
   task,
   describedById,
+  disabled = false,
 }: TaskStatusCheckboxProps) {
   const update = useUpdateTask();
   const writing = useTaskWriteInFlight(task.id);
@@ -35,6 +38,7 @@ export function TaskStatusCheckbox({
     <Checkbox
       checked={status !== TaskStatus.NOT_DONE}
       onCheckedChange={checked => toggle(checked === true)}
+      disabled={disabled}
       aria-label={`Done: ${text}`}
       aria-describedby={describedById}
       aria-busy={writing}

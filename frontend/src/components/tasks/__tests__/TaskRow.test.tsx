@@ -16,11 +16,14 @@ import { TaskRow } from '../TaskRow';
 
 jest.mock('@/lib/constants', () => jest.requireActual('@/lib/constants'));
 
-function renderRow(task: ListTaskReadResource) {
+function renderRow(
+  task: ListTaskReadResource,
+  { readOnly = false }: { readonly readOnly?: boolean } = {}
+) {
   render(
     <QueryClientProvider client={createTestQueryClient()}>
       <ul>
-        <TaskRow task={task} />
+        <TaskRow task={task} readOnly={readOnly} />
       </ul>
     </QueryClientProvider>
   );
@@ -287,6 +290,64 @@ describe('TaskRow', () => {
       await waitFor(() => expect(details).toBeDisabled());
       release();
       await waitFor(() => expect(details).toBeEnabled());
+    });
+  });
+
+  describe('read-only, on an archived list', () => {
+    it('shows the status on a checkbox that cannot be changed', () => {
+      const row = renderRow(
+        createMockListTaskRead({
+          text: 'Fix the door',
+          status: TaskStatus.DONE,
+        }),
+        { readOnly: true }
+      );
+
+      const checkbox = within(row).getByRole('checkbox', {
+        name: 'Done: Fix the door',
+      });
+      expect(checkbox).toBeDisabled();
+      expect(checkbox).toBeChecked();
+    });
+
+    it('shows the text without a way to edit it', () => {
+      const row = renderRow(
+        createMockListTaskRead({
+          text: 'Fix the door',
+          status: TaskStatus.DONE,
+        }),
+        { readOnly: true }
+      );
+
+      expect(within(row).getByText('Fix the door')).toHaveClass('line-through');
+      expect(within(row).queryByRole('button', { name: /^Edit:/ })).toBeNull();
+    });
+
+    it('offers no task details', () => {
+      const row = renderRow(createMockListTaskRead({ text: 'Fix the door' }), {
+        readOnly: true,
+      });
+
+      expect(
+        within(row).queryByRole('button', {
+          name: 'Task details: Fix the door',
+        })
+      ).toBeNull();
+    });
+
+    it('still links the due journal', () => {
+      const row = renderRow(
+        createMockListTaskRead({
+          due_journal_id: HOUSE_INSPECTION.id,
+          due_journal: HOUSE_INSPECTION,
+        }),
+        { readOnly: true }
+      );
+
+      expect(within(row).getByTestId('task-row-due-journal')).toHaveAttribute(
+        'href',
+        '/journals/31'
+      );
     });
   });
 });

@@ -160,6 +160,28 @@ describe('TaskStatusCheckbox', () => {
     expect(patchBodies(fetchMock)).toHaveLength(1);
   });
 
+  it('is disabled and sends nothing when the list is read-only', async () => {
+    const task = createMockListTaskRead({
+      text: 'Pack the tent',
+      status: TaskStatus.DONE,
+    });
+    const queryClient = createTestQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TaskStatusCheckbox task={task} disabled />
+      </QueryClientProvider>
+    );
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'Done: Pack the tent',
+    });
+    expect(checkbox).toBeDisabled();
+    expect(checkbox).toBeChecked();
+    await userEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+    expect(patchBodies(fetchMock)).toEqual([]);
+  });
+
   it('is described by the element it is given', () => {
     const queryClient = createTestQueryClient();
     render(

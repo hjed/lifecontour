@@ -1794,6 +1794,28 @@ export class TestDataManager {
   }
 
   /**
+   * Archive a task list through the API, as no control on its page does yet.
+   * Answers when it was archived; cleanup unarchives it before deleting.
+   */
+  async archiveTaskList(listId: string): Promise<{ archivedAt: string }> {
+    const response = await this.page.request.post(
+      `/api/task-lists/${listId}/archive`
+    );
+    if (!response.ok()) {
+      throw new Error(
+        `Failed to archive task list: ${response.status()} ${await response.text()}`
+      );
+    }
+    const { archived_at } = ((await response.json()) as TaskListResponse).data
+      .attributes;
+    if (archived_at === null) {
+      throw new Error(`Task list ${listId} answered archived without a date`);
+    }
+    console.debug(`🗄️ [Data Manager] Archived task list ${listId}`);
+    return { archivedAt: archived_at };
+  }
+
+  /**
    * Delete a task list through the API, as a list removed elsewhere would be.
    * Its tasks without both journals go with it.
    */

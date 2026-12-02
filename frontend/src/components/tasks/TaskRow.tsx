@@ -15,13 +15,15 @@ import {
 import { TaskDetailsSheet } from './TaskDetailsSheet';
 import { TaskFlagMarker } from './TaskFlagMarker';
 import { TaskIconMarker } from './TaskIconMarker';
-import { TaskRowText } from './TaskRowText';
+import { TaskRowPlainText, TaskRowText } from './TaskRowText';
 import { TaskStatusCheckbox } from './TaskStatusCheckbox';
 
 const CONTACT_NOUN = { one: 'contact', many: 'contacts' } as const;
 
 interface TaskRowProps {
   readonly task: ListTaskReadResource;
+  /** Shown but not actionable: the task's list is archived. */
+  readonly readOnly?: boolean;
 }
 
 function DueJournalLink({ journal }: { readonly journal: TaskJournalRef }) {
@@ -46,7 +48,7 @@ function DueJournalLink({ journal }: { readonly journal: TaskJournalRef }) {
   );
 }
 
-export function TaskRow({ task }: TaskRowProps) {
+export function TaskRow({ task, readOnly = false }: TaskRowProps) {
   const { status, icon, flagged, due_date, due_journal, overdue, contacts } =
     task.attributes;
   const cancelledId = useId();
@@ -67,12 +69,17 @@ export function TaskRow({ task }: TaskRowProps) {
       <span className='flex size-11 shrink-0 items-center justify-center'>
         <TaskStatusCheckbox
           task={task}
+          disabled={readOnly}
           {...(cancelled ? { describedById: cancelledId } : {})}
         />
       </span>
       {icon && <TaskIconMarker icon={icon} testId='task-row-icon' />}
       <div className='min-w-0 flex-1'>
-        <TaskRowText task={task} />
+        {readOnly ? (
+          <TaskRowPlainText task={task} />
+        ) : (
+          <TaskRowText task={task} />
+        )}
         <div className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs empty:hidden'>
           {overdueMarker && (
             <Badge
@@ -109,7 +116,7 @@ export function TaskRow({ task }: TaskRowProps) {
         noun={CONTACT_NOUN}
         testId='task-row-contacts'
       />
-      <TaskDetailsSheet task={task} disabled={writing} />
+      {!readOnly && <TaskDetailsSheet task={task} disabled={writing} />}
     </li>
   );
 }
