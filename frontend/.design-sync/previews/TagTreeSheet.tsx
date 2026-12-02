@@ -48,7 +48,7 @@ export function Default() {
         triggerLabel='Tags'
         triggerTestId='preview-tags-trigger'
         title='Journal tags'
-        description='Tap a tag to filter journals.'
+        description='Tap a tag to filter journals. Press and hold to rename, move or delete it.'
         emptyLabel='No journal tags yet.'
         errorLabel="Couldn't load journal tags."
         createLabel='New tag'

@@ -2,7 +2,8 @@
 
 /**
  * The Journals page's Tags control on a phone: the journal tag tree in a
- * bottom sheet, where the desktop has it in the sidebar.
+ * bottom sheet, where the desktop has it in the sidebar. Each tag carries the
+ * sidebar's management menu, which a touch opens by pressing and holding.
  */
 
 import { useMemo, type ReactElement } from 'react';
@@ -16,12 +17,16 @@ import {
 } from '@/components/layout/tag-tree';
 import type { JournalTag } from '@/types/journals';
 import { JournalCreateTagDialog } from './JournalCreateTagDialog';
+import { JournalTagContextMenu } from './JournalTagContextMenu';
 
 const JOURNAL_TAG_TREE_OPTIONS: TagTreeOptions<JournalTag> = {
   view: journalTagView,
   basePath: '/journals',
   testIdPrefix: 'sheet-journal-',
   ariaLabel: 'Journal tags',
+  wrapItem: (tag, row) => (
+    <JournalTagContextMenu tag={tag}>{row}</JournalTagContextMenu>
+  ),
 };
 
 function renderCreateDialog(
@@ -48,7 +53,7 @@ export function JournalTagsSheet() {
       triggerLabel='Tags'
       triggerTestId='journal-tags-trigger'
       title='Journal tags'
-      description='Tap a tag to filter journals.'
+      description='Tap a tag to filter journals. Press and hold to rename, move or delete it.'
       emptyLabel='No journal tags yet.'
       errorLabel="Couldn't load journal tags."
       createLabel='New tag'

@@ -9,7 +9,7 @@
  * jsdom implementation).
  */
 
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { JournalTagsSheet } from '../JournalTagsSheet';
 import { renderWithQueryClient } from '../test-helpers';
@@ -80,7 +80,9 @@ describe('JournalTagsSheet', () => {
       'href',
       '/journals?tag=trips'
     );
-    expect(sheet).toHaveAccessibleDescription('Tap a tag to filter journals.');
+    expect(sheet).toHaveAccessibleDescription(
+      'Tap a tag to filter journals. Press and hold to rename, move or delete it.'
+    );
   });
 
   it('retries a failed listing', async () => {
@@ -129,5 +131,25 @@ describe('JournalTagsSheet', () => {
       expect(screen.queryByRole('dialog', { name: 'Create Tag' })).toBeNull()
     );
     expect(newTag).toHaveFocus();
+  });
+
+  it('opens Edit Tag from the tag menu and keeps the sheet when it is dismissed', async () => {
+    mockFetch.mockResolvedValue(mockApiResponse(TAGS_BODY));
+    renderWithQueryClient(<JournalTagsSheet />);
+    const { user, sheet } = await openSheet();
+
+    fireEvent.contextMenu(
+      await within(sheet).findByRole('link', { name: 'Club' })
+    );
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit Tag' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Tag' });
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('Club');
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog', { name: 'Edit Tag' })).toBeNull();
+    expect(
+      screen.getByRole('dialog', { name: 'Journal tags' })
+    ).toBeInTheDocument();
   });
 });

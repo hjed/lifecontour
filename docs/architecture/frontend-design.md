@@ -221,6 +221,16 @@ Below `md`, signed-in pages get a fixed bottom tab bar (`components/layout/botto
 - **Tabs are real links and a real button** in a `<nav aria-label="Main sections">` list. Each target is at least 56px tall with a visible label, and icons are `aria-hidden`.
 - **Dev overlays.** The bar takes the bottom edge, so in development the React Query devtools button sits in the page flow (`buttonPosition='relative'`) and Next's dev indicator is off (`devIndicators: false`). Compile and runtime errors still show. Both had sat over the Home and More tabs.
 
+### Section Tags on Phones
+
+Below the desktop breakpoint a section's tag tree is reached from its own page rather than from the sidebar: the Journals page's toolbar carries a **Tags** control (`md:hidden`) that opens the journal tag tree in a bottom sheet.
+
+- **One generic sheet.** `TagTreeSheet` (`components/layout/tag-tree/`) takes the namespace's labels, a `TagTreeState` (`loading`, `error` with a retry, or `ready` with the tree), the `TagTreeOptions` the sidebar uses, and a create dialog. `JournalTagsSheet` (`components/journals/`) binds journal tags to it; the Contacts tab binds its own the same way (ITER21-003 Phase 8).
+- **Tap to filter.** Each tag links to its list filtered by it (`/journals?tag=<id>`), marked `aria-current="page"` when it is the tag being viewed, and choosing one closes the sheet. **New tag** opens the namespace's create dialog over the sheet, which stays open beneath it.
+- **Press and hold to manage.** Each row carries the sidebar's own management menu (`JournalTagContextMenu`), so rename, move (Parent Tag) and delete use the same Edit Tag dialog as the desktop. Radix's context-menu trigger opens on a 700ms touch press as well as a right-click or the keyboard's context-menu key; the sheet's description says so.
+- **Phone fit.** The trigger, the close button, every chevron and link, New tag, the journal Edit Tag menu item and the tag dialog's actions are at least 44px. The sheet pads for the bottom and side safe areas and scrolls its tree within 85% of the viewport height. A dialog's grid children carry `min-w-0` so a wide row inside (the Edit Tag dialog's Merge row) cannot widen the dialog past a phone.
+- **Testing.** `tests/e2e/utils/journal-tags-sheet.ts` opens the sheet and presses and holds a tag through Chromium's touch input (`Input.dispatchTouchEvent`), since Playwright's `tap()` lifts at once. While the sheet is open Radix hides the page from the accessibility tree, so the trigger is found by its test id.
+
 ### State Management
 
 - Use React hooks for local component state management
