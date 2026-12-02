@@ -333,23 +333,50 @@ export async function openTaskDetails(
   return panel;
 }
 
+/** A write the details panel sends: its `PATCH`, or the move after it. */
+export type TaskDetailsWrite = 'patch' | 'move';
+
+const TASK_DETAILS_WRITES: Record<
+  TaskDetailsWrite,
+  { readonly method: string; readonly path: RegExp }
+> = {
+  patch: { method: 'PATCH', path: /^\/api\/tasks\/\d+$/ },
+  move: { method: 'POST', path: /^\/api\/tasks\/\d+\/move$/ },
+};
+
 /**
  * Press one of the panel's write buttons (*Save* or *Cancel task*) and wait
- * for its PATCH to be answered and the panel to close.
+ * for the last write it sends (`awaits`, in the order sent: a `PATCH` by
+ * default) to be answered and the panel to close.
  */
 export async function submitTaskDetails(
   page: Page,
-  button: 'Save' | 'Cancel task' = 'Save'
+  button: 'Save' | 'Cancel task' = 'Save',
+  awaits: readonly [TaskDetailsWrite, ...TaskDetailsWrite[]] = ['patch']
 ): Promise<void> {
   const panel = taskDetailsPanel(page);
+  const last = TASK_DETAILS_WRITES[awaits[awaits.length - 1] ?? 'patch'];
   const saved = page.waitForResponse(
     response =>
-      response.request().method() === 'PATCH' &&
-      /\/api\/tasks\/\d+$/.test(new URL(response.url()).pathname)
+      response.request().method() === last.method &&
+      last.path.test(new URL(response.url()).pathname)
   );
   await panel.getByRole('button', { name: button }).click();
   expect((await saved).ok()).toBe(true);
   await expect(panel).toBeHidden();
+}
+
+/** Choose where the task goes in the panel's List field, by the list's name. */
+export async function chooseTaskDetailsList(
+  page: Page,
+  panel: Locator,
+  name: string
+): Promise<void> {
+  const field = panel.getByRole('combobox', { name: 'List' });
+  await expect(field).toBeEnabled();
+  await field.click();
+  await page.getByRole('option', { name, exact: true }).click();
+  await expect(field).toHaveText(name);
 }
 
 /**

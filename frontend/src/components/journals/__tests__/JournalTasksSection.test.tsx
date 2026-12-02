@@ -22,6 +22,11 @@ import { useJournalTasks } from '@/lib/api/tasks';
 // The rows mount inline status actions, whose mutation hooks would otherwise
 // want a `QueryClientProvider` this suite has no use for: what it asserts is
 // the grouping contract, and the actions carry their own tests.
+jest.mock('@/lib/api/list-tasks', () => ({
+  ...jest.requireActual('@/lib/api/list-tasks'),
+  useMoveTaskToList: () => ({ mutateAsync: jest.fn(), isPending: false }),
+}));
+
 jest.mock('@/lib/api/tasks', () => ({
   useJournalTasks: jest.fn(),
   useUpdateTask: () => ({ mutate: jest.fn(), isPending: false }),
