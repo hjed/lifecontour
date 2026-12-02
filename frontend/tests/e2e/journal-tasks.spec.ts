@@ -26,7 +26,10 @@ import { TestDataManager, utcDayOffset } from './data-management';
 import { test, expect, type TestJournal } from './fixtures';
 import { chooseDueJournal, submitRetarget } from './utils/retarget-dialog';
 import {
+  chooseTaskDetailsList,
+  gotoTaskList,
   openTaskDetails,
+  openTaskTexts,
   submitTaskDetails,
   taskDetailsTrigger,
 } from './utils/task-lists';
@@ -1207,6 +1210,44 @@ test.describe('Journal Task Surface — task details', () => {
       'Tent icon'
     );
     await expect(row().getByRole('img', { name: 'Flagged' })).toBeVisible();
+  });
+
+  test('puts a journal-only task on a list from its row', async ({
+    authenticatedPage,
+    testCleanup,
+  }) => {
+    const page = authenticatedPage;
+    const dataManager = new TestDataManager(page);
+    testCleanup(async () => await dataManager.cleanup());
+
+    const [creating, due] = await dataManager.createTaskAnchorJournals('List');
+    const list = await dataManager.createTaskList(
+      `E2E Hut gear ${crypto.randomUUID().slice(0, 8)}`
+    );
+    const task = await dataManager.createTask({
+      creatingJournalId: creating.id,
+      dueJournalId: due.id,
+      text: taskText('Pack the stove'),
+    });
+
+    await openJournal(page, creating);
+    const panel = await openTaskDetails(
+      page,
+      taskDetailsTrigger(
+        page
+          .getByTestId('journal-tasks-group-created')
+          .getByTestId(`journal-task-${task.id}`),
+        task.text
+      )
+    );
+    await expect(panel.getByRole('combobox', { name: 'List' })).toHaveText(
+      'No list (journal task)'
+    );
+    await chooseTaskDetailsList(page, panel, list.name);
+    await submitTaskDetails(page, 'Save', ['move']);
+
+    await gotoTaskList(page, list.id);
+    await expect(openTaskTexts(page)).toHaveText([task.text]);
   });
 });
 

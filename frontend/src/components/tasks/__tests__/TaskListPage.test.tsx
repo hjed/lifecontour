@@ -9,7 +9,10 @@ import { createTestQueryClient } from '@/components/journals/test-helpers';
 import { mockApiResponse } from '@/test-utils';
 import { taskListKeys } from '@/lib/api/task-list-keys';
 import { taskKeys } from '@/lib/api/tasks';
-import { createMockListTaskRead } from '@/test-utils/tasks';
+import {
+  createMockListTaskRead,
+  createMockTaskListSummary,
+} from '@/test-utils/tasks';
 import type { TaskListResponse } from '@/types/task-lists';
 import {
   TaskStatus,
@@ -363,6 +366,93 @@ describe('TaskListPage', () => {
     expect(
       screen.getByRole('checkbox', { name: 'Done: Clean the gutters' })
     ).toBeInTheDocument();
+  });
+
+  it('still moves a task cancelled from its details after its row has left the list', async () => {
+    let tasksAnswer = openTasks(GUTTERS, PLUMBER);
+    let answerMove: () => void = () => undefined;
+    const moves: string[] = [];
+    globalThis.fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        tasksAnswer = openTasks(PLUMBER);
+        return Promise.resolve(
+          mockApiResponse({
+            data: {
+              ...GUTTERS,
+              attributes: {
+                ...GUTTERS.attributes,
+                status: TaskStatus.CANCELLED,
+              },
+            },
+          })
+        );
+      }
+      if (init?.method === 'POST') {
+        moves.push(url);
+        return new Promise<Response>(resolve => {
+          answerMove = () => resolve(mockApiResponse({ data: GUTTERS }));
+        });
+      }
+      if (url === '/api/task-lists/7') {
+        return Promise.resolve(mockApiResponse(HOUSE));
+      }
+      if (url === '/api/task-lists/7/tasks') {
+        return Promise.resolve(mockApiResponse(tasksAnswer));
+      }
+      if (url.startsWith('/api/task-lists/7/tasks/completed')) {
+        return Promise.resolve(mockApiResponse(completedTasks()));
+      }
+      if (url.includes('/api/user-settings')) {
+        return Promise.resolve(
+          mockApiResponse({ data: { attributes: { timezone: 'UTC' } } })
+        );
+      }
+      if (url.startsWith('/api/task-lists?')) {
+        return Promise.resolve(
+          mockApiResponse({
+            data: [
+              createMockTaskListSummary({ id: '7', name: 'House' }),
+              createMockTaskListSummary({ id: '8', name: 'Groceries' }),
+            ],
+          })
+        );
+      }
+      return Promise.resolve(mockApiResponse({ data: [] }));
+    }) as unknown as typeof fetch;
+    const user = userEvent.setup();
+    const queryClient = renderPage();
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Task details: Clean the gutters',
+      })
+    );
+    const panel = screen.getByRole('dialog', { name: 'Task' });
+    const list = within(panel).getByRole('combobox', { name: 'List' });
+    await waitFor(() => expect(list).toBeEnabled());
+    await user.click(list);
+    await user.click(screen.getByRole('option', { name: 'Groceries' }));
+    await user.click(
+      within(panel).getByRole('button', { name: 'Cancel task' })
+    );
+
+    await waitFor(() => expect(moves).toEqual(['/api/tasks/1/move']));
+    await waitFor(() =>
+      expect(screen.queryByTestId('task-row-1')).not.toBeInTheDocument()
+    );
+    answerMove();
+
+    await waitFor(() =>
+      expect(
+        queryClient
+          .getMutationCache()
+          .getAll()
+          .map(mutation => mutation.state.status)
+      ).toEqual(['success', 'success'])
+    );
+    expect(screen.getByTestId('task-row-2')).toContainElement(
+      document.activeElement as HTMLElement
+    );
   });
 
   describe('with its Completed group', () => {

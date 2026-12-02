@@ -18,7 +18,11 @@ import {
 } from '@/components/journals/test-helpers';
 import { addDaysToIsoDate, todayIn } from '@/lib/future-journals';
 import { mockApiResponse } from '@/test-utils';
-import { createMockListTaskRead, createMockTaskRead } from '@/test-utils/tasks';
+import {
+  createMockListTaskRead,
+  createMockTaskListSummary,
+  createMockTaskRead,
+} from '@/test-utils/tasks';
 import { TaskStatus, type TaskReadResource } from '@/types/tasks';
 
 import { TaskDetailsSheet } from '../TaskDetailsSheet';
@@ -61,21 +65,46 @@ const DATED = createMockListTaskRead({
   icon: 'tent',
 });
 
+const LISTING = {
+  data: [
+    createMockTaskListSummary({ id: '7', name: 'Packing' }),
+    createMockTaskListSummary({ id: '8', name: 'Groceries' }),
+  ],
+};
+
 function setup(
   task: TaskReadResource,
-  { patchResponse }: { readonly patchResponse?: Promise<Response> } = {}
+  {
+    patchResponse,
+    moveResponse,
+    listing = LISTING,
+  }: {
+    readonly patchResponse?: Promise<Response>;
+    readonly moveResponse?: Promise<Response>;
+    readonly listing?: { readonly data: readonly unknown[] };
+  } = {}
 ) {
   const patches: unknown[] = [];
+  /** Every write, in the order it was sent: `PATCH`, or the move's path. */
+  const writes: string[] = [];
+  const moves: unknown[] = [];
 
   mockFetch.mockImplementation(async (input, init) => {
     const url = String(input);
     if (init?.method === 'PATCH') {
+      writes.push('PATCH');
       patches.push(JSON.parse(String(init.body)).data.attributes);
       return patchResponse ?? ok(200, { data: task });
+    }
+    if (init?.method === 'POST' && url.endsWith('/move')) {
+      writes.push(url);
+      moves.push(JSON.parse(String(init.body)).data);
+      return moveResponse ?? ok(200, { data: task });
     }
     if (url.includes('/api/user-settings')) {
       return ok(200, { data: { attributes: { timezone: 'UTC' } } });
     }
+    if (url.includes('/api/task-lists')) return ok(200, listing);
     if (url.includes('/api/journals')) return ok(200, FUTURE_JOURNALS);
     return ok(200, { data: [] });
   });
@@ -93,7 +122,7 @@ function setup(
       </QueryClientProvider>
     );
 
-  return { user: userEvent.setup(), patches, rerender };
+  return { user: userEvent.setup(), patches, writes, moves, rerender };
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -103,10 +132,21 @@ const panel = () => screen.getByRole('dialog', { name: 'Task' });
 const flag = () => within(panel()).getByRole('switch', { name: 'Flag' });
 const save = () => within(panel()).getByRole('button', { name: 'Save' });
 
+const listField = () => within(panel()).getByRole('combobox', { name: 'List' });
+
 async function open(user: User) {
   await user.click(trigger());
   return panel();
 }
+
+async function chooseList(user: User, name: string) {
+  await waitFor(() => expect(listField()).toBeEnabled());
+  await user.click(listField());
+  await user.click(screen.getByRole('option', { name }));
+}
+
+const closed = () =>
+  waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
 describe('TaskDetailsSheet', () => {
   beforeEach(() => mockFetch.mockReset());
@@ -349,5 +389,146 @@ describe('TaskDetailsSheet', () => {
     );
 
     expect(trigger()).toBeDisabled();
+  });
+  describe('moving the task', () => {
+    it('opens on the task’s list', async () => {
+      const { user } = setup(DATED);
+      await open(user);
+
+      await waitFor(() => expect(listField()).toHaveTextContent('Packing'));
+    });
+
+    it('moves the task to another list, with no PATCH, then closes', async () => {
+      const { user, writes, moves } = setup(DATED);
+      await open(user);
+
+      await chooseList(user, 'Groceries');
+      await user.click(save());
+
+      await closed();
+      expect(writes).toEqual(['/api/tasks/11/move']);
+      expect(moves).toEqual([
+        { type: 'task-moves', attributes: { task_list_id: 8 } },
+      ]);
+      expect(trigger()).toHaveFocus();
+    });
+
+    it('saves its edits first, then moves the task', async () => {
+      const { user, writes, patches } = setup(DATED);
+      await open(user);
+
+      await chooseList(user, 'Groceries');
+      await user.click(flag());
+      await user.click(save());
+
+      await closed();
+      expect(writes).toEqual(['PATCH', '/api/tasks/11/move']);
+      expect(patches).toEqual([{ flagged: false }]);
+    });
+
+    it('sends no move when the PATCH is refused', async () => {
+      const { user, writes } = setup(DATED, {
+        patchResponse: Promise.resolve(
+          ok(400, { errors: [{ detail: 'Refused.' }] })
+        ),
+      });
+      await open(user);
+
+      await chooseList(user, 'Groceries');
+      await user.click(flag());
+      await user.click(save());
+
+      await waitFor(() => expect(save()).toBeEnabled());
+      expect(writes).toEqual(['PATCH']);
+      expect(listField()).toHaveTextContent('Groceries');
+    });
+
+    it('stays open with the list chosen when the move is refused', async () => {
+      const { user, writes } = setup(DATED, {
+        moveResponse: Promise.resolve(
+          ok(409, { errors: [{ detail: 'Archived.' }] })
+        ),
+      });
+      await open(user);
+
+      await chooseList(user, 'Groceries');
+      await user.click(save());
+
+      await waitFor(() => expect(save()).toBeEnabled());
+      expect(writes).toEqual(['/api/tasks/11/move']);
+      expect(panel()).toBeInTheDocument();
+      expect(listField()).toHaveTextContent('Groceries');
+    });
+
+    it('cannot be dismissed while the move is out', async () => {
+      let answer: (response: Response) => void = () => undefined;
+      const { user } = setup(DATED, {
+        moveResponse: new Promise<Response>(resolve => {
+          answer = resolve;
+        }),
+      });
+      await open(user);
+
+      await chooseList(user, 'Groceries');
+      await user.click(save());
+      await waitFor(() => expect(save()).toBeDisabled());
+      expect(listField()).toBeDisabled();
+
+      await user.keyboard('{Escape}');
+      expect(panel()).toBeInTheDocument();
+
+      answer(ok(200, { data: DATED }));
+      await closed();
+    });
+
+    it('offers the task’s own list when the listing lacks it', async () => {
+      const { user } = setup(DATED, {
+        listing: {
+          data: [createMockTaskListSummary({ id: '8', name: 'Groceries' })],
+        },
+      });
+      await open(user);
+
+      await waitFor(() => expect(listField()).toBeEnabled());
+      await user.click(listField());
+      expect(
+        screen.getAllByRole('option').map(option => option.textContent)
+      ).toEqual(['Groceries', 'Packing']);
+    });
+
+    it('puts a journal-only task on a list, offering it no due', async () => {
+      const { user, writes, moves } = setup(
+        createMockTaskRead({
+          id: '12',
+          due_journal_id: 5,
+          due_journal: createMockTaskJournalRef({ id: 5 }),
+        })
+      );
+      const details = await open(user);
+      expect(listField()).toHaveTextContent('No list (journal task)');
+
+      await chooseList(user, 'Groceries');
+      expect(
+        within(details).queryByRole('group', { name: 'Due (optional)' })
+      ).not.toBeInTheDocument();
+      await user.click(save());
+
+      await closed();
+      expect(writes).toEqual(['/api/tasks/12/move']);
+      expect(moves).toEqual([
+        { type: 'task-moves', attributes: { task_list_id: 8 } },
+      ]);
+    });
+
+    it('offers no way off a list yet', async () => {
+      const { user } = setup(DATED);
+      await open(user);
+
+      await waitFor(() => expect(listField()).toBeEnabled());
+      await user.click(listField());
+      expect(
+        screen.getAllByRole('option').map(option => option.textContent)
+      ).toEqual(['Packing', 'Groceries']);
+    });
   });
 });

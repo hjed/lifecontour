@@ -13,6 +13,7 @@ import {
   addTaskRow,
   archivedNotice,
   cardTaskTexts,
+  chooseTaskDetailsList,
   completeTask,
   completedRegion,
   completedTaskCheckbox,
@@ -1316,6 +1317,38 @@ test.describe('Task details', () => {
     await expect(
       taskRow(page, task.id).getByTestId('task-row-due-date')
     ).toHaveCount(0);
+  });
+
+  test('moves a task to the bottom of another list', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const shed = await data.createTaskList(unique('Shed'));
+    const garden = await data.createTaskList(unique('Garden'));
+    const waiting = await data.createListTask({
+      taskListId: garden.id,
+      text: unique('Prune the roses'),
+    });
+    const task = await data.createListTask({
+      taskListId: shed.id,
+      text: unique('Oil the shears'),
+    });
+
+    await gotoTaskList(page, shed.id);
+    const panel = await openTaskDetails(
+      page,
+      taskDetailsTrigger(page, task.text)
+    );
+    await chooseTaskDetailsList(page, panel, garden.name);
+    await submitTaskDetails(page, 'Save', ['move']);
+
+    await expect(openTaskTexts(page)).toHaveCount(0);
+    await gotoTaskList(page, garden.id);
+    await expect(openTaskTexts(page)).toHaveText([waiting.text, task.text]);
+    await page.reload();
+    await expect(openTaskTexts(page)).toHaveText([waiting.text, task.text]);
   });
 
   test('cancels a task, which then waits under Completed', async ({

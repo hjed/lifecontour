@@ -1,8 +1,9 @@
 'use client';
 
 /**
- * The task details panel: a task's due, flag and icon, edited together and
- * saved as one `PATCH` naming only what changed (the canvas's *Task details*).
+ * The task details panel: a task's list, due, flag and icon, edited together
+ * (the canvas's *Task details*). A Save sends one `PATCH` naming only the
+ * fields that changed, then, when the list changed, the move.
  *
  * It opens from a list task's row and from a journal task's row. A journal-only
  * task has no due here: its due journal moves by a retarget, which the journal
@@ -20,12 +21,16 @@
  */
 
 import { useId, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { PanelRightOpen, XIcon } from 'lucide-react';
 import { z } from 'zod';
 
 import { ListTaskDueField } from '@/components/tasks/ListTaskDueField';
+import {
+  TaskPlacementField,
+  type ListOption,
+} from '@/components/tasks/TaskListChoiceField';
 import { TaskFormShell } from '@/components/tasks/TaskFormShell';
 import { TaskIconPicker } from '@/components/tasks/TaskIconPicker';
 import { Button } from '@/components/ui/button';
@@ -45,15 +50,19 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
+import { useMoveTaskToList } from '@/lib/api/list-tasks';
+import { useTaskLists } from '@/lib/api/task-lists';
 import { useUpdateTask } from '@/lib/api/tasks';
 import { listTaskDueSchema } from '@/lib/list-task-due';
 import {
   detailsFormValues,
   taskDetailsChanges,
+  taskListRelocation,
   type TaskDetailsValues,
 } from '@/lib/task-details';
 import { TASK_ICONS } from '@/types/task-icons';
 import { TaskStatus, type TaskReadAttributes } from '@/types/tasks';
+import type { TaskListRef } from '@/types/task-lists';
 
 const taskDetailsSchema = z.object({
   list: z.discriminatedUnion('kind', [
@@ -76,10 +85,19 @@ export interface TaskDetailsSheetProps {
   readonly disabled: boolean;
 }
 
+/** The writes a Save can send, and whether any of them is out. */
+function useTaskDetailsWrites() {
+  const update = useUpdateTask();
+  const move = useMoveTaskToList();
+  return { update, move, busy: update.isPending || move.isPending };
+}
+
+type TaskDetailsWrites = ReturnType<typeof useTaskDetailsWrites>;
+
 export function TaskDetailsSheet({ task, disabled }: TaskDetailsSheetProps) {
   const [open, setOpen] = useState(false);
-  const update = useUpdateTask();
-  const busy = update.isPending;
+  const writes = useTaskDetailsWrites();
+  const { busy } = writes;
 
   return (
     <Sheet
@@ -108,7 +126,7 @@ export function TaskDetailsSheet({ task, disabled }: TaskDetailsSheetProps) {
       >
         <TaskDetailsForm
           task={task}
-          update={update}
+          writes={writes}
           onDone={() => setOpen(false)}
         />
       </SheetContent>
@@ -116,18 +134,33 @@ export function TaskDetailsSheet({ task, disabled }: TaskDetailsSheetProps) {
   );
 }
 
+/**
+ * The lists the task can go on: the user's active lists in their order, and
+ * the task's own list even when the listing lacks it, so the Select always
+ * has an option for the value it opened on.
+ */
+function listOptions(
+  listed: readonly ListOption[] | undefined,
+  own: TaskListRef | null
+): readonly ListOption[] | undefined {
+  if (!listed || !own || listed.some(list => list.id === String(own.id))) {
+    return listed;
+  }
+  return [...listed, { id: String(own.id), name: own.name }];
+}
+
 function TaskDetailsForm({
   task,
-  update,
+  writes,
   onDone,
 }: {
   readonly task: TaskDetailsTask;
-  readonly update: ReturnType<typeof useUpdateTask>;
+  readonly writes: TaskDetailsWrites;
   readonly onDone: () => void;
 }) {
   const dueInputId = useId();
-  const { text, status, task_list_id, due_journal } = task.attributes;
-  const onList = task_list_id !== null;
+  const listInputId = useId();
+  const { text, status, task_list, due_journal } = task.attributes;
   const [opened] = useState(() => detailsFormValues(task.attributes));
 
   const form = useForm<TaskDetailsValues>({
@@ -135,29 +168,50 @@ function TaskDetailsForm({
     shouldFocusError: false,
     defaultValues: opened,
   });
+  // `useWatch` rather than `form.watch`, which makes the React Compiler skip
+  // the component.
+  const list = useWatch({ control: form.control, name: 'list' });
+  const showDue = opened.list.kind === 'existing' && list.kind === 'existing';
 
-  const busy = update.isPending;
+  const listing = useTaskLists();
+  const lists = listOptions(
+    listing.data?.data.map(listed => ({
+      id: listed.id,
+      name: listed.attributes.name,
+    })) ?? (listing.isError ? [] : undefined),
+    task_list
+  );
+
+  const { busy } = writes;
   const focusDue = () => document.getElementById(dueInputId)?.focus();
 
-  const onSubmit = (values: TaskDetailsValues) => {
+  /**
+   * The `PATCH`, then the move, each awaited: a write that makes the row leave
+   * its group unmounts the panel, and an awaited `mutateAsync` still sends the
+   * next write where a `mutate` callback would be dropped. A refusal is the
+   * hook's to report; the panel stays open on it.
+   */
+  const send = async (values: TaskDetailsValues, closing?: TaskStatus) => {
     const changes = taskDetailsChanges(opened, values);
-    if (!changes) {
-      onDone();
+    const patch = closing ? { ...changes, status: closing } : changes;
+    const relocation = taskListRelocation(opened, values);
+    try {
+      if (patch) await writes.update.mutateAsync({ taskId: task.id, ...patch });
+      if (relocation?.kind === 'move') {
+        await writes.move.mutateAsync({
+          taskId: task.id,
+          taskListId: relocation.taskListId,
+        });
+      }
+    } catch {
       return;
     }
-    update.mutate({ taskId: task.id, ...changes }, { onSuccess: onDone });
+    onDone();
   };
 
-  const cancelTask = (values: TaskDetailsValues) => {
-    update.mutate(
-      {
-        taskId: task.id,
-        ...taskDetailsChanges(opened, values),
-        status: TaskStatus.CANCELLED,
-      },
-      { onSuccess: onDone }
-    );
-  };
+  const onSubmit = (values: TaskDetailsValues) => send(values);
+  const cancelTask = (values: TaskDetailsValues) =>
+    send(values, TaskStatus.CANCELLED);
 
   return (
     <>
@@ -187,7 +241,25 @@ function TaskDetailsForm({
           onInvalid={focusDue}
           busy={busy}
         >
-          {onList && (
+          <FormField
+            control={form.control}
+            name='list'
+            render={({ field }) => (
+              <TaskPlacementField
+                inputId={listInputId}
+                lists={lists}
+                value={field.value}
+                onChange={field.onChange}
+                disabled={busy}
+                canLeave={false}
+                {...(listing.isError
+                  ? { onRetryLoad: () => void listing.refetch() }
+                  : {})}
+              />
+            )}
+          />
+
+          {showDue && (
             <FormField
               control={form.control}
               name='due'
