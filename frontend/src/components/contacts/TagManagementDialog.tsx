@@ -26,6 +26,7 @@ import { CONTACT_TAG_LIMITS } from './CreateTagDialog';
 export interface TagManagementDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly returnFocusTo?: () => HTMLElement | null;
   readonly tag: TagResource;
 }
 
@@ -33,6 +34,7 @@ export function TagManagementDialog({
   open,
   onOpenChange,
   tag,
+  returnFocusTo,
 }: TagManagementDialogProps) {
   const { mutateAsync: updateTag, isPending: isUpdating } = useUpdateTag();
   const { mutateAsync: deleteTag, isPending: isDeleting } = useDeleteTag();
@@ -89,6 +91,7 @@ export function TagManagementDialog({
     <TagFormDialog
       open={open}
       onOpenChange={onOpenChange}
+      returnFocusTo={returnFocusTo}
       title='Edit Tag'
       description="Make changes to your tag here. Click save when you're done."
       submitLabel='Save Changes'

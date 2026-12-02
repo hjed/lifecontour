@@ -8,7 +8,7 @@
 
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -18,6 +18,11 @@ import {
 import { Pencil } from 'lucide-react';
 import { JournalTagManagementDialog } from './JournalTagManagementDialog';
 import type { JournalTag } from '@/types/journals';
+
+/** The tag's own link in its row, where focus belongs after the dialog. */
+function rowLink(row: HTMLElement | null): HTMLElement | null {
+  return row?.querySelector<HTMLElement>('a[href]') ?? null;
+}
 
 export interface JournalTagContextMenuProps {
   readonly children: React.ReactNode;
@@ -29,11 +34,14 @@ export function JournalTagContextMenu({
   tag,
 }: JournalTagContextMenuProps) {
   const [showEditDialog, setShowEditDialog] = useState(false);
+  const rowRef = useRef<HTMLElement>(null);
 
   return (
     <>
       <ContextMenu>
-        <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+        <ContextMenuTrigger asChild ref={rowRef}>
+          {children}
+        </ContextMenuTrigger>
         <ContextMenuContent className='w-48'>
           <ContextMenuItem
             className='max-md:min-h-11'
@@ -50,6 +58,7 @@ export function JournalTagContextMenu({
       <JournalTagManagementDialog
         open={showEditDialog}
         onOpenChange={setShowEditDialog}
+        returnFocusTo={() => rowLink(rowRef.current)}
         tag={tag}
       />
     </>

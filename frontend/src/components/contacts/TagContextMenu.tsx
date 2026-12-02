@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { TagResource } from '@/types/contacts';
 import { TagManagementDialog } from './TagManagementDialog';
 import {
@@ -11,6 +11,11 @@ import {
 } from '@/components/ui/context-menu';
 import { Pencil } from 'lucide-react';
 
+/** The tag's own link in its row, where focus belongs after the dialog. */
+function rowLink(row: HTMLElement | null): HTMLElement | null {
+  return row?.querySelector<HTMLElement>('a[href]') ?? null;
+}
+
 export interface TagContextMenuProps {
   readonly children: React.ReactNode;
   readonly tag: TagResource;
@@ -18,11 +23,14 @@ export interface TagContextMenuProps {
 
 export function TagContextMenu({ children, tag }: TagContextMenuProps) {
   const [showEditDialog, setShowEditDialog] = useState(false);
+  const rowRef = useRef<HTMLElement>(null);
 
   return (
     <>
       <ContextMenu>
-        <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+        <ContextMenuTrigger asChild ref={rowRef}>
+          {children}
+        </ContextMenuTrigger>
         <ContextMenuContent className='w-48'>
           <ContextMenuItem onSelect={() => setShowEditDialog(true)}>
             <Pencil className='mr-2 h-4 w-4' />
@@ -37,6 +45,7 @@ export function TagContextMenu({ children, tag }: TagContextMenuProps) {
       <TagManagementDialog
         open={showEditDialog}
         onOpenChange={setShowEditDialog}
+        returnFocusTo={() => rowLink(rowRef.current)}
         tag={tag}
       />
     </>
