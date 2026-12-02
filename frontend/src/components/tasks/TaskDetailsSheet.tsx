@@ -55,6 +55,7 @@ import { useTaskLists } from '@/lib/api/task-lists';
 import { useUpdateTask } from '@/lib/api/tasks';
 import { listTaskDueSchema } from '@/lib/list-task-due';
 import {
+  detailsAfterPatch,
   detailsFormValues,
   taskDetailsChanges,
   taskListRelocation,
@@ -161,7 +162,9 @@ function TaskDetailsForm({
   const dueInputId = useId();
   const listInputId = useId();
   const { text, status, task_list, due_journal } = task.attributes;
-  const [opened] = useState(() => detailsFormValues(task.attributes));
+  const [opened, setOpened] = useState(() =>
+    detailsFormValues(task.attributes)
+  );
 
   const form = useForm<TaskDetailsValues>({
     resolver: zodResolver(taskDetailsSchema),
@@ -196,7 +199,10 @@ function TaskDetailsForm({
     const patch = closing ? { ...changes, status: closing } : changes;
     const relocation = taskListRelocation(opened, values);
     try {
-      if (patch) await writes.update.mutateAsync({ taskId: task.id, ...patch });
+      if (patch) {
+        await writes.update.mutateAsync({ taskId: task.id, ...patch });
+        setOpened(detailsAfterPatch(opened, values));
+      }
       if (relocation?.kind === 'move') {
         await writes.move.mutateAsync({
           taskId: task.id,

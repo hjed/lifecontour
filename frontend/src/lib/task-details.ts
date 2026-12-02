@@ -144,6 +144,17 @@ export function taskDetailsChanges(
   return due;
 }
 
+/**
+ * What a retry compares against once a Save's `PATCH` has landed but its move
+ * or removal was refused: the edits as saved, on the list the task is still on.
+ */
+export function detailsAfterPatch(
+  opened: TaskDetailsValues,
+  saved: TaskDetailsValues
+): TaskDetailsValues {
+  return { ...saved, list: opened.list };
+}
+
 /** The move or removal a Save sends after its `PATCH`, or `null` for none. */
 export function taskListRelocation(
   opened: TaskDetailsValues,
