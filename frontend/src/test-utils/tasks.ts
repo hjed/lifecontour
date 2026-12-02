@@ -6,6 +6,8 @@ import {
   type TaskReadResource,
 } from '@/types/tasks';
 import type {
+  ArchivedTaskListSummaryAttributes,
+  ArchivedTaskListSummaryResource,
   TaskListAttributes,
   TaskListRef,
   TaskListResource,
@@ -103,4 +105,20 @@ export function createMockTaskListSummary(
   const { attributes, ...list } = createMockTaskList(rest);
 
   return { ...list, attributes: { ...attributes, open_task_count } };
+}
+
+/**
+ * List 7, "Packing", as the archived listing answers it: archived on
+ * 2 Oct 2026 at 03:00 UTC, with nothing open.
+ */
+export function createMockArchivedTaskList(
+  partial?: ResourceOverrides<ArchivedTaskListSummaryAttributes>
+): ArchivedTaskListSummaryResource {
+  const { archived_at = '2026-10-02T03:00:00Z', ...rest } = partial ?? {};
+  const { attributes, ...list } = createMockTaskListSummary(rest);
+
+  return {
+    ...list,
+    attributes: { ...attributes, archived: true, archived_at },
+  };
 }
