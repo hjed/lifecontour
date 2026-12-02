@@ -25,6 +25,7 @@ import { useJournalTasks } from '@/lib/api/tasks';
 jest.mock('@/lib/api/list-tasks', () => ({
   ...jest.requireActual('@/lib/api/list-tasks'),
   useMoveTaskToList: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useRemoveTaskFromList: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
 
 jest.mock('@/lib/api/tasks', () => ({

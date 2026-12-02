@@ -1079,6 +1079,10 @@ optional `sharedText`) and is built from one field per part:
   `taskListFormSchema`'s, so a list-name refusal cannot happen. It shows
   *Loading lists…* until the listing arrives, and starts on *New list…* once a
   settled listing is empty.
+  Its Select is shared with `TaskPlacementField`, the task details panel's
+  List, which ends in *No list (journal task)* instead and takes a
+  `TaskPlacement` (`existing` or `none`), so each form holds only the choices
+  it can offer.
 - `ListTaskDueField`: a `ListTaskDue` union (`none`, `date` with a day, or
   `journal`), so a due date and a due journal together cannot be represented.
   The day is a native date input with `min` set to today in the user's zone;
@@ -1478,8 +1482,8 @@ cannot be handed to it. Journal tasks keep `JournalTaskRow`.
 ### The Task Details Panel
 
 `TaskDetailsSheet` (`components/tasks/TaskDetailsSheet.tsx`) is the canvas's
-*Task details*: a task's due, flag and icon, edited together, with **one Save**
-(ITER21-002 Phase 15). It takes `{ id, attributes: TaskReadAttributes }`, which
+*Task details*: a task's list, due, flag and icon, edited together, with **one
+Save** (ITER21-002 Phases 15 and 16). It takes `{ id, attributes: TaskReadAttributes }`, which
 a list's and a journal's task reads both satisfy, so the list row and the
 journal row's action group mount the same component.
 
@@ -1488,6 +1492,16 @@ journal row's action group mount the same component.
   written. The panel is a `Sheet` from the right, the full width of a phone and
   480px from `sm` up, scrolling inside itself, with a 44px Close of its own in
   place of the default 32px one.
+- **The List field comes first**, as the canvas draws it: `TaskPlacementField`
+  (beside `TaskListChoiceField`, which the create form uses), offering the active lists in the user's order —
+  plus the task's own list when the listing lacks it — and *No list (journal
+  task)*. No list is the value a journal-only task opens on; choosing a list
+  puts it on that list. On a list task it is offered only when the task holds
+  both a creating and a due journal (`canLeaveList`); otherwise it is shown
+  disabled, and a hint under the Select (its `aria-describedby`) says why. The
+  due is hidden while No list is chosen, and is never sent for a task leaving
+  its list or joining one: `taskDetailsChanges` names it only while the task
+  opened on a list and stays on one.
 - **Fields by task kind.** A list task gets the due (`ListTaskDueField`: no
   date, a day, or a future journal). A journal-only task gets none: its due
   journal moves by a retarget, with its reopen rules, which the journal row's
@@ -1513,7 +1527,22 @@ journal row's action group mount the same component.
   server replaces the other. A Save with nothing changed just closes.
 - **The form lives inside the sheet's content**, which Radix unmounts on
   close, so each opening starts from the task as it reads then.
-- **Save closes once the PATCH lands**, and a refusal keeps the panel open with
+- **The writes, in order.** A Save sends the PATCH (if anything changed), then
+  the move or removal `taskListRelocation` names: `POST /api/tasks/{id}/move`
+  or `/remove-from-list`. Each is awaited with `mutateAsync`, so a write that
+  takes the row out of its group (Cancel task with a move) unmounts the panel
+  without dropping the next write. A refused write sends nothing after it and
+  is reported by its hook; the PATCH may already have landed.
+- **Removal asks first.** Saving with No list opens `RelocationConfirm` (an
+  `AlertDialog`; *Keep on list* / *Remove from list*), which says the task
+  becomes a journal task due in its due journal, and — when
+  `removalLeavesLapsed` — that it will be lapsed as soon as it leaves. That is
+  judged on the read model, not a date of the browser's: a task that can leave
+  has a due journal and no due date, so its `overdue` is the lapse rule's own
+  "the journal has ended"; a cancelled due journal lapses it too; and a task
+  closing in the same Save (Cancel task) never lapses. The removal's toast
+  says *It has lapsed* when the answer's `lapsed` does.
+- **Save closes once its writes land**, and a refusal keeps the panel open with
   the user's values (`useUpdateTask` reports it). While the write is out the
   panel ignores Escape, the overlay and its Close, so a refusal always finds
   the edits on screen. The due is not patched optimistically; the hook's
@@ -1524,8 +1553,10 @@ journal row's action group mount the same component.
 - **Focus.** Radix returns focus to the trigger on close. The content carries
   its task's `data-task-id`, as the row does, so a list's
   `useRowFocusHandOff` reads focus in the panel as focus on the row: a row
-  that leaves the list with the panel open (Cancel task, or a refetch landing
-  during the close) hands focus to the next row. The journal page has no
+  that leaves the list with the panel open (Cancel task, a move or removal, or
+  a refetch landing during the close) hands focus to the next row. The
+  removal's `RelocationConfirm` is portalled outside the sheet, so it carries
+  the same `data-task-id`. The journal page has no
   hand-off, so a list task whose new due moves it out of a group loses focus
   there, as Reschedule already does.
 - **No past-day rule of its own**, as on the create form: the date input's
@@ -1533,8 +1564,10 @@ journal row's action group mount the same component.
   overdue task's unchanged day is never sent, so its flag can still be edited.
 - **E2E:** `task-lists.spec.ts` › *Task details* (a day, the flag and an icon
   kept after a reload; a journal, then no date; Cancel task; 390px with 44px
-  targets) and `journal-tasks.spec.ts` › *task details* (a journal-only task's
-  flag and icon from its journal row). `openTaskDetails` waits on the trigger's
+  targets; moved to the bottom of another list; taken off its list after the
+  lapse warning, then lapsed on its due journal; the confirm at 390px) and
+  `journal-tasks.spec.ts` › *task details* (a journal-only task's flag and
+  icon, and putting it on a list, from its journal row). `openTaskDetails` waits on the trigger's
   `aria-expanded` and then for the slide-in to finish, so the panel's controls
   are measured where they come to rest.
 

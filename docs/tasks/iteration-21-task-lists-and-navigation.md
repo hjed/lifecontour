@@ -3888,15 +3888,89 @@ No E2E: no UI.
 - *Phase 19:* withhold the details trigger on archived-list rows, in both `TaskRow` and `JournalTaskActions`; the backend already refuses the write. The journal page also has no focus hand-off, so a row that changes group after a details Save or a Reschedule drops focus to the page; `useRowFocusHandOff` is the precedent if a journal-page phase takes it on.
 - *ITER21-006 Phase 9:* Repeat joins the same form.
 
-#### Phase 16: Task details: move and remove 🚧 IN PROGRESS
+#### Phase 16: Task details: move and remove ✅
 
-**Status:** 🚧 IN PROGRESS — planned as a native stack of three PRs, each mergeable alone: (1) the panel's list rules and the list field's *No list* shape, (2) move from the panel, (3) remove with the lapse warning, with docs.
+**Status:** ✅ COMPLETE — a native stack of three PRs, each mergeable alone: (1) the panel's list rules and the list field's *No list* shape, not yet mounted, (2) move from the panel, (3) remove with the lapse warning, with docs.
 **Prerequisites:** Phase 15.
-**Estimated diff:** ~130 production → **~650 tracked**
+**Estimated diff:** ~130 production → **~650 tracked** · re-estimated in planning at **~1,060 tracked** with a 10% buffer (layers ~290, ~350, ~420). **Actual:** about 1,830 tracked, of which this document is about 80: layer 1 about 660 (about 280 production, 380 tests), layer 2 about 520 (about 125 production, 395 tests and E2E support), layer 3 about 650 (about 140 production, 370 tests and E2E support, 45 architecture docs, 80 this document; the review's focus fix added its page test). Production ran ×4 on the original estimate. The list field's shared base took the create form's Select with it (about 160 lines of layer 1), and each layer's RTL ran about twice the planned size: every refusal path and each held write got its own test.
 
 **Acceptance Criteria:**
 
-- [ ] Move to another list; remove with the lapse warning.
+- [x] Move to another list; remove with the lapse warning.
+
+**What landed:**
+- **`lib/task-details.ts`** — `TaskDetailsValues.list` is a `TaskPlacement` (`existing` with a list id, or `NoListChoice`). The new pure rules:
+  - `taskListRelocation` — the move or removal a Save sends after its PATCH;
+  - `canLeaveList` — a list task holding both a creating and a due journal;
+  - `removalLeavesLapsed` — judged on the status the task will have, from the read model's `overdue` or a cancelled due journal.
+
+  `taskDetailsChanges` now names the due only while the task opened on a list and stays on one, so its third argument is gone.
+- **`TaskListChoiceField.tsx`** — the Select is a shared `ListSelectField`. `TaskListChoiceField` (create form, *New list…*) is unchanged in behaviour. **`TaskPlacementField`** (the panel) ends in *No list (journal task)*. It is disabled unless `canLeave`, with a `FormDescription` hint (the trigger's `aria-describedby`) when given, and is always shown while it is the value.
+- **`TaskDetailsSheet.tsx`**:
+  - The List field comes first, as the canvas draws it. It offers `useTaskLists()`, plus the task's own list when the listing lacks it.
+  - The due is hidden while No list is chosen.
+  - `useTaskDetailsWrites` holds the PATCH, move and removal mutations. The panel cannot be dismissed while any of them is out.
+  - A Save awaits each write in turn with `mutateAsync`, so a write that unmounts the row (Cancel task leaving the open group) does not drop the next.
+- **`RelocationConfirm.tsx`** — carries the task's `data-task-id`, as the sheet does, so the list's focus hand-off survives the dialog. An `AlertDialog` (*Keep on list* / *Remove from list*, 44px on phones) taking a title, description and action, so a later move confirm can reuse it. The removal's says the task "becomes a journal task, due in {journal}". When the task will lapse it adds "It will be lapsed as soon as it leaves the list."
+- **`useRemoveTaskFromList`** — its toast says *It has lapsed.* when the answer's `lapsed` does.
+- **E2E support** — in `utils/task-lists.ts`:
+  - `chooseTaskDetailsList`;
+  - `saveForRemoval`, which waits out the confirm's zoom-in, since a mid-animation measure read 43px;
+  - `confirmRemoveFromList`;
+  - an `awaits` option on `submitTaskDetails`.
+- **Docs** — `frontend-design.md` *The Task Details Panel* (the List field, the writes in order, *Removal asks first*) and the `TaskListChoiceField` line.
+- No backend, MCP or history change: the endpoints, hooks, events and wording came with ITER21-001 Phases 26 and 27.
+
+**Tests:**
+- **Unit:** `task-details.test.ts`:
+  - the opening placement;
+  - `taskListRelocation` for each of these: unchanged on a list, unchanged on none, list → list, none → list and list → none;
+  - due dropped for a task leaving or joining a list, and kept on a list → list move;
+  - `canLeaveList` (both journals, and each of the four ways to fail);
+  - `removalLeavesLapsed` (ended, cancelled journal, ahead, done, cancelled as it leaves).
+- **Unit:** `list-tasks.test.ts` — the removal's toast, lapsed or not.
+- **RTL:** `TaskListChoiceField.test.tsx` — the placement shape: its order with No list last, `none` emitted, disabled with its hint described, left out when it cannot be chosen, and named as a journal-only task's list.
+- **RTL:** `TaskDetailsSheet.test.tsx` (29):
+  - **Move:**
+    - opens on the task's list;
+    - a move alone sends no PATCH and returns focus to the trigger;
+    - a PATCH then a move;
+    - a refused PATCH sends no move;
+    - a refused move keeps the choice;
+    - held while the move is out;
+    - the own-list fallback;
+    - a journal-only task put on a list, with no due.
+  - **Remove:**
+    - the confirm, *Keep on list* sending nothing, then the removal;
+    - the lapse sentence, and its absence;
+    - Cancel task, then the removal, with no lapse sentence;
+    - held while the removal is out;
+    - a task without both journals: No list disabled and described, the rest offered.
+- **RTL:** `TaskListPage.test.tsx` — a task cancelled and moved from its details: the move is held until the refetch has taken the row away, still resolves, and focus is handed to the next row.
+- **RTL:** `TaskListPage.test.tsx` — a task taken off the list through the confirm hands focus to the next row (found in review: the portalled dialog had no `data-task-id`, so focus fell to `<body>`).
+- **RTL:** `JournalTasksSection.test.tsx` mocks the move hook beside its other hand-mocked task hooks.
+- **E2E** (Firefox and Mobile Chrome, new tests at `--repeat-each 4`):
+  - `task-lists.spec.ts` › *Task details*:
+    - moved to the bottom of a list that already holds a task, kept after a reload;
+    - an overdue task (journal-only, put on a list, its due journal moved into the past) taken off its list after the lapse warning and a *Keep on list*, then lapsed on its due journal's page;
+    - at 390px, the List trigger is 44px, and the confirm fits with no sideways scroll and 44px buttons.
+  - `journal-tasks.spec.ts` › *task details*: a journal-only task put on a list from its journal row.
+  - `task-lists` and `journal-tasks` re-run whole after each layer.
+
+**Decisions:**
+- **User decision in plan review (OQ1 → A): removal is the List field's *No list (journal task)*, as the canvas draws it,** not a footer button beside Cancel task (Phase 15's note).
+- **A removal is always confirmed**; the lapse sentence is added only when it applies.
+- **The lapse warning reads the read model.** A task that can leave has a due journal and so no due date, so its `overdue` is the lapse rule's own "the journal has ended", with no date rule in the browser. A cancelled due journal lapses it too. Rejected: comparing the journal's date with today, which judges by its first day and would warn during a multi-day journal.
+- **PATCH first, then the move or removal.** The due is sent only while the task stays on a list, so each PATCH is valid as the task then is. Rejected: moving first — a list → list move unmounts the row just the same, and a journal-only task would have had to send a due before it was on a list.
+- **Two toasts on a combined Save are kept** (for example *Task cancelled*, then *Task removed from its list*): each reports a write that landed.
+- **A journal-only task's due stays hidden in the opening that puts it on a list**; it can be dated on the next.
+- **One shared Select, two typed fields**, rather than widening `ListChoice` with `none`, so neither form carries a branch for a choice it cannot offer.
+
+**Notes for later phases:**
+- *Phase 17:* Contacts and the History link go in the same form; the footer's History link sits left of Cancel task in the canvas.
+- *Phase 19:* withhold the details trigger on archived-list rows; the List field would otherwise offer an archived task a move the server refuses.
+- *ITER21-006 Phase 10 (removal warning):* add the "no longer recurring" sentence to the removal's `RelocationConfirm` description beside the lapse one, from the read model's recurrence once it carries one.
+- *ITER21-007 Phase 21 (move-onto-instance warning):* confirm a move with `RelocationConfirm`. `save` in `TaskDetailsSheet` holds a Save for confirmation only for a removal today. Also leave template lists out of the List field: `useTaskLists()`'s `active` listing has no kind filter.
 
 #### Phase 17: Task details: contacts and history; list history
 

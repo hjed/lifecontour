@@ -15,6 +15,7 @@ import {
   cardTaskTexts,
   chooseTaskDetailsList,
   completeTask,
+  confirmRemoveFromList,
   completedRegion,
   completedTaskCheckbox,
   completedTaskTexts,
@@ -34,6 +35,7 @@ import {
   openTaskDetails,
   openTasksRegion,
   reopenTask,
+  saveForRemoval,
   sidebarListLink,
   sidebarTasksSection,
   submitTaskDetails,
@@ -1359,6 +1361,53 @@ test.describe('Task details', () => {
     await expect(openTaskTexts(page)).toHaveText([waiting.text, task.text]);
   });
 
+  test('takes a task off its list, warning first that it will lapse', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Hut trip'));
+    const [creating, due] = await data.createTaskAnchorJournals('Remove');
+    const task = await data.createTask({
+      creatingJournalId: creating.id,
+      dueJournalId: due.id,
+      text: unique('Book the hut'),
+    });
+    await data.moveTaskToList(task.id, list.id);
+    const moved = await data.moveJournalToPast(due.id, 3);
+    expect(moved.status()).toBe(200);
+
+    await gotoTaskList(page, list.id);
+    await expect(
+      taskRow(page, task.id).getByTestId('task-row-overdue')
+    ).toBeVisible();
+    const panel = await openTaskDetails(
+      page,
+      taskDetailsTrigger(page, task.text)
+    );
+    await chooseTaskDetailsList(page, panel, 'No list (journal task)');
+    const confirm = await saveForRemoval(page, panel);
+    await expect(confirm).toContainText(
+      'It will be lapsed as soon as it leaves the list.'
+    );
+    await confirm.getByRole('button', { name: 'Keep on list' }).click();
+    await expect(confirm).toBeHidden();
+    await expect(panel).toBeVisible();
+
+    await saveForRemoval(page, panel);
+    await confirmRemoveFromList(page);
+
+    await expect(openTaskTexts(page)).toHaveCount(0);
+    await page.goto(`/journals/${due.id}`);
+    await expect(
+      page
+        .getByTestId('journal-tasks-group-due')
+        .getByTestId(`journal-task-${task.id}`)
+        .getByTestId('journal-task-lapsed')
+    ).toHaveText('Lapsed · date passed');
+  });
+
   test('cancels a task, which then waits under Completed', async ({
     authenticatedPage: page,
     testCleanup,
@@ -1420,6 +1469,42 @@ test.describe('Task details', () => {
       await expectTouchTarget(
         panel.getByRole('button', { name: 'Cancel task' })
       );
+      await expectTouchTarget(panel.getByRole('combobox', { name: 'List' }));
+    });
+
+    test('asks before taking a task off its list, without sideways scroll', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Hut trip'));
+      const [creating, due] = await data.createTaskAnchorJournals('Phone');
+      const task = await data.createTask({
+        creatingJournalId: creating.id,
+        dueJournalId: due.id,
+        text: unique('Book the hut'),
+      });
+      await data.moveTaskToList(task.id, list.id);
+
+      await gotoTaskList(page, list.id);
+      const panel = await openTaskDetails(
+        page,
+        taskDetailsTrigger(page, task.text)
+      );
+      await chooseTaskDetailsList(page, panel, 'No list (journal task)');
+      const confirm = await saveForRemoval(page, panel);
+      await expect(confirm).not.toContainText('lapsed');
+
+      await expectNoHorizontalScroll(page);
+      await expectTouchTarget(
+        confirm.getByRole('button', { name: 'Keep on list' })
+      );
+      await expectTouchTarget(
+        confirm.getByRole('button', { name: 'Remove from list' })
+      );
+      await confirm.getByRole('button', { name: 'Keep on list' }).click();
+      await expect(confirm).toBeHidden();
     });
   });
 });

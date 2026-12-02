@@ -78,12 +78,14 @@ function setup(
     patchResponse,
     moveResponse,
     moveAnswers = [],
+    removeResponse,
     listing = LISTING,
   }: {
     readonly patchResponse?: Promise<Response>;
     readonly moveResponse?: Promise<Response>;
     /** One answer per move, in order, before `moveResponse` applies. */
     readonly moveAnswers?: (() => Response)[];
+    readonly removeResponse?: Promise<Response>;
     readonly listing?: { readonly data: readonly unknown[] };
   } = {}
 ) {
@@ -103,6 +105,10 @@ function setup(
       writes.push(url);
       moves.push(JSON.parse(String(init.body)).data);
       return moveAnswers.shift()?.() ?? moveResponse ?? ok(200, { data: task });
+    }
+    if (init?.method === 'POST' && url.endsWith('/remove-from-list')) {
+      writes.push(url);
+      return removeResponse ?? ok(200, { data: task });
     }
     if (url.includes('/api/user-settings')) {
       return ok(200, { data: { attributes: { timezone: 'UTC' } } });
@@ -520,7 +526,7 @@ describe('TaskDetailsSheet', () => {
       await user.click(listField());
       expect(
         screen.getAllByRole('option').map(option => option.textContent)
-      ).toEqual(['Groceries', 'Packing']);
+      ).toEqual(['Groceries', 'Packing', 'No list (journal task)']);
     });
 
     it('puts a journal-only task on a list, offering it no due', async () => {
@@ -546,16 +552,151 @@ describe('TaskDetailsSheet', () => {
         { type: 'task-moves', attributes: { task_list_id: 8 } },
       ]);
     });
+  });
 
-    it('offers no way off a list yet', async () => {
-      const { user } = setup(DATED);
+  describe('removing the task from its list', () => {
+    const planning = createMockTaskJournalRef({ id: 3, title: 'Planning' });
+    const hutTrip = createMockTaskJournalRef({
+      id: 5,
+      title: 'Hut trip',
+      date: '2030-03-02',
+    });
+    const REMOVABLE = createMockListTaskRead({
+      id: '15',
+      text: 'Book the hut',
+      creating_journal_id: 3,
+      creating_journal: planning,
+      due_journal_id: 5,
+      due_journal: hutTrip,
+    });
+    const OVERDUE = {
+      ...REMOVABLE,
+      attributes: { ...REMOVABLE.attributes, overdue: true },
+    };
+    const confirm = () =>
+      screen.getByRole('alertdialog', { name: 'Remove from its list?' });
+    const LAPSE = /lapsed as soon as it leaves/;
+
+    it('asks first, and keeps the task on its list when told to', async () => {
+      const { user, writes } = setup(REMOVABLE);
+      const details = await open(user);
+
+      await chooseList(user, 'No list (journal task)');
+      expect(
+        within(details).queryByRole('group', { name: 'Due (optional)' })
+      ).not.toBeInTheDocument();
+      await user.click(save());
+
+      expect(confirm()).toHaveTextContent(
+        'It becomes a journal task, due in Hut trip.'
+      );
+      await user.click(
+        within(confirm()).getByRole('button', { name: 'Keep on list' })
+      );
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(panel()).toBeInTheDocument();
+      expect(writes).toEqual([]);
+
+      await user.click(save());
+      await user.click(
+        within(confirm()).getByRole('button', { name: 'Remove from list' })
+      );
+
+      await closed();
+      expect(writes).toEqual(['/api/tasks/15/remove-from-list']);
+    });
+
+    it('warns that a task past its due journal will lapse', async () => {
+      const { user } = setup(OVERDUE);
       await open(user);
 
+      await chooseList(user, 'No list (journal task)');
+      await user.click(save());
+
+      expect(confirm()).toHaveTextContent(LAPSE);
+    });
+
+    it('gives no lapse warning for a due journal still ahead', async () => {
+      const { user } = setup(REMOVABLE);
+      await open(user);
+
+      await chooseList(user, 'No list (journal task)');
+      await user.click(save());
+
+      expect(confirm()).not.toHaveTextContent(LAPSE);
+    });
+
+    it('cancels the task, then removes it, with no lapse warning', async () => {
+      const { user, writes, patches } = setup(OVERDUE);
+      const details = await open(user);
+
+      await chooseList(user, 'No list (journal task)');
+      await user.click(
+        within(details).getByRole('button', { name: 'Cancel task' })
+      );
+      expect(confirm()).not.toHaveTextContent(LAPSE);
+      await user.click(
+        within(confirm()).getByRole('button', { name: 'Remove from list' })
+      );
+
+      await closed();
+      expect(writes).toEqual(['PATCH', '/api/tasks/15/remove-from-list']);
+      expect(patches).toEqual([{ status: TaskStatus.CANCELLED }]);
+    });
+
+    it('cannot be dismissed while the removal is out', async () => {
+      let answer: (response: Response) => void = () => undefined;
+      const { user } = setup(REMOVABLE, {
+        removeResponse: new Promise<Response>(resolve => {
+          answer = resolve;
+        }),
+      });
+      await open(user);
+
+      await chooseList(user, 'No list (journal task)');
+      await user.click(save());
+      await user.click(
+        within(confirm()).getByRole('button', { name: 'Remove from list' })
+      );
+      await waitFor(() => expect(save()).toBeDisabled());
+
+      await user.keyboard('{Escape}');
+      expect(panel()).toBeInTheDocument();
+
+      answer(
+        ok(200, {
+          data: {
+            ...REMOVABLE,
+            attributes: {
+              ...REMOVABLE.attributes,
+              task_list_id: null,
+              task_list: null,
+            },
+          },
+        })
+      );
+      await closed();
+    });
+
+    it('says why a task without both journals cannot leave, and still offers the rest', async () => {
+      const { user } = setup(DATED);
+      const details = await open(user);
+
       await waitFor(() => expect(listField()).toBeEnabled());
+      expect(listField()).toHaveAccessibleDescription(
+        'Only a task with both a creating and a due journal can leave its list.'
+      );
       await user.click(listField());
       expect(
-        screen.getAllByRole('option').map(option => option.textContent)
-      ).toEqual(['Packing', 'Groceries']);
+        screen.getByRole('option', { name: 'No list (journal task)' })
+      ).toHaveAttribute('aria-disabled', 'true');
+      expect(
+        screen.getByRole('option', { name: 'Groceries' })
+      ).not.toHaveAttribute('aria-disabled');
+      await user.keyboard('{Escape}');
+      expect(
+        within(details).getByRole('button', { name: 'Cancel task' })
+      ).toBeEnabled();
     });
   });
 });

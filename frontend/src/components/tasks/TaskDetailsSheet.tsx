@@ -3,7 +3,8 @@
 /**
  * The task details panel: a task's list, due, flag and icon, edited together
  * (the canvas's *Task details*). A Save sends one `PATCH` naming only the
- * fields that changed, then, when the list changed, the move.
+ * fields that changed, then, when the list changed, the move or the removal.
+ * A removal is confirmed first, saying when it will leave the task lapsed.
  *
  * It opens from a list task's row and from a journal task's row. A journal-only
  * task has no due here: its due journal moves by a retarget, which the journal
@@ -50,13 +51,16 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
-import { useMoveTaskToList } from '@/lib/api/list-tasks';
+import { RelocationConfirm } from '@/components/tasks/RelocationConfirm';
+import { useMoveTaskToList, useRemoveTaskFromList } from '@/lib/api/list-tasks';
 import { useTaskLists } from '@/lib/api/task-lists';
 import { useUpdateTask } from '@/lib/api/tasks';
 import { listTaskDueSchema } from '@/lib/list-task-due';
 import {
+  canLeaveList,
   detailsAfterPatch,
   detailsFormValues,
+  removalLeavesLapsed,
   taskDetailsChanges,
   taskListRelocation,
   type TaskDetailsValues,
@@ -90,7 +94,13 @@ export interface TaskDetailsSheetProps {
 function useTaskDetailsWrites() {
   const update = useUpdateTask();
   const move = useMoveTaskToList();
-  return { update, move, busy: update.isPending || move.isPending };
+  const remove = useRemoveTaskFromList();
+  return {
+    update,
+    move,
+    remove,
+    busy: update.isPending || move.isPending || remove.isPending,
+  };
 }
 
 type TaskDetailsWrites = ReturnType<typeof useTaskDetailsWrites>;
@@ -150,6 +160,15 @@ function listOptions(
   return [...listed, { id: String(own.id), name: own.name }];
 }
 
+/** A Save held while the user confirms it, with the status it closes on. */
+interface PendingSave {
+  readonly values: TaskDetailsValues;
+  readonly closing?: TaskStatus;
+}
+
+const LEAVE_HINT =
+  'Only a task with both a creating and a due journal can leave its list.';
+
 function TaskDetailsForm({
   task,
   writes,
@@ -165,6 +184,8 @@ function TaskDetailsForm({
   const [opened, setOpened] = useState(() =>
     detailsFormValues(task.attributes)
   );
+  const onList = opened.list.kind === 'existing';
+  const canLeave = canLeaveList(task.attributes);
 
   const form = useForm<TaskDetailsValues>({
     resolver: zodResolver(taskDetailsSchema),
@@ -174,7 +195,7 @@ function TaskDetailsForm({
   // `useWatch` rather than `form.watch`, which makes the React Compiler skip
   // the component.
   const list = useWatch({ control: form.control, name: 'list' });
-  const showDue = opened.list.kind === 'existing' && list.kind === 'existing';
+  const showDue = onList && list.kind === 'existing';
 
   const listing = useTaskLists();
   const lists = listOptions(
@@ -194,7 +215,7 @@ function TaskDetailsForm({
    * next write where a `mutate` callback would be dropped. A refusal is the
    * hook's to report; the panel stays open on it.
    */
-  const send = async (values: TaskDetailsValues, closing?: TaskStatus) => {
+  const send = async ({ values, closing }: PendingSave) => {
     const changes = taskDetailsChanges(opened, values);
     const patch = closing ? { ...changes, status: closing } : changes;
     const relocation = taskListRelocation(opened, values);
@@ -209,15 +230,27 @@ function TaskDetailsForm({
           taskListId: relocation.taskListId,
         });
       }
+      if (relocation?.kind === 'remove') {
+        await writes.remove.mutateAsync(task.id);
+      }
     } catch {
       return;
     }
     onDone();
   };
 
-  const onSubmit = (values: TaskDetailsValues) => send(values);
+  const [confirming, setConfirming] = useState<PendingSave | null>(null);
+  const save = (pending: PendingSave) => {
+    if (taskListRelocation(opened, pending.values)?.kind === 'remove') {
+      setConfirming(pending);
+      return;
+    }
+    void send(pending);
+  };
+
+  const onSubmit = (values: TaskDetailsValues) => save({ values });
   const cancelTask = (values: TaskDetailsValues) =>
-    send(values, TaskStatus.CANCELLED);
+    save({ values, closing: TaskStatus.CANCELLED });
 
   return (
     <>
@@ -257,7 +290,8 @@ function TaskDetailsForm({
                 value={field.value}
                 onChange={field.onChange}
                 disabled={busy}
-                canLeave={false}
+                canLeave={canLeave}
+                {...(onList && !canLeave ? { leaveHint: LEAVE_HINT } : {})}
                 {...(listing.isError
                   ? { onRetryLoad: () => void listing.refetch() }
                   : {})}
@@ -332,6 +366,29 @@ function TaskDetailsForm({
           </div>
         </TaskFormShell>
       </div>
+
+      <RelocationConfirm
+        open={confirming !== null}
+        taskId={task.id}
+        title='Remove from its list?'
+        description={
+          <>
+            <p>It becomes a journal task, due in {due_journal?.title}.</p>
+            {confirming &&
+              removalLeavesLapsed(
+                task.attributes,
+                confirming.closing ?? status
+              ) && <p>It will be lapsed as soon as it leaves the list.</p>}
+          </>
+        }
+        action='Remove from list'
+        keep='Keep on list'
+        onConfirm={() => {
+          if (confirming) void send(confirming);
+          setConfirming(null);
+        }}
+        onKeep={() => setConfirming(null)}
+      />
     </>
   );
 }
