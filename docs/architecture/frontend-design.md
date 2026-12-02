@@ -1805,8 +1805,9 @@ because both render `SidebarContent`.
   the overview, which says why.
 - **On phones** the section's rows, every section header and the sections'
   item links (`NavItemLink`) are at least 44px tall in the sheet
-  (`max-md:min-h-11`). The tag trees' rows, chevrons and Create Tag are not yet.
-  The desktop rail is unchanged.
+  (`max-md:min-h-11`), and so are the tag trees' links and chevrons
+  (`max-md:min-h-11`, `max-md:size-11`). The sections' Create Tag buttons are
+  not yet. The desktop rail is unchanged.
 - **New list** opens `TaskListFormDialog` in create mode, as the overview's
   does. It is described by the section header (`aria-describedby`), as each
   section's Create Tag is, which tells it apart from the overview's *New list*
@@ -1817,6 +1818,11 @@ because both render `SidebarContent`.
   phone E2E adds a task on the new list to prove the page is usable.
 - **Section content** is a slot: a section's `renderContent` renders after its
   items. It holds the contact and journal tag trees and the task lists.
+- **The tag tree is shared.** `TagTree` (`components/layout/tag-tree/`) renders
+  a namespace's tree from a `TagTreeOptions` (tag adapter, list path, test-id
+  prefix, label, per-row wrapper), and `useActiveLinkCheck`
+  (`components/layout/useActiveLinkCheck.ts`) marks the current link. The
+  sidebar and the phone Tags sheets both use them.
 
 ### TypeScript Integration
 
