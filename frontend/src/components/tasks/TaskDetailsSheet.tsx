@@ -55,7 +55,7 @@ import { RelocationConfirm } from '@/components/tasks/RelocationConfirm';
 import { useMoveTaskToList, useRemoveTaskFromList } from '@/lib/api/list-tasks';
 import { useTaskLists } from '@/lib/api/task-lists';
 import { useUpdateTask } from '@/lib/api/tasks';
-import { listTaskDueSchema } from '@/lib/list-task-due';
+import { listTaskDueSchema, type ListTaskDue } from '@/lib/list-task-due';
 import {
   canLeaveList,
   detailsAfterPatch,
@@ -69,15 +69,23 @@ import { TASK_ICONS } from '@/types/task-icons';
 import { TaskStatus, type TaskReadAttributes } from '@/types/tasks';
 import type { TaskListRef } from '@/types/task-lists';
 
-const taskDetailsSchema = z.object({
-  list: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('existing'), listId: z.string() }),
-    z.object({ kind: z.literal('none') }),
-  ]),
-  due: listTaskDueSchema,
-  flagged: z.boolean(),
-  icon: z.enum(TASK_ICONS).nullable(),
-});
+/** The due is hidden and never sent while No list is chosen, so only a task staying on a list must finish giving one. */
+const taskDetailsSchema = z
+  .object({
+    list: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('existing'), listId: z.string() }),
+      z.object({ kind: z.literal('none') }),
+    ]),
+    due: z.custom<ListTaskDue>(),
+    flagged: z.boolean(),
+    icon: z.enum(TASK_ICONS).nullable(),
+  })
+  .superRefine(({ list, due }, ctx) => {
+    if (list.kind === 'none') return;
+    for (const issue of listTaskDueSchema.safeParse(due).error?.issues ?? []) {
+      ctx.addIssue({ code: 'custom', message: issue.message, path: ['due'] });
+    }
+  });
 
 export interface TaskDetailsTask {
   readonly id: string;

@@ -3900,6 +3900,8 @@ No E2E: no UI.
   - The due is hidden while No list is chosen.
   - `useTaskDetailsWrites` holds the PATCH, move and removal mutations. The panel cannot be dismissed while any of them is out.
   - A Save awaits each write in turn with `mutateAsync`, so a write that unmounts the row (Cancel task leaving the open group) does not drop the next.
+  - When the PATCH lands but the move or removal is refused, `detailsAfterPatch` makes the saved edits the panel's baseline, so a retry compares against them (PR review).
+  - The schema asks for a finished due only while the List is a list: a half-given due hidden by *No list* no longer blocks the removal (PR review).
 - **`RelocationConfirm.tsx`** — carries the task's `data-task-id`, as the sheet does, so the list's focus hand-off survives the dialog. An `AlertDialog` (*Keep on list* / *Remove from list*, 44px on phones) taking a title, description and action, so a later move confirm can reuse it. The removal's says the task "becomes a journal task, due in {journal}". When the task will lapse it adds "It will be lapsed as soon as it leaves the list."
 - **`useRemoveTaskFromList`** — its toast says *It has lapsed.* when the answer's `lapsed` does.
 - **E2E support** — in `utils/task-lists.ts`:
@@ -3926,11 +3928,13 @@ No E2E: no UI.
     - a PATCH then a move;
     - a refused PATCH sends no move;
     - a refused move keeps the choice;
+    - a retry after a refused move sends an edit reverted since the PATCH landed;
     - held while the move is out;
     - the own-list fallback;
     - a journal-only task put on a list, with no due.
   - **Remove:**
     - the confirm, *Keep on list* sending nothing, then the removal;
+    - a half-given due hidden by No list does not block the confirm;
     - the lapse sentence, and its absence;
     - Cancel task, then the removal, with no lapse sentence;
     - held while the removal is out;
@@ -3951,6 +3955,7 @@ No E2E: no UI.
 - **A removal is always confirmed**; the lapse sentence is added only when it applies.
 - **The lapse warning reads the read model.** A task that can leave has a due journal and so no due date, so its `overdue` is the lapse rule's own "the journal has ended", with no date rule in the browser. A cancelled due journal lapses it too. Rejected: comparing the journal's date with today, which judges by its first day and would warn during a multi-day journal.
 - **PATCH first, then the move or removal.** The due is sent only while the task stays on a list, so each PATCH is valid as the task then is. Rejected: moving first — a list → list move unmounts the row just the same, and a journal-only task would have had to send a due before it was on a list.
+- **When Cancel task and a move are saved together, the cancellation stands if the move is refused.** The row leaves the open group and its panel with it; the refusal is toasted and the list is chosen again from the Completed group. Keeping the panel mounted past its row was rejected: the row owns the panel (PR review, answered).
 - **Two toasts on a combined Save are kept** (for example *Task cancelled*, then *Task removed from its list*): each reports a write that landed.
 - **A journal-only task's due stays hidden in the opening that puts it on a list**; it can be dated on the next.
 - **One shared Select, two typed fields**, rather than widening `ListChoice` with `none`, so neither form carries a branch for a choice it cannot offer.
