@@ -153,6 +153,12 @@ export interface TagFormValues {
 export interface TagFormDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /**
+   * Where focus goes when the dialog closes, for an opener that is gone by
+   * then, such as a context menu's item. Without it, focus returns to
+   * whatever had it when the dialog opened.
+   */
+  readonly returnFocusTo?: () => HTMLElement | null;
   readonly title: string;
   readonly description: string;
   readonly submitLabel: string;
@@ -202,6 +208,7 @@ export function TagFormDialog({
   onMerge,
   isMerging = false,
   mergeOptions,
+  returnFocusTo,
 }: TagFormDialogProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showMergeConfirm, setShowMergeConfirm] = useState(false);
@@ -296,11 +303,11 @@ export function TagFormDialog({
         : null;
   };
   const returnFocusToOpener = (event: Event) => {
-    const opener = openerRef.current;
+    const target = returnFocusTo?.() ?? openerRef.current;
     openerRef.current = null;
-    if (opener?.isConnected) {
+    if (target?.isConnected) {
       event.preventDefault();
-      opener.focus();
+      target.focus();
     }
   };
 

@@ -28,6 +28,7 @@ import type { JournalTag } from '@/types/journals';
 export interface JournalTagManagementDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly returnFocusTo?: () => HTMLElement | null;
   readonly tag: JournalTag;
 }
 
@@ -35,6 +36,7 @@ export function JournalTagManagementDialog({
   open,
   onOpenChange,
   tag,
+  returnFocusTo,
 }: JournalTagManagementDialogProps) {
   const { data: allTagsData } = useJournalTags();
   const { mutateAsync: updateTag, isPending: isUpdating } =
@@ -104,6 +106,7 @@ export function JournalTagManagementDialog({
     <TagFormDialog
       open={open}
       onOpenChange={onOpenChange}
+      returnFocusTo={returnFocusTo}
       title='Edit Tag'
       description="Make changes to your tag here. Click save when you're done."
       submitLabel='Save Changes'

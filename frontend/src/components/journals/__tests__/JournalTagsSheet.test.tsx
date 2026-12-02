@@ -133,23 +133,25 @@ describe('JournalTagsSheet', () => {
     expect(newTag).toHaveFocus();
   });
 
-  it('opens Edit Tag from the tag menu and keeps the sheet when it is dismissed', async () => {
+  it('opens Edit Tag from the tag menu and returns to the tag when it is dismissed', async () => {
     mockFetch.mockResolvedValue(mockApiResponse(TAGS_BODY));
     renderWithQueryClient(<JournalTagsSheet />);
     const { user, sheet } = await openSheet();
 
-    fireEvent.contextMenu(
-      await within(sheet).findByRole('link', { name: 'Club' })
-    );
+    const club = await within(sheet).findByRole('link', { name: 'Club' });
+    fireEvent.contextMenu(club);
     await user.click(await screen.findByRole('menuitem', { name: 'Edit Tag' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Edit Tag' });
     expect(within(dialog).getByLabelText('Name')).toHaveValue('Club');
     await user.keyboard('{Escape}');
 
-    expect(screen.queryByRole('dialog', { name: 'Edit Tag' })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Edit Tag' })).toBeNull()
+    );
     expect(
       screen.getByRole('dialog', { name: 'Journal tags' })
     ).toBeInTheDocument();
+    expect(club).toHaveFocus();
   });
 });

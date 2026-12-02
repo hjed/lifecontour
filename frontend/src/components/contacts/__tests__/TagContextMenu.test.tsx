@@ -9,13 +9,16 @@ jest.mock('../TagManagementDialog', () => ({
   TagManagementDialog: ({
     open,
     onOpenChange,
+    returnFocusTo,
   }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    returnFocusTo?: () => HTMLElement | null;
   }) =>
     open ? (
       <div data-testid='mock-tag-dialog'>
         <button onClick={() => onOpenChange(false)}>Close Dialog</button>
+        <button onClick={() => returnFocusTo?.()?.focus()}>Return focus</button>
       </div>
     ) : null,
 }));
@@ -74,5 +77,29 @@ describe('TagContextMenu', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('mock-tag-dialog')).not.toBeInTheDocument();
     });
+  });
+
+  it('points the dialog back at the row link when it closes', async () => {
+    render(
+      <TagContextMenu tag={mockTag}>
+        <div data-testid='trigger'>
+          <a href='#friend'>Friend</a>
+        </div>
+      </TagContextMenu>
+    );
+    const user = userEvent.setup();
+
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByTestId('trigger'),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: /Edit Tag/i })
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Return focus' })
+    );
+
+    expect(screen.getByRole('link', { name: 'Friend' })).toHaveFocus();
   });
 });
