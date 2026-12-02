@@ -76,7 +76,9 @@ function serve(current: () => readonly ListTaskReadResource[]): jest.Mock {
   return answerWith(page => mockApiResponse(pageOf(current(), page)));
 }
 
-function renderGroup(): QueryClient {
+function renderGroup({
+  readOnly = false,
+}: { readonly readOnly?: boolean } = {}): QueryClient {
   const queryClient = createTestQueryClient();
   queryClient.setDefaultOptions({
     ...queryClient.getDefaultOptions(),
@@ -84,7 +86,7 @@ function renderGroup(): QueryClient {
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <TaskListCompletedTasks listId='7' />
+      <TaskListCompletedTasks listId='7' readOnly={readOnly} />
     </QueryClientProvider>
   );
   return queryClient;
@@ -527,6 +529,33 @@ describe('TaskListCompletedTasks', () => {
       await reopen([closed(1)], 1);
       expect(toggle()).toHaveFocus();
       expect(toggle()).toHaveAccessibleName('Completed tasks, 0');
+    });
+  });
+
+  describe('read-only, on an archived list', () => {
+    it('shows its closed tasks with checkboxes that cannot be changed', async () => {
+      serve(() => closedTasks(2));
+      renderGroup({ readOnly: true });
+      await expand(2);
+
+      expect(checkbox(1)).toBeDisabled();
+      expect(checkbox(1)).toBeChecked();
+      expect(
+        within(region()).queryByRole('button', { name: /^Edit:/ })
+      ).not.toBeInTheDocument();
+    });
+
+    it('moves focus to the toggle after the last page, as no task can take it', async () => {
+      serve(() => closedTasks(21));
+      renderGroup({ readOnly: true });
+      await expand(21);
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Show 1 more' })
+      );
+
+      await waitFor(() => expect(rowIds()).toHaveLength(21));
+      expect(toggle()).toHaveFocus();
     });
   });
 });

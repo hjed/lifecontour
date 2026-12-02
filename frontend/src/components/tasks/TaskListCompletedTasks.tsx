@@ -24,6 +24,8 @@ import { TaskRow } from './TaskRow';
 
 interface TaskListCompletedTasksProps {
   readonly listId: string;
+  /** The list is archived: its closed tasks cannot be reopened. */
+  readonly readOnly?: boolean;
 }
 
 const LOADING_ROWS = 2;
@@ -66,7 +68,7 @@ function useFocusAfterRead(
     const target = tasks[at + 1] ?? tasks[at];
     const checkbox = target
       ? list.current?.querySelector<HTMLElement>(
-          `[data-task-id="${target.id}"] [role="checkbox"]`
+          `[data-task-id="${target.id}"] [role="checkbox"]:not(:disabled)`
         )
       : null;
     (checkbox ?? fallback.current)?.focus();
@@ -104,6 +106,7 @@ function uniqueById(
 
 export function TaskListCompletedTasks({
   listId,
+  readOnly = false,
 }: TaskListCompletedTasksProps) {
   const [isOpen, setIsOpen] = useState(false);
   const triggerId = useId();
@@ -197,7 +200,7 @@ export function TaskListCompletedTasks({
           ) : (
             <ul ref={list}>
               {tasks.map(task => (
-                <TaskRow key={task.id} task={task} />
+                <TaskRow key={task.id} task={task} readOnly={readOnly} />
               ))}
             </ul>
           )}

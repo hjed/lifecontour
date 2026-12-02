@@ -20,6 +20,10 @@ import {
 import { TaskListPage } from '../TaskListPage';
 
 jest.mock('@/lib/constants', () => jest.requireActual('@/lib/constants'));
+jest.mock('@/lib/api/settings', () => ({
+  ...jest.requireActual('@/lib/api/settings'),
+  useUserTimezone: () => 'UTC',
+}));
 
 const HOUSE: TaskListResponse = {
   data: {
@@ -34,6 +38,17 @@ const HOUSE: TaskListResponse = {
       associated_journal_id: null,
       created_at: '2026-11-20T00:00:00Z',
       updated_at: '2026-11-20T00:00:00Z',
+    },
+  },
+};
+
+const ARCHIVED_HOUSE: TaskListResponse = {
+  data: {
+    ...HOUSE.data,
+    attributes: {
+      ...HOUSE.data.attributes,
+      archived: true,
+      archived_at: '2026-10-02T03:00:00Z',
     },
   },
 };
@@ -65,6 +80,7 @@ interface Answers {
   readonly openTasks: () => Response;
   readonly completed?: () => Response;
   readonly patch?: () => Promise<Response>;
+  readonly unarchive?: () => Response | Promise<Response>;
 }
 
 function completedTasks(
@@ -92,6 +108,9 @@ function answerWith(answers: Answers): jest.Mock {
   const fetchMock = jest.fn((url: string, init?: RequestInit) => {
     if (init?.method === 'PATCH') {
       return answers.patch?.() ?? Promise.resolve(mockApiResponse({}));
+    }
+    if (init?.method === 'POST' && url === '/api/task-lists/7/unarchive') {
+      return Promise.resolve(answers.unarchive?.() ?? serverError());
     }
     if (url === '/api/task-lists/7') return Promise.resolve(answers.list());
     if (url === '/api/task-lists/7/tasks') {
@@ -449,6 +468,123 @@ describe('TaskListPage', () => {
       expect(screen.getByTestId('task-list-summary')).toHaveTextContent(
         '2 open'
       );
+    });
+  });
+
+  describe('an archived list', () => {
+    const DONE_FENCE = createMockListTaskRead({
+      id: '3',
+      text: 'Paint the fence',
+      status: TaskStatus.DONE,
+    });
+
+    function answerArchived(): jest.Mock {
+      let archived = true;
+      return answerWith({
+        list: () => mockApiResponse(archived ? ARCHIVED_HOUSE : HOUSE),
+        openTasks: () => mockApiResponse(openTasks(GUTTERS)),
+        completed: () => mockApiResponse(completedTasks(DONE_FENCE)),
+        unarchive: () => {
+          archived = false;
+          return mockApiResponse(HOUSE);
+        },
+      });
+    }
+
+    async function expandCompleted(): Promise<void> {
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Completed tasks, 1' })
+      );
+    }
+
+    it('opens read-only, saying why', async () => {
+      answerArchived();
+      renderPage();
+
+      expect(
+        await screen.findByTestId('task-list-archived-notice')
+      ).toHaveTextContent('Archived 2 Oct 2026.');
+      expect(
+        screen.queryByRole('button', { name: 'List actions' })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('textbox', { name: 'Add a task to House' })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('checkbox', { name: 'Done: Clean the gutters' })
+      ).toBeDisabled();
+      await expandCompleted();
+      expect(
+        screen.getByRole('checkbox', { name: 'Done: Paint the fence' })
+      ).toBeDisabled();
+    });
+
+    it('becomes editable again once unarchived, without a reload', async () => {
+      answerArchived();
+      renderPage();
+      await expandCompleted();
+
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Unarchive' })
+      );
+
+      expect(
+        await screen.findByRole('button', { name: 'List actions' })
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId('task-list-archived-notice')
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('textbox', { name: 'Add a task to House' })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('checkbox', { name: 'Done: Clean the gutters' })
+      ).toBeEnabled();
+      expect(
+        screen.getByRole('checkbox', { name: 'Done: Paint the fence' })
+      ).toBeEnabled();
+    });
+
+    it('puts the cursor in the add row once the notice it was on has gone', async () => {
+      answerArchived();
+      renderPage();
+
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Unarchive' })
+      );
+
+      const addRow = await screen.findByRole('textbox', {
+        name: 'Add a task to House',
+      });
+      await waitFor(() => expect(addRow).toHaveFocus());
+    });
+
+    it('leaves focus alone if the user moved away while the unarchive was out', async () => {
+      let archived = true;
+      let answerUnarchive: () => void = () => {};
+      answerWith({
+        list: () => mockApiResponse(archived ? ARCHIVED_HOUSE : HOUSE),
+        openTasks: () => mockApiResponse(openTasks(GUTTERS)),
+        unarchive: () =>
+          new Promise<Response>(resolve => {
+            answerUnarchive = () => {
+              archived = false;
+              resolve(mockApiResponse(HOUSE));
+            };
+          }),
+      });
+      renderPage();
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Unarchive' })
+      );
+
+      await userEvent.click(document.body);
+      answerUnarchive();
+
+      expect(
+        await screen.findByRole('textbox', { name: 'Add a task to House' })
+      ).not.toHaveFocus();
+      expect(document.body).toHaveFocus();
     });
   });
 });

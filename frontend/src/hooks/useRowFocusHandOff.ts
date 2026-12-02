@@ -19,7 +19,7 @@ function rowTaskId(target: EventTarget | null): string | null {
  * The refetch after a tick unmounts the focused row, which drops focus to the
  * document body. Focus moves instead to the first row after it that is still
  * there, else the new last row, else `fallback` — the section's
- * heading or toggle. It moves only if focus was lost, never away from somewhere
+ * heading or toggle, which also takes it when the row's checkbox is disabled. It moves only if focus was lost, never away from somewhere
  * the user has since gone: a blur from a row still on the page (a click on
  * blank space, or a move out of the list) forgets it, while the blur of a row
  * being removed, already detached, does not.
@@ -52,11 +52,10 @@ export function useRowFocusHandOff(
       fallback.current?.focus();
       return;
     }
-    list.current
-      ?.querySelector<HTMLElement>(
-        `[data-task-id="${successor}"] [role="checkbox"]`
-      )
-      ?.focus();
+    const target = list.current?.querySelector<HTMLElement>(
+      `[data-task-id="${successor}"] [role="checkbox"]:not(:disabled)`
+    );
+    (target ?? fallback.current)?.focus();
   }, [idsKey, list, fallback]);
 
   return {

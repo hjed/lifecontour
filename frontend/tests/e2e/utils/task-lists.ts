@@ -104,6 +104,29 @@ export async function completeTask(
   }).toPass({ timeout: 15_000 });
 }
 
+/** The note an archived list's page carries under its header. */
+export function archivedNotice(page: Page): Locator {
+  return page.getByTestId('task-list-archived-notice');
+}
+
+/**
+ * Unarchive the open list from its notice, and wait for the page to become
+ * editable: the notice leaves and the add row appears. The click is repeated
+ * only while the notice is still there and no unarchive is out.
+ */
+export async function unarchiveFromNotice(page: Page): Promise<void> {
+  const notice = archivedNotice(page);
+  await expect(async () => {
+    const button = notice.getByRole('button', { name: 'Unarchive' });
+    const ready =
+      (await button.count()) > 0 &&
+      (await button.getAttribute('aria-busy')) !== 'true';
+    if (ready) await button.click({ timeout: 2_000 });
+    await expect(notice).toHaveCount(0, { timeout: 3_000 });
+  }).toPass({ timeout: 15_000 });
+  await expect(addTaskRow(page)).toBeVisible();
+}
+
 export function listActionsTrigger(page: Page): Locator {
   return page.getByRole('button', { name: 'List actions' });
 }

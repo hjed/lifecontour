@@ -3774,14 +3774,25 @@ No E2E: no UI.
   and omits a blank name. Archive, unarchive and delete invalidate `listings()`, which refreshes it. The
   client work Phase 13's estimate assumed is done here; its UI-priced ~950 estimate is otherwise unchanged.
 
-#### Phase 13: Archived lists page
+#### Phase 13: Archived lists page 🚧 IN PROGRESS
 
+**Status:** 🚧 IN PROGRESS — a native stack of six layers: (1) the read-only archived list page, (2) the month grouping and the generalised focus hooks, (3a) the archived page's rendering and filter, (3b) its paging and Unarchive, (5) the route, breadcrumbs and E2E, (6) the overview's link and docs.
 **Prerequisites:** Phase 7, Phase 12.
-**Estimated diff:** ~190 production → **~950 tracked**
+**Estimated diff:** ~190 production → **~950 tracked** · re-estimated in planning at ~3,270 tracked with a 10% buffer (layers ~660, ~460, ~550, ~500, ~650, ~450), pricing RTL cases as Phase 11 measured.
 
 **Acceptance Criteria:**
 
 - [ ] Grouped by month, filter, paging, Unarchive; an archived list opens read-only.
+
+**Progress:**
+- **Layer 1 (read-only archived list page):**
+  - `TaskListPage` reads `archived_at` from the list's detail. On an archived list:
+    - the header has no *List actions*;
+    - `TaskListArchivedNotice` ("Archived 2 Oct 2026. This list is read-only until you unarchive it.", dated in the user's zone) offers **Unarchive** (user decision in plan review);
+    - `TaskListOpenTasks` has no add row and no invitation;
+    - `TaskRow readOnly`, in both sections, shows a disabled checkbox, plain text (`TaskRowPlainText`) and no details trigger.
+  - The focus hand-offs skip a disabled checkbox for their fallback.
+  - `TestDataManager.archiveTaskList`.
 
 #### Phase 14: Archive and delete from the list header
 

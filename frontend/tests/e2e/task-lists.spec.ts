@@ -11,6 +11,7 @@ import {
 import {
   addTask,
   addTaskRow,
+  archivedNotice,
   cardTaskTexts,
   completeTask,
   completedRegion,
@@ -39,6 +40,7 @@ import {
   taskDetailsTrigger,
   taskTextButton,
   taskTextEditor,
+  unarchiveFromNotice,
   waitForCardsReady,
   waitForSidebarSettled,
 } from './utils/task-lists';
@@ -1567,6 +1569,92 @@ test.describe('Sidebar Tasks section', () => {
       await expect(sheet).toBeHidden();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await addTask(page, unique('Stove fuel'));
+    });
+  });
+});
+
+test.describe('Archived lists', () => {
+  /** A list with one open and one done task, archived through the API. */
+  async function seedArchivedList(data: TestDataManager, name: string) {
+    const list = await data.createTaskList(unique(name));
+    const open = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Sand the deck'),
+    });
+    const done = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Buy the oil'),
+    });
+    await data.setTaskStatus(done.id, 'done');
+    const { archivedAt } = await data.archiveTaskList(list.id);
+    return { list, open, done, archivedAt };
+  }
+
+  test.describe('the list page', () => {
+    test('opens an archived list read-only, saying why', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const { list, open, done } = await seedArchivedList(data, 'Deck');
+
+      await gotoTaskList(page, list.id);
+
+      await expect(archivedNotice(page)).toContainText(
+        'This list is read-only until you unarchive it.'
+      );
+      await expect(listActionsTrigger(page)).toHaveCount(0);
+      await expect(addTaskRow(page)).toHaveCount(0);
+      await expect(taskCheckbox(page, open.text)).toBeDisabled();
+      await expect(taskTextButton(page, open.text)).toHaveCount(0);
+      await expect(taskDetailsTrigger(page, open.text)).toHaveCount(0);
+      await expandCompleted(page, 1);
+      await expect(completedTaskCheckbox(page, done.text)).toBeDisabled();
+    });
+
+    test('becomes editable again once unarchived from its page', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const { list, open } = await seedArchivedList(data, 'Shed');
+      const added = unique('Oil the hinges');
+
+      await gotoTaskList(page, list.id);
+      await unarchiveFromNotice(page);
+
+      await expect(listActionsTrigger(page)).toBeVisible();
+      await addTask(page, added);
+      await completeTask(page, open.text);
+
+      await page.reload();
+      await expect(openTasksRegion(page)).toBeVisible();
+      await expect(archivedNotice(page)).toHaveCount(0);
+      await expect(openTaskTexts(page)).toHaveText([added]);
+    });
+
+    test.describe('on a phone', () => {
+      test.use({ viewport: { width: 390, height: 844 } });
+
+      test('fits the read-only page and keeps Unarchive a 44px target', async ({
+        authenticatedPage: page,
+        testCleanup,
+      }) => {
+        const data = new TestDataManager(page);
+        testCleanup(async () => await data.cleanup());
+        const longWord = 'Supercalifragilisticexpialidocious'.repeat(3);
+        const { list } = await seedArchivedList(data, longWord);
+
+        await gotoTaskList(page, list.id);
+        await expect(archivedNotice(page)).toBeVisible();
+
+        await expectNoHorizontalScroll(page);
+        await expectTouchTarget(
+          archivedNotice(page).getByRole('button', { name: 'Unarchive' })
+        );
+      });
     });
   });
 });

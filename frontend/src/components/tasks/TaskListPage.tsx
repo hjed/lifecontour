@@ -11,6 +11,7 @@ import { TaskApiError } from '@/lib/api/tasks';
 import { parseTaskListId } from '@/lib/task-list-id';
 import { isListTask } from '@/types/tasks';
 import { TaskListActions } from './TaskListActions';
+import { TaskListArchivedNotice } from './TaskListArchivedNotice';
 import { TaskListBreadcrumb } from './TaskListBreadcrumb';
 import { TaskListCompletedTasks } from './TaskListCompletedTasks';
 import { TaskListHeader } from './TaskListHeader';
@@ -88,8 +89,9 @@ export function TaskListPage({ rawId }: TaskListPageProps) {
     );
   }
 
-  const { name, icon } = list.data.data.attributes;
+  const { name, icon, archived_at: archivedAt } = list.data.data.attributes;
   const tasks = openTasks.data.data.filter(isListTask);
+  const readOnly = archivedAt !== null;
 
   return (
     <div className='mx-auto max-w-3xl space-y-5'>
@@ -98,10 +100,18 @@ export function TaskListPage({ rawId }: TaskListPageProps) {
         name={name}
         icon={icon}
         tasks={tasks}
-        actions={<TaskListActions list={list.data.data} />}
+        actions={readOnly ? null : <TaskListActions list={list.data.data} />}
       />
-      <TaskListOpenTasks listId={listId} listName={name} tasks={tasks} />
-      <TaskListCompletedTasks listId={listId} />
+      {readOnly && (
+        <TaskListArchivedNotice listId={listId} archivedAt={archivedAt} />
+      )}
+      <TaskListOpenTasks
+        listId={listId}
+        listName={name}
+        tasks={tasks}
+        readOnly={readOnly}
+      />
+      <TaskListCompletedTasks listId={listId} readOnly={readOnly} />
     </div>
   );
 }

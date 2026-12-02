@@ -18,11 +18,19 @@ const C = createMockListTaskRead({ id: '3', text: 'Charge the torch' });
 const D = createMockListTaskRead({ id: '4', text: 'Fill the water bottles' });
 const E = createMockListTaskRead({ id: '5', text: 'Print the map' });
 
-function renderOpenTasks(tasks: readonly ListTaskReadResource[]) {
+function renderOpenTasks(
+  tasks: readonly ListTaskReadResource[],
+  { readOnly = false }: { readonly readOnly?: boolean } = {}
+) {
   const client = createTestQueryClient();
   const view = render(
     <QueryClientProvider client={client}>
-      <TaskListOpenTasks listId='7' listName='Camping' tasks={tasks} />
+      <TaskListOpenTasks
+        listId='7'
+        listName='Camping'
+        tasks={tasks}
+        readOnly={readOnly}
+      />
     </QueryClientProvider>
   );
   const rerender = (next: readonly ListTaskReadResource[]) =>
@@ -156,6 +164,28 @@ describe('TaskListOpenTasks', () => {
       rerender([A, C]);
 
       expect(checkbox('Pack the tent')).toHaveFocus();
+    });
+  });
+
+  describe('read-only, on an archived list', () => {
+    it('offers no way to add a task', () => {
+      renderOpenTasks([A], { readOnly: true });
+
+      expect(
+        screen.queryByRole('textbox', { name: 'Add a task to Camping' })
+      ).not.toBeInTheDocument();
+      expect(checkbox('Pack the tent')).toBeDisabled();
+    });
+
+    it('says it has no open tasks without inviting the first', () => {
+      renderOpenTasks([], { readOnly: true });
+
+      expect(
+        screen.getByText('No open tasks on this list')
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Add the first task' })
+      ).not.toBeInTheDocument();
     });
   });
 });
