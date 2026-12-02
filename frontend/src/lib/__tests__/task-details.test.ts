@@ -247,6 +247,21 @@ describe('detailsAfterPatch', () => {
     ).toEqual(values({ due: ON_A_DAY, flagged: true }));
   });
 
+  it.each<[string, TaskPlacement, TaskPlacement]>([
+    ['joining a list', NO_LIST, ON_GROCERIES],
+    ['leaving its list', ON_PACKING, NO_LIST],
+  ])(
+    'keeps the opened due for a task %s, whose PATCH never sends it',
+    (_, from, to) => {
+      expect(
+        detailsAfterPatch(
+          values({ list: from }),
+          values({ list: to, due: ON_A_DAY, flagged: true })
+        )
+      ).toEqual(values({ list: from, flagged: true }));
+    }
+  );
+
   it('names nothing again once the saved edits are its baseline', () => {
     const saved = values({ list: ON_GROCERIES, flagged: true });
     expect(taskDetailsChanges(detailsAfterPatch(values(), saved), saved)).toBe(
