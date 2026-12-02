@@ -83,7 +83,7 @@ export function TagTreeSheet<T>({
       <SheetContent
         side='bottom'
         showCloseButton={false}
-        className='max-h-[85dvh] gap-3 rounded-t-2xl px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]'
+        className='max-h-[85dvh] gap-3 rounded-t-2xl pt-2 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]'
       >
         <div className='flex items-start gap-2'>
           <div className='min-w-0 flex-1 pt-2'>
