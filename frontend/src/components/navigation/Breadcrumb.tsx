@@ -38,11 +38,13 @@ const ROUTE_LABELS: Record<string, string> = {
 
 /**
  * Pages this breadcrumb would only repeat: a task list draws its own, naming
- * what the pathname cannot (the list's name), and the Tasks overview is one
- * step from Home under its own heading.
+ * what the pathname cannot (the list's name), as does the archived lists page
+ * beside it, and the Tasks overview is one step from Home under its own
+ * heading.
  */
 const ROUTES_WITH_OWN_BREADCRUMB: readonly RegExp[] = [
   /^\/tasks\/\d+$/,
+  /^\/tasks\/archived$/,
   /^\/tasks$/,
 ];
 
