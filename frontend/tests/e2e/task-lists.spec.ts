@@ -1959,4 +1959,53 @@ test.describe('Archived lists', () => {
       });
     });
   });
+
+  test.describe('the Tasks overview link', () => {
+    function archivedListsLink(page: Page): Locator {
+      return page.getByRole('link', { name: /^Archived lists/ });
+    }
+
+    test('leads from the Tasks overview to the archived lists', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const { list } = await seedArchivedList(data, 'Loft');
+      await data.createTaskList(unique('Landing'));
+
+      await gotoTasksOverview(page);
+      await waitForCardsReady(page, archivedListsLink(page));
+      await archivedListsLink(page).click();
+
+      await expect(page).toHaveURL(/\/tasks\/archived$/);
+      await filterArchivedLists(page, list.name);
+      await expect(archivedListRow(page, list.id)).toBeVisible();
+    });
+
+    test.describe('on a phone', () => {
+      test.use({ viewport: { width: 390, height: 844 } });
+
+      test('follows New list as a 44px row', async ({
+        authenticatedPage: page,
+        testCleanup,
+      }) => {
+        const data = new TestDataManager(page);
+        testCleanup(async () => await data.cleanup());
+        await data.createTaskList(unique('Hall'));
+
+        await gotoTasksOverview(page);
+        const newList = page.getByTestId('tasks-overview-new-list-phone');
+        await waitForCardsReady(page, archivedListsLink(page));
+
+        const newListBox = await newList.boundingBox();
+        const linkBox = await archivedListsLink(page).boundingBox();
+        expect(linkBox!.y).toBeGreaterThanOrEqual(
+          newListBox!.y + newListBox!.height
+        );
+        await expectTouchTarget(archivedListsLink(page));
+        await expectNoHorizontalScroll(page);
+      });
+    });
+  });
 });
