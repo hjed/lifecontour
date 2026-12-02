@@ -121,19 +121,23 @@ function dueChange(opened: ListTaskDue, due: ListTaskDue): DueChange | null {
 }
 
 /**
- * Only what the user changed since the panel opened, or `null` when nothing
- * did. The due is named only for a task that opened on a list and stays on
- * one: a journal-only task's due journal is moved by a retarget, which the
- * panel does not offer, and a task leaving its list keeps the due journal its
- * removal needs.
+ * Whether a Save's `PATCH` may name the due: only for a task that opened on a
+ * list and stays on one. A journal-only task's due journal is moved by a
+ * retarget, which the panel does not offer, and a task leaving its list keeps
+ * the due journal its removal needs.
  */
+function sendsDue(opened: TaskDetailsValues, values: TaskDetailsValues) {
+  return opened.list.kind === 'existing' && values.list.kind === 'existing';
+}
+
+/** Only what the user changed since the panel opened, or `null` when nothing did. */
 export function taskDetailsChanges(
   opened: TaskDetailsValues,
   values: TaskDetailsValues
 ): TaskChangeSet | null {
-  const staysOnAList =
-    opened.list.kind === 'existing' && values.list.kind === 'existing';
-  const due = staysOnAList ? dueChange(opened.due, values.due) : null;
+  const due = sendsDue(opened, values)
+    ? dueChange(opened.due, values.due)
+    : null;
   const iconChanged = values.icon !== opened.icon;
   const icon = iconChanged ? { icon: values.icon } : {};
 
@@ -146,13 +150,15 @@ export function taskDetailsChanges(
 
 /**
  * What a retry compares against once a Save's `PATCH` has landed but its move
- * or removal was refused: the edits as saved, on the list the task is still on.
+ * or removal was refused: the edits the `PATCH` sent, on the list the task is
+ * still on, and the opened due wherever the `PATCH` could not send one.
  */
 export function detailsAfterPatch(
   opened: TaskDetailsValues,
   saved: TaskDetailsValues
 ): TaskDetailsValues {
-  return { ...saved, list: opened.list };
+  const due = sendsDue(opened, saved) ? saved.due : opened.due;
+  return { ...saved, list: opened.list, due };
 }
 
 /** The move or removal a Save sends after its `PATCH`, or `null` for none. */
