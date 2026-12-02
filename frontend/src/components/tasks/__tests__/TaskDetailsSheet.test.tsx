@@ -77,10 +77,13 @@ function setup(
   {
     patchResponse,
     moveResponse,
+    moveAnswers = [],
     listing = LISTING,
   }: {
     readonly patchResponse?: Promise<Response>;
     readonly moveResponse?: Promise<Response>;
+    /** One answer per move, in order, before `moveResponse` applies. */
+    readonly moveAnswers?: (() => Response)[];
     readonly listing?: { readonly data: readonly unknown[] };
   } = {}
 ) {
@@ -99,7 +102,7 @@ function setup(
     if (init?.method === 'POST' && url.endsWith('/move')) {
       writes.push(url);
       moves.push(JSON.parse(String(init.body)).data);
-      return moveResponse ?? ok(200, { data: task });
+      return moveAnswers.shift()?.() ?? moveResponse ?? ok(200, { data: task });
     }
     if (url.includes('/api/user-settings')) {
       return ok(200, { data: { attributes: { timezone: 'UTC' } } });
@@ -458,6 +461,30 @@ describe('TaskDetailsSheet', () => {
       expect(writes).toEqual(['/api/tasks/11/move']);
       expect(panel()).toBeInTheDocument();
       expect(listField()).toHaveTextContent('Groceries');
+    });
+
+    it('retries against what the refused Save already patched', async () => {
+      const { user, writes, patches } = setup(DATED, {
+        moveAnswers: [() => ok(409, { errors: [{ detail: 'Archived.' }] })],
+      });
+      await open(user);
+
+      await user.click(flag());
+      await chooseList(user, 'Groceries');
+      await user.click(save());
+      await waitFor(() => expect(save()).toBeEnabled());
+
+      await user.click(flag());
+      await user.click(save());
+
+      await closed();
+      expect(writes).toEqual([
+        'PATCH',
+        '/api/tasks/11/move',
+        'PATCH',
+        '/api/tasks/11/move',
+      ]);
+      expect(patches).toEqual([{ flagged: false }, { flagged: true }]);
     });
 
     it('cannot be dismissed while the move is out', async () => {

@@ -2,6 +2,7 @@ import { createMockTaskJournalRef } from '@/components/journals/test-helpers';
 import type { ListTaskDue } from '@/lib/list-task-due';
 import {
   canLeaveList,
+  detailsAfterPatch,
   detailsFormValues,
   dueJournalOption,
   removalLeavesLapsed,
@@ -233,6 +234,24 @@ describe('taskDetailsChanges', () => {
         values({ list: ON_GROCERIES, due: ON_A_DAY, flagged: true })
       )
     ).toEqual({ due_date: '2030-02-14', flagged: true });
+  });
+});
+
+describe('detailsAfterPatch', () => {
+  it('takes the saved edits but keeps the list the task is still on', () => {
+    expect(
+      detailsAfterPatch(
+        values(),
+        values({ list: ON_GROCERIES, due: ON_A_DAY, flagged: true })
+      )
+    ).toEqual(values({ due: ON_A_DAY, flagged: true }));
+  });
+
+  it('names nothing again once the saved edits are its baseline', () => {
+    const saved = values({ list: ON_GROCERIES, flagged: true });
+    expect(taskDetailsChanges(detailsAfterPatch(values(), saved), saved)).toBe(
+      null
+    );
   });
 });
 
