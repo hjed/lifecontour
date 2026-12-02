@@ -7,6 +7,7 @@ import { test, expect } from './fixtures';
 import { TestDataManager } from './data-management';
 import { newButton, openNewDialog } from './utils/new-dialog';
 import {
+  emulateSafeAreaInsets,
   expectNoHorizontalScroll,
   expectTouchTarget,
 } from './utils/phone-layout';
@@ -20,6 +21,13 @@ import {
   type SectionTabName,
 } from './utils/tab-bar';
 import { journalSection } from './utils/sidebar-tags';
+import {
+  journalTagsTrigger,
+  openJournalTagsSheet,
+  sheetTagLink,
+  sheetTagToggle,
+} from './utils/journal-tags-sheet';
+import { expectTextNotClipped } from './utils/task-row-layout';
 import {
   addTaskRow,
   gotoTaskList,
@@ -109,12 +117,9 @@ test.describe('Tab bar — phone', () => {
   test('pads for the device safe areas', async ({
     authenticatedPage: page,
   }) => {
-    // Chromium's own inset emulation: a home indicator below and a notch to
-    // the left, as on a phone held in landscape.
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Emulation.setSafeAreaInsetsOverride', {
-      insets: { bottom: 34, left: 47 },
-    });
+    // A home indicator below and a notch to the left, as on a phone held in
+    // landscape.
+    await emulateSafeAreaInsets(page, { bottom: 34, left: 47 });
 
     await page.goto('/contacts');
     await expect(tabBar(page)).toBeVisible();
@@ -270,6 +275,133 @@ test.describe('Tab bar — while typing on a phone', () => {
   });
 });
 
+test.describe('Journal tags sheet — phone', () => {
+  test.skip(
+    ({ isMobile }) => !isMobile,
+    'The Tags control is the phone layout'
+  );
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('opens the journal tag tree and filters the journals by a tag', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const parent = await dataManager.createJournalTag({
+      name: uniqueName('SheetParent'),
+      exactName: true,
+    });
+    const child = await dataManager.createJournalTag({
+      name: uniqueName('SheetChild'),
+      exactName: true,
+      parent_id: parent.id,
+    });
+    const tagged = await dataManager.createRelativeJournal({
+      title: uniqueName('Sheet tagged '),
+      dayOffset: -1,
+    });
+    const untagged = await dataManager.createRelativeJournal({
+      title: uniqueName('Sheet untagged '),
+      dayOffset: -1,
+    });
+    await dataManager.assignTagsToJournal(tagged.id, [child.id]);
+
+    const sheet = await openJournalTagsSheet(page);
+    await expect(sheetTagLink(page, parent.id)).toBeVisible();
+    await expect(sheetTagLink(page, child.id)).toBeHidden();
+
+    await sheetTagToggle(page, parent.id).click();
+    await sheetTagLink(page, child.id).click();
+
+    await expect(page).toHaveURL(new RegExp(`/journals\\?tag=${child.id}$`));
+    await expect(sheet).toBeHidden();
+    await expect(journalTagsTrigger(page)).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    await expect(
+      page.getByRole('heading', { level: 1, name: `${child.name} Journals` })
+    ).toBeVisible();
+    await expect(page.getByTestId(`journal-${untagged.id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`journal-${tagged.id}`)).toBeVisible();
+  });
+
+  test('creates a journal tag under a parent from New tag', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const parent = await dataManager.createJournalTag({
+      name: uniqueName('SheetNewParent'),
+      exactName: true,
+    });
+    const name = uniqueName('SheetNew');
+
+    const sheet = await openJournalTagsSheet(page);
+    await sheet.getByRole('button', { name: 'New tag' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Create Tag' });
+    await dialog.getByLabel('Name', { exact: true }).pressSequentially(name);
+    await dialog.getByLabel('Parent Tag').click();
+    await page.getByRole('option', { name: parent.name }).click();
+    const [created] = await Promise.all([
+      page.waitForResponse(
+        response =>
+          response.url().includes('/api/journals/tags') &&
+          response.request().method() === 'POST'
+      ),
+      dialog.getByRole('button', { name: 'Create Tag' }).click(),
+    ]);
+    expect(created.ok()).toBe(true);
+    const createdId = (await created.json()).data.id as string;
+    dataManager.trackJournalTag(createdId);
+    await expect(dialog).toBeHidden();
+
+    await expect(sheet).toBeVisible();
+    await sheetTagToggle(page, parent.id).click();
+    await expect(sheetTagLink(page, createdId)).toHaveText(name);
+  });
+
+  test('fits the phone, with 44px targets above the safe area', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const parent = await dataManager.createJournalTag({
+      name: uniqueName('SheetFitParent'),
+      exactName: true,
+    });
+    await dataManager.createJournalTag({
+      name: `${uniqueName('SheetFitChild')}${'x'.repeat(70)}`,
+      exactName: true,
+      parent_id: parent.id,
+    });
+    await emulateSafeAreaInsets(page, { bottom: 34 });
+
+    const sheet = await openJournalTagsSheet(page);
+    await expectTouchTarget(journalTagsTrigger(page));
+    await expect(sheet).toHaveCSS('padding-bottom', '34px');
+
+    await sheetTagToggle(page, parent.id).click();
+    await expectNoHorizontalScroll(page);
+    await expectTextNotClipped(sheet);
+    await expectTextNotClipped(
+      sheet.getByRole('list', { name: 'Journal tags', exact: true })
+    );
+    for (const target of [
+      sheet.getByRole('button', { name: 'Close' }),
+      sheetTagToggle(page, parent.id),
+      sheetTagLink(page, parent.id),
+      sheet.getByRole('button', { name: 'New tag' }),
+    ]) {
+      await expectTouchTarget(target, { retry: true });
+    }
+  });
+});
+
 test.describe('Tab bar — desktop', () => {
   test.skip(({ isMobile }) => isMobile, 'The desktop layout has no tab bar');
 
@@ -279,5 +411,7 @@ test.describe('Tab bar — desktop', () => {
     await page.goto('/journals');
     await expect(page.getByTestId('sidebar')).toBeVisible();
     await expect(tabBar(page)).toBeHidden();
+    await expect(page.getByTestId('journals-list-ready')).toBeVisible();
+    await expect(journalTagsTrigger(page)).toBeHidden();
   });
 });

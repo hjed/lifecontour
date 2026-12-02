@@ -64,7 +64,7 @@ record and grade only what changed.
 ## Scope
 
 - Synced: `ui/` primitives plus shared app chrome (`layout/`, `navigation/`,
-  `auth/UserMenu`, `history/`, `shared/`). **50 primary components.**
+  `auth/UserMenu`, `history/`, `shared/`). **51 primary components.**
 - Deliberately excluded: the ~130 feature components under `journals/`,
   `contacts/`, `integrations/`, `settings/`, `search/` — app features bound to
   the API and React Query, not design-system parts.
@@ -79,7 +79,7 @@ record and grade only what changed.
   preview providers' mock router supplies.
 - The 43 in-scope files export **162** components (shadcn compounds ship all
   their parts). All 162 are in the bundle and importable from `window.Lifecontour`; only
-  the 50 primaries get cards and `.d.ts` contracts, with parts composed into
+  the 51 primaries get cards and `.d.ts` contracts, with parts composed into
   their parent's preview.
 
 ## The two generated inputs (`prepare.mjs`)
@@ -361,6 +361,14 @@ moved, which is why `canary` is `null` and no `[SPOT_CHECK]` sheets appear.
   containing block for the fixed bar. `NavigationSheet` (More's and the
   hamburger's sheet) is exported from `Sidebar` but composed into those two
   cards rather than carded.
+- `TagTreeSheet` is a section's Tags control on a phone: a trigger that opens
+  the tag tree in a bottom sheet. Its open state is private, so its
+  phone-width card clicks the real trigger on mount, as `MobileSidebar`'s does.
+  The tree inside it (`TagTree`) is not carded on its own: it shows in this
+  card and in the `Sidebar` cards. Moving it out of `Sidebar.tsx` changed the
+  source hash behind the `Sidebar`, `DesktopSidebar` and `MobileSidebar` cards,
+  so the next `/design-sync` re-verifies them. Not yet published: run
+  `/design-sync`.
 - Preview cards that drive real controls (`MobileSidebar`, `UserMenu`,
   `ActivityItem`, `ContextMenu`) depend on current DOM structure and Radix event
   semantics; they are the first to break on a Radix upgrade.

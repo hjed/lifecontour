@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import JournalsPage from '../page';
 import { renderWithQueryClient } from '@/components/journals/test-helpers';
@@ -172,6 +172,18 @@ describe('JournalsPage', () => {
     expect(
       screen.getByRole('link', { name: /new journal/i })
     ).toBeInTheDocument();
+  });
+
+  it('opens the journal tags sheet from its Tags control', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<JournalsPage />);
+
+    await user.click(screen.getByRole('button', { name: 'Tags' }));
+
+    const sheet = await screen.findByRole('dialog', { name: 'Journal tags' });
+    expect(
+      within(sheet).getByRole('link', { name: 'Holidays' })
+    ).toHaveAttribute('href', '/journals?tag=tag-1');
   });
 
   it('renders journal list when data is available', () => {

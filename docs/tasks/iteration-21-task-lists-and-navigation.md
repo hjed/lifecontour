@@ -4077,6 +4077,9 @@ No E2E: no UI.
 #### Phase 7: Tags on the Journals tab
 
 **Status:** 🚧 In progress. Planned as a stack of three PRs: move the tag tree out of the sidebar, the Tags sheet, then managing tags by touch.
+**Progress:**
+- Layer 1 (move the tag tree out of the sidebar): ✅ ~560 tracked (~320 added, ~240 removed; estimate ~490), most of it the move counted on both sides.
+- Layer 2 (the Tags sheet): ✅ ~900 tracked (estimate ~620), about 560 of it tests. `TagTreeSheet` (`components/layout/tag-tree/`) is the generic sheet, with loading, failed and empty states; `JournalTagsSheet` binds it to journal tags and sits `md:hidden` in the Journals toolbar. `TagTreeSheet` joins the design sync (51 primaries); not yet published. `TagTree` is in `components/layout/tag-tree/`, `useActiveLinkCheck` in `components/layout/`; phone rows and chevrons are 44px.
 **Prerequisites:** Phase 6.
 **Estimated diff:** ~200 production → **~1,000 tracked**
 

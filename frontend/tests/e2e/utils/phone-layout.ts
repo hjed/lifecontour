@@ -30,6 +30,18 @@ export async function expectTouchTarget(
   await expect(() => assertTouchTarget(target)).toPass({ timeout: 5_000 });
 }
 
+/**
+ * Emulate a phone's safe-area insets (a notch, a home indicator) with
+ * Chromium's own inset emulation, so `env(safe-area-inset-*)` reports them.
+ */
+export async function emulateSafeAreaInsets(
+  page: Page,
+  insets: { top?: number; right?: number; bottom?: number; left?: number }
+): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets });
+}
+
 /** Assert the page itself does not scroll sideways. */
 export async function expectNoHorizontalScroll(page: Page): Promise<void> {
   await expect
