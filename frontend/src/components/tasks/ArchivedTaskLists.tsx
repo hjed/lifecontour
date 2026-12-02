@@ -1,14 +1,19 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState, type MouseEvent } from 'react';
 import { Search } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDebounce } from '@/hooks/useDebounce';
+import { useFocusAfterRead } from '@/hooks/useFocusAfterRead';
+import { useRowFocusHandOff, type RowFocus } from '@/hooks/useRowFocusHandOff';
 import { useUserTimezone } from '@/lib/api/settings';
-import { useArchivedTaskLists } from '@/lib/api/task-lists';
+import {
+  ARCHIVED_LISTS_PAGE_SIZE,
+  useArchivedTaskLists,
+} from '@/lib/api/task-lists';
 import {
   archivedListsSummary,
   groupByArchivedMonth,
@@ -20,6 +25,10 @@ import { TaskListBreadcrumb } from './TaskListBreadcrumb';
 
 const FILTER_DEBOUNCE_MS = 300;
 const LOADING_ROWS = 3;
+const LIST_ROW_FOCUS: RowFocus = {
+  idAttribute: 'data-list-id',
+  target: 'button',
+};
 
 /** Each list once, first sighting kept, should two pages overlap. */
 function uniqueById(
@@ -32,9 +41,11 @@ function uniqueById(
 function ArchivedMonth({
   group,
   timeZone,
+  readFailedAt,
 }: {
   readonly group: ArchivedMonthGroup;
   readonly timeZone: string;
+  readonly readFailedAt: number;
 }) {
   const headingId = useId();
   return (
@@ -47,7 +58,12 @@ function ArchivedMonth({
       </h2>
       <ul className='border-border border-t'>
         {group.lists.map(list => (
-          <ArchivedTaskListRow key={list.id} list={list} timeZone={timeZone} />
+          <ArchivedTaskListRow
+            key={list.id}
+            list={list}
+            timeZone={timeZone}
+            readFailedAt={readFailedAt}
+          />
         ))}
       </ul>
     </section>
@@ -89,6 +105,23 @@ export function ArchivedTaskLists() {
   const lists = uniqueById(pages?.flatMap(page => page.data) ?? []);
   const total = pages?.[pages.length - 1]?.meta.total_count;
 
+  const container = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const handOff = useRowFocusHandOff(lists, container, heading, LIST_ROW_FOCUS);
+  const focusAfterRead = useFocusAfterRead(
+    lists,
+    archived.isFetching,
+    container,
+    heading,
+    LIST_ROW_FOCUS
+  );
+  const reading = archived.isFetching;
+  const readNextPage = (event: MouseEvent<HTMLButtonElement>) => {
+    if (reading) return;
+    focusAfterRead(event.currentTarget, lists[lists.length - 1]?.id ?? null);
+    void archived.fetchNextPage();
+  };
+
   let body;
   if (archived.isPending) {
     body = (
@@ -124,11 +157,56 @@ export function ArchivedTaskLists() {
     body = <ArchivedListsEmpty name={name} />;
   } else {
     body = (
-      <div className='space-y-6'>
-        {groupByArchivedMonth(lists, timeZone).map(group => (
-          <ArchivedMonth key={group.key} group={group} timeZone={timeZone} />
-        ))}
-      </div>
+      <>
+        <div
+          ref={container}
+          onFocus={handOff.onFocus}
+          onBlur={handOff.onBlur}
+          className='space-y-6'
+        >
+          {groupByArchivedMonth(lists, timeZone).map(group => (
+            <ArchivedMonth
+              key={group.key}
+              group={group}
+              timeZone={timeZone}
+              readFailedAt={archived.errorUpdatedAt}
+            />
+          ))}
+        </div>
+        {archived.isFetchNextPageError ? (
+          <Alert variant='destructive'>
+            <AlertDescription className='flex flex-wrap items-center gap-3'>
+              Couldn&apos;t load more archived lists: {archived.error?.message}
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                aria-busy={reading}
+                aria-disabled={reading || undefined}
+                onClick={readNextPage}
+                className='max-sm:min-h-11'
+              >
+                Try again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : (
+          archived.hasNextPage &&
+          total !== undefined && (
+            <Button
+              type='button'
+              variant='outline'
+              aria-busy={reading}
+              aria-disabled={reading || undefined}
+              onClick={readNextPage}
+              className='w-full max-sm:min-h-11'
+            >
+              Show {Math.min(ARCHIVED_LISTS_PAGE_SIZE, total - lists.length)}{' '}
+              more
+            </Button>
+          )
+        )}
+      </>
     );
   }
 
@@ -136,7 +214,11 @@ export function ArchivedTaskLists() {
     <div className='mx-auto max-w-3xl space-y-5'>
       <TaskListBreadcrumb name='Archived lists' />
       <div>
-        <h1 tabIndex={-1} className='text-2xl font-semibold outline-none'>
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className='text-2xl font-semibold outline-none'
+        >
           Archived lists
         </h1>
         <p
