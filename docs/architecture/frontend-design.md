@@ -1522,8 +1522,10 @@ journal row's action group mount the same component.
   takes the row out of its group (Cancel task with a move) unmounts the panel
   without dropping the next write. A refused write sends nothing after it and
   is reported by its hook. When the PATCH landed but the move or removal was
-  refused, the panel takes the saved edits as what it compares against
-  (`detailsAfterPatch`), so a retry sends an edit the user then reverts.
+  refused, the panel compares a retry against what that PATCH sent
+  (`detailsAfterPatch`): the saved edits, keeping the opened due wherever
+  the PATCH could not name one (`taskDetailsChanges` shares that rule). So a
+  retry sends an edit the user then reverts, and a due the PATCH skipped.
 - **A hidden due is not validated.** The schema asks for a finished due only
   while the List is a list, so a half-given due hidden by *No list* never
   blocks the removal.
