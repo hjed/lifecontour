@@ -379,11 +379,13 @@ test.describe('Journal tags sheet — phone', () => {
       exactName: true,
       parent_id: parent.id,
     });
-    await emulateSafeAreaInsets(page, { bottom: 34 });
+    await emulateSafeAreaInsets(page, { bottom: 34, left: 20, right: 47 });
 
     const sheet = await openJournalTagsSheet(page);
     await expectTouchTarget(journalTagsTrigger(page));
     await expect(sheet).toHaveCSS('padding-bottom', '34px');
+    await expect(sheet).toHaveCSS('padding-left', '20px');
+    await expect(sheet).toHaveCSS('padding-right', '47px');
 
     await sheetTagToggle(page, parent.id).click();
     await expectNoHorizontalScroll(page);
