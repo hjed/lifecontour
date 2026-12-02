@@ -1235,6 +1235,22 @@ test.describe('Tasks overview', () => {
  * Days are whole UTC days well ahead of today: the E2E user has no timezone,
  * so the server's "today" is UTC's, and a day near midnight could be refused.
  */
+/**
+ * A task on a new list that may leave it: created in one journal and due in
+ * another a week ahead, then moved onto the list.
+ */
+async function seedRemovableListTask(data: TestDataManager) {
+  const list = await data.createTaskList(unique('Hut trip'));
+  const [creating, due] = await data.createTaskAnchorJournals(unique('Remove'));
+  const task = await data.createTask({
+    creatingJournalId: creating.id,
+    dueJournalId: due.id,
+    text: unique('Book the hut'),
+  });
+  await data.moveTaskToList(task.id, list.id);
+  return { list, due, task };
+}
+
 test.describe('Task details', () => {
   const tenDaysAhead = () => utcDayOffset(10).slice(0, 10);
 
@@ -1367,14 +1383,7 @@ test.describe('Task details', () => {
   }) => {
     const data = new TestDataManager(page);
     testCleanup(async () => await data.cleanup());
-    const list = await data.createTaskList(unique('Hut trip'));
-    const [creating, due] = await data.createTaskAnchorJournals('Remove');
-    const task = await data.createTask({
-      creatingJournalId: creating.id,
-      dueJournalId: due.id,
-      text: unique('Book the hut'),
-    });
-    await data.moveTaskToList(task.id, list.id);
+    const { list, due, task } = await seedRemovableListTask(data);
     const moved = await data.moveJournalToPast(due.id, 3);
     expect(moved.status()).toBe(200);
 
@@ -1478,14 +1487,7 @@ test.describe('Task details', () => {
     }) => {
       const data = new TestDataManager(page);
       testCleanup(async () => await data.cleanup());
-      const list = await data.createTaskList(unique('Hut trip'));
-      const [creating, due] = await data.createTaskAnchorJournals('Phone');
-      const task = await data.createTask({
-        creatingJournalId: creating.id,
-        dueJournalId: due.id,
-        text: unique('Book the hut'),
-      });
-      await data.moveTaskToList(task.id, list.id);
+      const { list, task } = await seedRemovableListTask(data);
 
       await gotoTaskList(page, list.id);
       const panel = await openTaskDetails(

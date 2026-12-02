@@ -576,12 +576,17 @@ describe('TaskDetailsSheet', () => {
     const confirm = () =>
       screen.getByRole('alertdialog', { name: 'Remove from its list?' });
     const LAPSE = /lapsed as soon as it leaves/;
+    const NO_LIST = 'No list (journal task)';
+    const removeFromList = (user: User) =>
+      user.click(
+        within(confirm()).getByRole('button', { name: 'Remove from list' })
+      );
 
     it('asks first, and keeps the task on its list when told to', async () => {
       const { user, writes } = setup(REMOVABLE);
       const details = await open(user);
 
-      await chooseList(user, 'No list (journal task)');
+      await chooseList(user, NO_LIST);
       expect(
         within(details).queryByRole('group', { name: 'Due (optional)' })
       ).not.toBeInTheDocument();
@@ -598,9 +603,7 @@ describe('TaskDetailsSheet', () => {
       expect(writes).toEqual([]);
 
       await user.click(save());
-      await user.click(
-        within(confirm()).getByRole('button', { name: 'Remove from list' })
-      );
+      await removeFromList(user);
 
       await closed();
       expect(writes).toEqual(['/api/tasks/15/remove-from-list']);
@@ -613,13 +616,11 @@ describe('TaskDetailsSheet', () => {
       await user.click(
         within(details).getByRole('button', { name: 'On a date' })
       );
-      await chooseList(user, 'No list (journal task)');
+      await chooseList(user, NO_LIST);
       await user.click(save());
 
       expect(confirm()).toBeInTheDocument();
-      await user.click(
-        within(confirm()).getByRole('button', { name: 'Remove from list' })
-      );
+      await removeFromList(user);
       await closed();
       expect(writes).toEqual(['/api/tasks/15/remove-from-list']);
     });
@@ -628,7 +629,7 @@ describe('TaskDetailsSheet', () => {
       const { user } = setup(OVERDUE);
       await open(user);
 
-      await chooseList(user, 'No list (journal task)');
+      await chooseList(user, NO_LIST);
       await user.click(save());
 
       expect(confirm()).toHaveTextContent(LAPSE);
@@ -638,7 +639,7 @@ describe('TaskDetailsSheet', () => {
       const { user } = setup(REMOVABLE);
       await open(user);
 
-      await chooseList(user, 'No list (journal task)');
+      await chooseList(user, NO_LIST);
       await user.click(save());
 
       expect(confirm()).not.toHaveTextContent(LAPSE);
@@ -648,14 +649,12 @@ describe('TaskDetailsSheet', () => {
       const { user, writes, patches } = setup(OVERDUE);
       const details = await open(user);
 
-      await chooseList(user, 'No list (journal task)');
+      await chooseList(user, NO_LIST);
       await user.click(
         within(details).getByRole('button', { name: 'Cancel task' })
       );
       expect(confirm()).not.toHaveTextContent(LAPSE);
-      await user.click(
-        within(confirm()).getByRole('button', { name: 'Remove from list' })
-      );
+      await removeFromList(user);
 
       await closed();
       expect(writes).toEqual(['PATCH', '/api/tasks/15/remove-from-list']);
@@ -671,11 +670,9 @@ describe('TaskDetailsSheet', () => {
       });
       await open(user);
 
-      await chooseList(user, 'No list (journal task)');
+      await chooseList(user, NO_LIST);
       await user.click(save());
-      await user.click(
-        within(confirm()).getByRole('button', { name: 'Remove from list' })
-      );
+      await removeFromList(user);
       await waitFor(() => expect(save()).toBeDisabled());
 
       await user.keyboard('{Escape}');
