@@ -625,6 +625,35 @@ describe('TaskDetailsSheet', () => {
       expect(writes).toEqual(['/api/tasks/15/remove-from-list']);
     });
 
+    it('still sends a due edit after a refused removal puts the task back', async () => {
+      const { user, writes, patches } = setup(REMOVABLE, {
+        removeResponse: Promise.resolve(
+          ok(409, { errors: [{ detail: 'Not removable.' }] })
+        ),
+      });
+      const details = await open(user);
+
+      await user.click(
+        within(details).getByRole('button', { name: 'No date' })
+      );
+      await user.click(flag());
+      await chooseList(user, NO_LIST);
+      await user.click(save());
+      await removeFromList(user);
+      await waitFor(() => expect(save()).toBeEnabled());
+
+      await chooseList(user, 'Packing');
+      await user.click(save());
+
+      await closed();
+      expect(writes).toEqual([
+        'PATCH',
+        '/api/tasks/15/remove-from-list',
+        'PATCH',
+      ]);
+      expect(patches).toEqual([{ flagged: true }, { due_journal_id: null }]);
+    });
+
     it('warns that a task past its due journal will lapse', async () => {
       const { user } = setup(OVERDUE);
       await open(user);
