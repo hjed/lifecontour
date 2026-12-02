@@ -9,7 +9,7 @@
  * jsdom implementation).
  */
 
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { JournalTagsSheet } from '../JournalTagsSheet';
 import { renderWithQueryClient } from '../test-helpers';
@@ -112,5 +112,22 @@ describe('JournalTagsSheet', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Create Tag' });
     expect(within(dialog).getByLabelText('Parent Tag')).toBeInTheDocument();
     expect(sheet).toBeInTheDocument();
+  });
+
+  it('returns focus to New tag when the create dialog is dismissed', async () => {
+    mockFetch.mockResolvedValue(mockApiResponse(TAGS_BODY));
+    renderWithQueryClient(<JournalTagsSheet />);
+    const { user, sheet } = await openSheet();
+    await within(sheet).findByRole('link', { name: 'Club' });
+    const newTag = within(sheet).getByRole('button', { name: 'New tag' });
+
+    await user.click(newTag);
+    await screen.findByRole('dialog', { name: 'Create Tag' });
+    await user.keyboard('{Escape}');
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Create Tag' })).toBeNull()
+    );
+    expect(newTag).toHaveFocus();
   });
 });

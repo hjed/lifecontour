@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 
+import { useState } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import {
@@ -423,6 +424,45 @@ describe('TagFormDialog', () => {
 
     await waitFor(() => {
       expect(onMerge).toHaveBeenCalledWith('20');
+    });
+  });
+
+  describe('focus on close', () => {
+    function ControlledDialog(): React.ReactElement {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type='button' onClick={() => setOpen(true)}>
+            Open the form
+          </button>
+          <TagFormDialog
+            open={open}
+            onOpenChange={setOpen}
+            title='Create Tag'
+            description='Add a tag.'
+            submitLabel='Create Tag'
+            submittingLabel='Creating...'
+            initialValues={INITIAL}
+            onSubmit={jest.fn().mockResolvedValue(undefined)}
+            isSubmitting={false}
+            limits={{ name: 50 }}
+            entityNounPlural='journals'
+          />
+        </>
+      );
+    }
+
+    it('returns focus to the control that opened it', async () => {
+      const user = userEvent.setup();
+      render(<ControlledDialog />);
+      const opener = screen.getByRole('button', { name: 'Open the form' });
+
+      await user.click(opener);
+      await screen.findByRole('dialog', { name: 'Create Tag' });
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(opener).toHaveFocus();
     });
   });
 });
