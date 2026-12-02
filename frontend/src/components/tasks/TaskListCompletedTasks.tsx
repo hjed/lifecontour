@@ -1,13 +1,6 @@
 'use client';
 
-import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type MouseEvent,
-  type RefObject,
-} from 'react';
+import { useId, useRef, useState, type MouseEvent } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -17,6 +10,7 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useFocusAfterRead } from '@/hooks/useFocusAfterRead';
 import { useRowFocusHandOff } from '@/hooks/useRowFocusHandOff';
 import { useTaskListCompletedTasks } from '@/lib/api/list-tasks';
 import { isListTask, type ListTaskReadResource } from '@/types/tasks';
@@ -29,72 +23,6 @@ interface TaskListCompletedTasksProps {
 }
 
 const LOADING_ROWS = 2;
-
-/**
- * *Show more* and *Try again* can each leave with the read they start — the
- * last page needs no button, a recovered group no alert — so once that read
- * settles focus goes on from where the button stood rather than dropping to
- * the document body: to the first task the read brought, else the last task
- * before it, else the toggle.
- *
- * The request is forgotten as soon as its read settles — answered, failed or
- * cancelled — so a later refetch can never move focus on its account. It is
- * forgotten, too, once focus or a pointer goes anywhere but the button:
- * whoever moved away meant to.
- */
-function useFocusAfterRead(
-  tasks: readonly ListTaskReadResource[],
-  isReading: boolean,
-  list: RefObject<HTMLUListElement | null>,
-  fallback: RefObject<HTMLElement | null>
-) {
-  const request = useRef<FocusRequest | null>(null);
-  const stopWatchingForLeave = useRef<(() => void) | null>(null);
-
-  const forget = () => {
-    request.current = null;
-    stopWatchingForLeave.current?.();
-    stopWatchingForLeave.current = null;
-  };
-
-  useLayoutEffect(() => forget, []);
-
-  useLayoutEffect(() => {
-    const pending = request.current;
-    if (pending === null || isReading) return;
-    forget();
-    if (document.activeElement !== document.body) return;
-    const at = tasks.findIndex(task => task.id === pending.afterTaskId);
-    const target = tasks[at + 1] ?? tasks[at];
-    const checkbox = target
-      ? list.current?.querySelector<HTMLElement>(
-          `[data-task-id="${target.id}"] [role="checkbox"]:not(:disabled)`
-        )
-      : null;
-    (checkbox ?? fallback.current)?.focus();
-  }, [tasks, isReading, list, fallback]);
-
-  return (button: HTMLElement, afterTaskId: string | null) => {
-    forget();
-    request.current = { afterTaskId };
-    const onLeave = (event: Event) => {
-      if (!(event.target instanceof Node && button.contains(event.target))) {
-        forget();
-      }
-    };
-    document.addEventListener('pointerdown', onLeave, true);
-    document.addEventListener('focusin', onLeave, true);
-    stopWatchingForLeave.current = () => {
-      document.removeEventListener('pointerdown', onLeave, true);
-      document.removeEventListener('focusin', onLeave, true);
-    };
-  };
-}
-
-interface FocusRequest {
-  /** The task the read follows on from; `null` reads from the start. */
-  readonly afterTaskId: string | null;
-}
 
 /** Each task once, first sighting kept, should two pages overlap. */
 function uniqueById(

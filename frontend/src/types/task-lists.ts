@@ -73,6 +73,29 @@ export interface TaskListsPageResponse {
 }
 
 /**
+ * A list as the **archived** listing answers it. The listing's archived filter
+ * is "archived at some instant", so the instant is always there.
+ */
+export interface ArchivedTaskListSummaryAttributes extends TaskListSummaryAttributes {
+  archived: true;
+  archived_at: string;
+}
+
+export interface ArchivedTaskListSummaryResource {
+  type: 'task-lists';
+  id: string;
+  attributes: ArchivedTaskListSummaryAttributes;
+  links?: JsonApiLinks | null;
+}
+
+/** One page of the archived listing: `GET /api/task-lists?archived=archived&page=…`. */
+export interface ArchivedTaskListsPageResponse {
+  data: ArchivedTaskListSummaryResource[];
+  meta: HistoryPaginationMeta;
+  links?: JsonApiLinks | null;
+}
+
+/**
  * What a list move answers with: the user's **active** lists in their new
  * order, without counts — one move renumbers several lists.
  */

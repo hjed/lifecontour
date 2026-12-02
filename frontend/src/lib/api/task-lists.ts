@@ -28,11 +28,11 @@ import {
 } from '@/lib/constants';
 import type { HistoryFilters, HistoryListResponse } from '@/types/history';
 import type {
+  ArchivedTaskListsPageResponse,
   TaskListCreateInput,
   TaskListMoveInput,
   TaskListMoveResponse,
   TaskListResponse,
-  TaskListsPageResponse,
   TaskListsResponse,
   TaskListUpdateInput,
 } from '@/types/task-lists';
@@ -129,15 +129,22 @@ async function fetchTaskLists(
   return readJson<TaskListsResponse>(response, ERROR_MESSAGES.FETCH_FAILED);
 }
 
-async function fetchTaskListsPage(
-  listing: TaskListListingParams,
+async function fetchArchivedTaskListsPage(
+  name: string | undefined,
   page: number,
   limit: number
-): Promise<TaskListsPageResponse> {
-  const response = await fetch(listingQuery(listing, { page, limit }), {
-    credentials: 'include',
-  });
-  return readJson<TaskListsPageResponse>(response, ERROR_MESSAGES.FETCH_FAILED);
+): Promise<ArchivedTaskListsPageResponse> {
+  const response = await fetch(
+    listingQuery(
+      { archived: 'archived', ...(name ? { name } : {}) },
+      { page, limit }
+    ),
+    { credentials: 'include' }
+  );
+  return readJson<ArchivedTaskListsPageResponse>(
+    response,
+    ERROR_MESSAGES.FETCH_FAILED
+  );
 }
 
 async function fetchTaskList(listId: string): Promise<TaskListResponse> {
@@ -394,11 +401,7 @@ export function useArchivedTaskLists({
   return useInfiniteQuery({
     queryKey: taskListKeys.archivedPages({ name: trimmed, limit }),
     queryFn: ({ pageParam }) =>
-      fetchTaskListsPage(
-        { archived: 'archived', name: trimmed },
-        pageParam,
-        limit
-      ),
+      fetchArchivedTaskListsPage(trimmed, pageParam, limit),
     initialPageParam: 1,
     getNextPageParam: ({ meta }) =>
       meta.current_page < meta.page_count ? meta.current_page + 1 : undefined,

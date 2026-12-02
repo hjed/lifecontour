@@ -3793,6 +3793,13 @@ No E2E: no UI.
     - `TaskRow readOnly`, in both sections, shows a disabled checkbox, plain text (`TaskRowPlainText`) and no details trigger.
   - The focus hand-offs skip a disabled checkbox for their fallback.
   - `TestDataManager.archiveTaskList`.
+- **Layer 2 (shared pieces):**
+  - `lib/archived-task-lists.ts`:
+    - `groupByArchivedMonth`: runs of the server's newest-first order, keyed `YYYY-MM` in the user's zone;
+    - `archivedListNote`: "Archived 2 Oct · 2 tasks still open" / "no open tasks";
+    - `archivedListsSummary`.
+  - `ArchivedTaskListSummaryResource` (`archived_at: string`) is typed at `useArchivedTaskLists`' fetch.
+  - `useRowFocusHandOff` takes a `RowFocus` (`idAttribute`, `target`; `TASK_ROW_FOCUS` by default), and `useFocusAfterRead` moved out of `TaskListCompletedTasks` into `hooks/` with the same `RowFocus`.
 
 #### Phase 14: Archive and delete from the list header
 
