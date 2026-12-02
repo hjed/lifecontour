@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useTaskLists } from '@/lib/api/task-lists';
 import { tasksOverviewSummary } from '@/lib/task-display';
 import type { TaskListSummaryResource } from '@/types/task-lists';
+import { ArchivedTaskListsLink } from './ArchivedTaskListsLink';
 import { TaskListCard } from './TaskListCard';
 import { TaskListFormDialog } from './TaskListFormDialog';
 import { TaskListLinkCard } from './TaskListLinkCard';
@@ -73,7 +74,7 @@ function TaskListGrid({
 /**
  * The Tasks overview: every active list in the user's order, as a card with
  * tickable previews from `sm` up and as a link row below it, and the way to
- * create a list.
+ * create a list, then the way to the archived lists.
  */
 export function TasksOverview() {
   const router = useRouter();
@@ -162,6 +163,7 @@ export function TasksOverview() {
       ) : (
         <TasksOverviewEmpty onCreate={openForm} />
       )}
+      <ArchivedTaskListsLink />
       {form}
     </div>
   );

@@ -38,6 +38,7 @@ jest.mock('next/navigation', () => ({
 }));
 
 const LISTING_URL = '/api/task-lists?archived=active';
+const ARCHIVED_URL = '/api/task-lists?archived=archived&page=1&limit=20';
 
 const HOUSE = createMockTaskListSummary({
   id: '7',
@@ -75,6 +76,21 @@ interface Answers {
   readonly tasks?: Readonly<Record<string, () => Response>>;
   readonly post?: () => Response;
   readonly patch?: () => Response;
+  readonly archived?: () => Response;
+}
+
+/** Page 1 of the archived listing, counting `total` archived lists. */
+function archivedCount(total: number): () => Response {
+  return () =>
+    mockApiResponse({
+      data: [],
+      meta: {
+        total_count: total,
+        page_count: Math.ceil(total / 20),
+        current_page: 1,
+        per_page: 20,
+      },
+    });
 }
 
 const DEFAULT_TASKS: Readonly<Record<string, () => Response>> = {
@@ -92,6 +108,9 @@ function answerWith(answers: Answers): jest.Mock {
       return Promise.resolve(answers.patch?.() ?? serverError());
     }
     if (url === LISTING_URL) return Promise.resolve(answers.listing());
+    if (url === ARCHIVED_URL) {
+      return Promise.resolve((answers.archived ?? archivedCount(0))());
+    }
     const listId = /^\/api\/task-lists\/(\d+)\/tasks$/.exec(url)?.[1];
     const answer = listId ? tasks[listId] : undefined;
     if (answer) return Promise.resolve(answer());
@@ -350,5 +369,94 @@ describe('TasksOverview', () => {
         '2 lists · 2 open tasks'
       )
     );
+  });
+
+  describe('the archived lists link', () => {
+    const archivedLink = (name: string | RegExp) =>
+      screen.findByRole('link', { name });
+
+    it('links to the archived lists, saying how many there are', async () => {
+      answerWith({
+        listing: () => mockApiResponse(listing(HOUSE)),
+        archived: archivedCount(38),
+      });
+      renderOverview();
+
+      expect(await archivedLink('Archived lists, 38')).toHaveAttribute(
+        'href',
+        '/tasks/archived'
+      );
+    });
+
+    it('sits under the lists, after the phone’s New list', async () => {
+      answerWith({
+        listing: () => mockApiResponse(listing(HOUSE)),
+        archived: archivedCount(2),
+      });
+      renderOverview();
+
+      const link = await archivedLink('Archived lists, 2');
+      expect(
+        listsRegion().compareDocumentPosition(link) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(
+        phoneNewList().compareDocumentPosition(link) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
+    it('leaves the count out when it cannot be read', async () => {
+      answerWith({
+        listing: () => mockApiResponse(listing(HOUSE)),
+        archived: serverError,
+      });
+      renderOverview();
+
+      expect(await archivedLink('Archived lists')).toHaveAttribute(
+        'href',
+        '/tasks/archived'
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('link', { name: /^Archived lists, / })
+        ).not.toBeInTheDocument()
+      );
+    });
+
+    it('leaves an old count out once a refresh of it fails', async () => {
+      let archived = archivedCount(38);
+      answerWith({
+        listing: () => mockApiResponse(listing(HOUSE)),
+        archived: () => archived(),
+      });
+      const queryClient = renderOverview();
+      await archivedLink('Archived lists, 38');
+
+      archived = serverError;
+      await queryClient
+        .invalidateQueries({ queryKey: taskListKeys.listings() })
+        .catch(() => undefined);
+
+      expect(await archivedLink('Archived lists')).toHaveAttribute(
+        'href',
+        '/tasks/archived'
+      );
+      expect(screen.queryByText('· 38')).not.toBeInTheDocument();
+    });
+
+    it('shows with no active lists too', async () => {
+      answerWith({
+        listing: () => mockApiResponse(listing()),
+        archived: archivedCount(1),
+      });
+      renderOverview();
+
+      expect(await screen.findByText('No lists yet')).toBeInTheDocument();
+      expect(await archivedLink('Archived lists, 1')).toHaveAttribute(
+        'href',
+        '/tasks/archived'
+      );
+    });
   });
 });

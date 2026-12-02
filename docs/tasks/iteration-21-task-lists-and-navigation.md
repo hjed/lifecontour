@@ -3774,15 +3774,16 @@ No E2E: no UI.
   and omits a blank name. Archive, unarchive and delete invalidate `listings()`, which refreshes it. The
   client work Phase 13's estimate assumed is done here; its UI-priced ~950 estimate is otherwise unchanged.
 
-#### Phase 13: Archived lists page 🚧 IN PROGRESS
+#### Phase 13: Archived lists page ✅ DONE
 
-**Status:** 🚧 IN PROGRESS — a native stack of six layers: (1) the read-only archived list page, (2) the month grouping and the generalised focus hooks, (3a) the archived page's rendering and filter, (3b) its paging and Unarchive, (5) the route, breadcrumbs and E2E, (6) the overview's link and docs.
+**Status:** ✅ DONE — a native stack of six layers: (1) the read-only archived list page, (2) the month grouping and the generalised focus hooks, (3a) the archived page's rendering and filter, (3b) its paging and Unarchive, (5) the route, breadcrumbs and E2E, (6) the overview's link and docs.
 **Prerequisites:** Phase 7, Phase 12.
 **Estimated diff:** ~190 production → **~950 tracked** · re-estimated in planning at ~3,270 tracked with a 10% buffer (layers ~660, ~460, ~550, ~500, ~650, ~450), pricing RTL cases as Phase 11 measured.
+**Actual diff:** ~3,250 tracked, excluding this doc: layer 1 ~690, layer 2 ~675, layer 3a ~560, layer 3b ~675, layer 5 ~410, layer 6 ~230. Each layer is within 1.05 × 700.
 
 **Acceptance Criteria:**
 
-- [ ] Grouped by month, filter, paging, Unarchive; an archived list opens read-only.
+- [x] Grouped by month, filter, paging, Unarchive; an archived list opens read-only.
 
 **Progress:**
 - **Layer 1 (read-only archived list page):**
@@ -3816,6 +3817,39 @@ No E2E: no UI.
   - `TaskListBreadcrumb archived` puts an archived list under Home › Tasks › *Archived lists*.
   - E2E, *the archived lists page*, on Firefox and Mobile Chrome: reached from an archived list's crumb, with the month heading and note, opening it read-only; the filter; paging over 21 lists; keyboard Unarchive with focus to the next row; the phone fit with 44px targets.
   - `frontend-design.md` § *The Archived Lists Page*.
+- **Layer 6 (the way in from `/tasks`):**
+  - `ArchivedTaskListsLink`: a 52px row, *Archived lists · N*, named "Archived lists, N", under the lists (after the phone's dashed *New list*) and in the empty state. N is page 1's `total_count` from the archived page's own unfiltered read, left out until it answers and after a failure.
+  - E2E, *the Tasks overview link*: from `/tasks` to the archived page; on a phone, after *New list* as a 44px row.
+  - `frontend-design.md`: *The List Task Row* (`readOnly`), *The List Page* (read-only, the notice, the archived crumb) and *The Tasks Overview* (the link).
+
+**Tests:**
+- Jest: unit tests for the month grouping, notes and summary (including the Sydney/UTC month boundary), the read-only rows, the notice and the generalised focus hooks.
+- Frontend integration (RTL over a real `QueryClient`): `TaskListPage` archived and unarchived; `ArchivedTaskLists` (render, states, filter, paging, Unarchive, focus); `TasksOverview` (the link and its count).
+- Playwright on Firefox and Mobile Chrome: an archived list opening read-only and unarchived from its notice; the archived page reached from the crumb, filtered, paged over 21 lists, and unarchived from the keyboard, the list then back on `/tasks`; the overview link; phone fits with 44px targets.
+- Every spec line in §*The Tasks overview* and §*Archiving and deleting* that this phase owns maps to a passing test. The full Playwright suite was run once on the top layer.
+
+**Decisions:**
+- Read-only comes from the list's own detail, so the whole page flips together once an unarchive's answer is stored.
+- Checkboxes on an archived list are natively disabled rather than replaced by a glyph.
+- A list with no open tasks reads "no open tasks", not the canvas's "all tasks closed".
+- The archived list's notice carries **Unarchive** (user decision in plan review).
+
+**Review (independent subagent against the spec and this doc):** no unmet AC. Applied:
+- the notice's Unarchive no longer drops focus to the page: the cursor goes to the add row;
+- the archived summary is a polite live region;
+- a row's Unarchive is ready again if the read after a successful unarchive fails;
+- E6 also checks the list is back on `/tasks`;
+- the design doc's focus and busy wording corrected.
+
+Recorded, not changed:
+- an unarchive cancels a *Show more* read already out, which the busy *Show more* lets the user press again;
+- phone tests check the rows, filter and link, not the breadcrumb or *Show more* sizes, which use the same shared classes.
+
+Local E2E runs twice saw keyboard Unarchive leave focus nowhere (once in the full suite, once in 12 repeats). The likely cause is the window losing focus while the row was leaving, which the hand-off took for the user moving away. It now ignores a blur that leaves the element still active, as a window blur does.
+
+**Notes for later phases:**
+- **Phase 14:** its "archive then unarchive" E2E can unarchive from the archived page (`archivedListUnarchive`) or from the list's notice (`archivedNotice`).
+- **Phase 19:** `JournalTaskRow` and the contact rows do not use `TaskRow`, so they need their own read-only change for an archived list's tasks.
 
 #### Phase 14: Archive and delete from the list header
 

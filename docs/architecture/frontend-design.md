@@ -1472,6 +1472,12 @@ cannot be handed to it. Journal tasks keep `JournalTaskRow`.
   the task is being written (`useTaskWriteInFlight`). Being part of the row,
   it shows wherever the row does: the list page, the *Completed* group and
   the `/tasks` card previews.
+- **Read-only.** `readOnly`, set on an archived list's rows, keeps the row's
+  look but takes its writes away: the checkbox is natively `disabled`
+  (`TaskStatusCheckbox disabled`, which sends nothing), the text is the plain
+  `TaskRowPlainText` (struck through when closed) instead of the inline-edit
+  button, and there is no details trigger. Both focus hand-offs skip a
+  disabled checkbox for their fallback.
 - **Touch targets.** The checkbox's hit area is its own `after:` inset,
   `-inset-[15px]`: an absolute pseudo-element is placed from the 14px padding
   box inside the 1px border, so 15px each way makes exactly 44px (the earlier
@@ -1606,10 +1612,12 @@ reordering to it.
   a refetch answering `TASK_LIST_NOT_FOUND` (the list deleted while open)
   turns it into *List not found*.
 - **Its own breadcrumb.** `TaskListBreadcrumb` reads Home › Tasks › the list,
-  with the list as `aria-current="page"`. *Tasks* links to the overview,
+  or, for an archived list (`archived`), Home › Tasks › *Archived lists* › the
+  list, with the list as `aria-current="page"`. *Tasks* links to the overview,
   44px each way on phones, like *Home*. The layout's pathname `Breadcrumb` is
   hidden on `/tasks/<digits>` (`ROUTES_WITH_OWN_BREADCRUMB`), since all it can
-  say there is "tasks › #12", and on `/tasks` itself, one step from Home under
+  say there is "tasks › #12", on `/tasks/archived`, which draws its own, and on
+  `/tasks` itself, one step from Home under
   its own `h1`, where its 16px links would miss the phone rule.
   `/journals/[id]` still shows both; other `/tasks` routes keep the layout's
   until their own phases decide.
@@ -1619,6 +1627,18 @@ reordering to it.
   because an optimistic tick leaves the row, marked done, until the refetch.
   `TaskListHeader` stays presentational: its `actions` slot, right of the
   name, holds what `TaskListPage` composes into it.
+- **An archived list is read-only.** `readOnly` comes from the list's own
+  detail (`archived_at !== null`), not each task's `task_list.archived`, so
+  the whole page flips at once when an unarchive's answer is stored:
+  - no header actions, no add row and no *Add the first task* invitation;
+  - every row, open or in *Completed*, is a read-only `TaskRow`;
+  - `TaskListArchivedNotice` sits under the header, before the tasks:
+    "Archived 2 Oct 2026. This list is read-only until you unarchive it.",
+    dated in the user's timezone, with an outline **Unarchive**
+    (`useUnarchiveTaskList`, `aria-busy`/`aria-disabled` while out, 44px on
+    phones). Unarchiving takes the notice, and the focus on its button, away:
+    `TaskListOpenTasks` then puts the cursor in the add row that has just
+    appeared, unless focus has already gone somewhere else.
 - **Header actions.** `TaskListActions` is a ghost `…` button named *List
   actions* (44px on phones, as are its items) opening a menu of *Rename* and
   *Change icon*; archive, delete and history join it in their own phases. Both
@@ -1707,8 +1727,7 @@ reordering to it.
     task directly (the list status table); the row stays, unticked, until the
     refetch puts the task back at its old position among the open tasks. The
     shared hand-off then moves focus to the next closed row, the last, or the
-    toggle. Text stays editable here; an archived list's read-only rows are
-    Phase 13's.
+    toggle. Text stays editable here, unless the list is archived (above).
   - The canvas's closed date on rows ("Done 12 Nov") is not shown: no task
     read carries `closed_at` (user decision in Phase 11 planning).
 
@@ -1820,6 +1839,13 @@ list, which is what Phase 9's reorder wraps.
   The empty state is the only one of the three that shows while there are no
   lists. `onCreated` goes to `/tasks/{id}`, and Cancel gives focus back to
   whichever button opened the form.
+- **The way to the archived lists.** `ArchivedTaskListsLink` is a 52px
+  bordered row linking `/tasks/archived`: an archive icon, *Archived lists*,
+  "· N" and a chevron, named "Archived lists, N". It sits under the lists (on
+  a phone, after the dashed *New list*) and shows in the empty state too. N is
+  page 1's `total_count` from `useArchivedTaskLists()`, the archived page's own
+  unfiltered read, so one cache entry serves both; it is left out until that
+  read answers, and after a failure.
 
 ### The Archived Lists Page
 
@@ -1840,7 +1866,8 @@ breadcrumb, `TaskListBreadcrumb name="Archived lists"`: Home › Tasks ›
 - **Header.** An `h1` *Archived lists* (`tabIndex=-1`, the focus fallback), and
   a summary from `archivedListsSummary`: "N lists, newest first." or, filtered,
   "N lists match." / "1 list matches.", the latest page's `total_count`,
-  followed by "Archived lists are read-only until unarchived."
+  followed by "Archived lists are read-only until unarchived." The summary is
+  an `aria-live="polite"` region, so the count a filter leaves is announced.
 - **Filter.** A `role="search"` region holding a search input named *Filter
   archived lists by name*, debounced 300ms (`useDebounce`) and trimmed; a blank
   filter is left out of the query rather than refused. It is a plain controlled
@@ -1855,8 +1882,11 @@ breadcrumb, `TaskListBreadcrumb name="Archived lists"`: Home › Tasks ›
   `archivedListNote` ("Archived 2 Oct · 2 tasks still open", "1 task still
   open", "no open tasks"), and an outline **Unarchive** named *Unarchive
   {name}*. Unarchive is `aria-busy`/`aria-disabled` (never `disabled`, which
-  would drop focus) from the press until the refetch takes the row away. A 404
-  shows its toast and leaves the button ready.
+  would drop focus) from the press until the refetch takes the row away, or
+  until a read of the archived lists fails after the press (the page's
+  `errorUpdatedAt` against the write's `submittedAt`), which leaves the row
+  standing and the button ready. A 404 shows its toast and leaves the button
+  ready.
 - **Paging.** *Show N more* (N is the smaller of a page and what is left) is
   busy while any read is out. A failed next page keeps the rows and shows an
   alert with *Try again*.
@@ -1867,9 +1897,10 @@ breadcrumb, `TaskListBreadcrumb name="Archived lists"`: Home › Tasks ›
 - **Focus.** Both hand-offs take `RowFocus { idAttribute: 'data-list-id',
   target: 'button' }`, so focus moves to a row's Unarchive:
   - `useRowFocusHandOff`: an unarchived row leaving gives focus to the next
-    row, else the new last row, else the `h1`;
+    row, else the new last row, else the `h1`. The window losing focus while
+    the row is leaving does not count as the user moving away;
   - `useFocusAfterRead`: *Show more* or *Try again* leaving gives focus to the
-    first row the read brought, else the `h1`.
+    first row the read brought, else the last row before it, else the `h1`.
 - **Phones.** Rows wrap; the name link, Unarchive, *Show more* and the filter
   are 44px targets below `sm`, and names break with `wrap-anywhere`.
 
