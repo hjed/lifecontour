@@ -245,6 +245,7 @@ export const SUCCESS_MESSAGES = {
   TASK_RETARGETED: 'Task moved to its new due journal',
   TASK_MOVED_TO_LIST: 'Task moved to the list',
   TASK_REMOVED_FROM_LIST: 'Task removed from its list',
+  TASK_REMOVED_FROM_LIST_LAPSED: 'Task removed from its list. It has lapsed.',
   TASK_LIST_CREATED: 'List created',
   TASK_LIST_UPDATED: 'List updated',
   TASK_LIST_ARCHIVED: 'List archived',

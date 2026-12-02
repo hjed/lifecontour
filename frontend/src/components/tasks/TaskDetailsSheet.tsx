@@ -56,6 +56,10 @@ import { TASK_ICONS } from '@/types/task-icons';
 import { TaskStatus, type TaskReadAttributes } from '@/types/tasks';
 
 const taskDetailsSchema = z.object({
+  list: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('existing'), listId: z.string() }),
+    z.object({ kind: z.literal('none') }),
+  ]),
   due: listTaskDueSchema,
   flagged: z.boolean(),
   icon: z.enum(TASK_ICONS).nullable(),
@@ -136,7 +140,7 @@ function TaskDetailsForm({
   const focusDue = () => document.getElementById(dueInputId)?.focus();
 
   const onSubmit = (values: TaskDetailsValues) => {
-    const changes = taskDetailsChanges(opened, values, onList);
+    const changes = taskDetailsChanges(opened, values);
     if (!changes) {
       onDone();
       return;
@@ -148,7 +152,7 @@ function TaskDetailsForm({
     update.mutate(
       {
         taskId: task.id,
-        ...taskDetailsChanges(opened, values, onList),
+        ...taskDetailsChanges(opened, values),
         status: TaskStatus.CANCELLED,
       },
       { onSuccess: onDone }

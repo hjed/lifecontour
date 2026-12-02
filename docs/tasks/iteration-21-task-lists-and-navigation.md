@@ -3870,8 +3870,9 @@ No E2E: no UI.
 - *Phase 19:* withhold the details trigger on archived-list rows, in both `TaskRow` and `JournalTaskActions`; the backend already refuses the write. The journal page also has no focus hand-off, so a row that changes group after a details Save or a Reschedule drops focus to the page; `useRowFocusHandOff` is the precedent if a journal-page phase takes it on.
 - *ITER21-006 Phase 9:* Repeat joins the same form.
 
-#### Phase 16: Task details: move and remove
+#### Phase 16: Task details: move and remove 🚧 IN PROGRESS
 
+**Status:** 🚧 IN PROGRESS — planned as a native stack of three PRs, each mergeable alone: (1) the panel's list rules and the list field's *No list* shape, (2) move from the panel, (3) remove with the lapse warning, with docs.
 **Prerequisites:** Phase 15.
 **Estimated diff:** ~130 production → **~650 tracked**
 

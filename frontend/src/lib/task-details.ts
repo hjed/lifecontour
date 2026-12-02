@@ -1,7 +1,8 @@
 /**
- * What the task details panel edits, and the one `PATCH` a Save sends.
+ * What the task details panel edits: the one `PATCH` a Save sends, and the
+ * move or removal that follows it when the task changes list.
  *
- * The panel opens on a task's due, flag and icon and compares what the user
+ * The panel opens on a task's list, due, flag and icon and compares what the user
  * leaves in the form with **what it opened on**, not with the task as it reads
  * now: a refetch landing while the panel is open must not turn a field the user
  * never touched into a change that reverts someone else's.
@@ -10,13 +11,29 @@
 import type { FutureJournalOption } from '@/lib/future-journals';
 import type { ListTaskDue } from '@/lib/list-task-due';
 import type { TaskIcon } from '@/types/task-icons';
-import type {
-  TaskChangeSet,
-  TaskJournalRef,
-  TaskReadAttributes,
+import {
+  TaskStatus,
+  type TaskChangeSet,
+  type TaskJournalRef,
+  type TaskReadAttributes,
 } from '@/types/tasks';
 
+/** The panel's "No list (journal task)". */
+export interface NoListChoice {
+  readonly kind: 'none';
+}
+
+/** Where the panel puts the task: on one of the user's lists, or on none. */
+export type TaskPlacement =
+  { readonly kind: 'existing'; readonly listId: string } | NoListChoice;
+
+/** The write that follows a Save when the task changes list. */
+export type TaskListRelocation =
+  | { readonly kind: 'move'; readonly taskListId: string }
+  | { readonly kind: 'remove' };
+
 export interface TaskDetailsValues {
+  readonly list: TaskPlacement;
   readonly due: ListTaskDue;
   readonly flagged: boolean;
   readonly icon: TaskIcon | null;
@@ -54,11 +71,18 @@ function openedDue(attributes: TaskReadAttributes): ListTaskDue {
   return { kind: 'none' };
 }
 
+function openedPlacement(attributes: TaskReadAttributes): TaskPlacement {
+  return attributes.task_list_id === null
+    ? { kind: 'none' }
+    : { kind: 'existing', listId: String(attributes.task_list_id) };
+}
+
 /** The values the panel opens on. A journal-only task has no due to edit here. */
 export function detailsFormValues(
   attributes: TaskReadAttributes
 ): TaskDetailsValues {
   return {
+    list: openedPlacement(attributes),
     due: openedDue(attributes),
     flagged: attributes.flagged,
     icon: attributes.icon,
@@ -98,15 +122,18 @@ function dueChange(opened: ListTaskDue, due: ListTaskDue): DueChange | null {
 
 /**
  * Only what the user changed since the panel opened, or `null` when nothing
- * did. A journal-only task (`onList` false) never names a due: its due journal
- * is moved by a retarget, which the panel does not offer.
+ * did. The due is named only for a task that opened on a list and stays on
+ * one: a journal-only task's due journal is moved by a retarget, which the
+ * panel does not offer, and a task leaving its list keeps the due journal its
+ * removal needs.
  */
 export function taskDetailsChanges(
   opened: TaskDetailsValues,
-  values: TaskDetailsValues,
-  onList: boolean
+  values: TaskDetailsValues
 ): TaskChangeSet | null {
-  const due = onList ? dueChange(opened.due, values.due) : null;
+  const staysOnAList =
+    opened.list.kind === 'existing' && values.list.kind === 'existing';
+  const due = staysOnAList ? dueChange(opened.due, values.due) : null;
   const iconChanged = values.icon !== opened.icon;
   const icon = iconChanged ? { icon: values.icon } : {};
 
@@ -115,4 +142,50 @@ export function taskDetailsChanges(
   }
   if (iconChanged) return { ...due, icon: values.icon };
   return due;
+}
+
+/** The move or removal a Save sends after its `PATCH`, or `null` for none. */
+export function taskListRelocation(
+  opened: TaskDetailsValues,
+  values: TaskDetailsValues
+): TaskListRelocation | null {
+  if (values.list.kind === 'none') {
+    return opened.list.kind === 'none' ? null : { kind: 'remove' };
+  }
+  if (
+    opened.list.kind === 'existing' &&
+    opened.list.listId === values.list.listId
+  ) {
+    return null;
+  }
+  return { kind: 'move', taskListId: values.list.listId };
+}
+
+/**
+ * Whether the task may leave its list: only a list task holding both a
+ * creating and a due journal can become journal-only.
+ */
+export function canLeaveList(attributes: TaskReadAttributes): boolean {
+  return (
+    attributes.task_list_id !== null &&
+    attributes.creating_journal !== null &&
+    attributes.due_journal !== null
+  );
+}
+
+/**
+ * Whether a task leaving its list will be lapsed the moment it does, judged
+ * on the status it will have then. A task that can leave is due in a journal,
+ * so its `overdue` already says that journal has ended — the lapse rule's own
+ * day test; a cancelled due journal leaves a list task undated, but lapses a
+ * journal-only one.
+ */
+export function removalLeavesLapsed(
+  attributes: TaskReadAttributes,
+  finalStatus: TaskStatus
+): boolean {
+  return (
+    finalStatus === TaskStatus.NOT_DONE &&
+    (attributes.overdue || attributes.due_journal?.cancelled === true)
+  );
 }
