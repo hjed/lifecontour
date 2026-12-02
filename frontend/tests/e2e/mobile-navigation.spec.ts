@@ -434,8 +434,16 @@ test.describe('Journal tags sheet — managing tags by touch', () => {
       exactName: true,
     });
     const renamed = uniqueName('SheetRenamed');
+    // Tags that sort first push the one being renamed below the sheet's fold.
+    await dataManager.createJournalTags(
+      Array.from({ length: 14 }, (_, index) => ({
+        name: uniqueName(`0 SheetFiller ${index}`),
+        exactName: true,
+      }))
+    );
 
     const sheet = await openJournalTagsSheet(page);
+    await expect(sheetTagLink(page, tag.id)).not.toBeInViewport();
     const dialog = await openSheetEditDialog(page, tag.id);
     await expectNoHorizontalScroll(page);
     await expectTextNotClipped(dialog);

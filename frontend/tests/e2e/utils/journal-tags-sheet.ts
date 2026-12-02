@@ -62,9 +62,11 @@ export async function openJournalTagsSheet(page: Page): Promise<Locator> {
  * Press and hold on a target with a real touch, through Chromium's input
  * domain: Playwright's `tap()` lifts at once. Radix opens a context menu after
  * 700ms of touch and cancels it on any movement, so the touch starts and ends
- * at the same point with nothing between.
+ * at the same point with nothing between. The target is scrolled into view
+ * first: a tag below a long tree's fold is outside the sheet's scroll area.
  */
 export async function longPress(page: Page, target: Locator): Promise<void> {
+  await target.scrollIntoViewIfNeeded({ timeout: 2000 });
   const box = await target.boundingBox({ timeout: 2000 });
   expect(box).not.toBeNull();
   const point = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
