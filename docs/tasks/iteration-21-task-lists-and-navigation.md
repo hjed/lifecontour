@@ -4064,6 +4064,7 @@ No E2E: no UI.
 
 #### Phase 7: Tags on the Journals tab
 
+**Status:** 🚧 In progress. Planned as a stack of three PRs: move the tag tree out of the sidebar, the Tags sheet, then managing tags by touch.
 **Prerequisites:** Phase 6.
 **Estimated diff:** ~200 production → **~1,000 tracked**
 
