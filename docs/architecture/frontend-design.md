@@ -1532,7 +1532,12 @@ journal row's action group mount the same component.
   or `/remove-from-list`. Each is awaited with `mutateAsync`, so a write that
   takes the row out of its group (Cancel task with a move) unmounts the panel
   without dropping the next write. A refused write sends nothing after it and
-  is reported by its hook; the PATCH may already have landed.
+  is reported by its hook. When the PATCH landed but the move or removal was
+  refused, the panel takes the saved edits as what it compares against
+  (`detailsAfterPatch`), so a retry sends an edit the user then reverts.
+- **A hidden due is not validated.** The schema asks for a finished due only
+  while the List is a list, so a half-given due hidden by *No list* never
+  blocks the removal.
 - **Removal asks first.** Saving with No list opens `RelocationConfirm` (an
   `AlertDialog`; *Keep on list* / *Remove from list*), which says the task
   becomes a journal task due in its due journal, and — when

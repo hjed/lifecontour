@@ -606,6 +606,24 @@ describe('TaskDetailsSheet', () => {
       expect(writes).toEqual(['/api/tasks/15/remove-from-list']);
     });
 
+    it('asks nothing of the due it hides once No list is chosen', async () => {
+      const { user, writes } = setup(REMOVABLE);
+      const details = await open(user);
+
+      await user.click(
+        within(details).getByRole('button', { name: 'On a date' })
+      );
+      await chooseList(user, 'No list (journal task)');
+      await user.click(save());
+
+      expect(confirm()).toBeInTheDocument();
+      await user.click(
+        within(confirm()).getByRole('button', { name: 'Remove from list' })
+      );
+      await closed();
+      expect(writes).toEqual(['/api/tasks/15/remove-from-list']);
+    });
+
     it('warns that a task past its due journal will lapse', async () => {
       const { user } = setup(OVERDUE);
       await open(user);
