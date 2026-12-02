@@ -6,12 +6,11 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { createTestQueryClient } from '@/components/journals/test-helpers';
-import { mockApiResponse } from '@/test-utils';
+import {
+  archivedListsServer,
+  serverError,
+} from '@/test-utils/archived-task-lists-server';
 import { createMockArchivedTaskList } from '@/test-utils/tasks';
-import type {
-  ArchivedTaskListSummaryResource,
-  ArchivedTaskListsPageResponse,
-} from '@/types/task-lists';
 import { ArchivedTaskLists } from '../ArchivedTaskLists';
 
 jest.mock('@/lib/constants', () => jest.requireActual('@/lib/constants'));
@@ -19,9 +18,6 @@ jest.mock('@/lib/api/settings', () => ({
   ...jest.requireActual('@/lib/api/settings'),
   useUserTimezone: () => 'UTC',
 }));
-
-const LISTING_URL =
-  /^\/api\/task-lists\?archived=archived(?:&name=([^&]*))?&page=(\d+)&limit=(\d+)$/;
 
 const KITCHEN = createMockArchivedTaskList({
   id: '12',
@@ -42,88 +38,8 @@ const TASMANIA = createMockArchivedTaskList({
   archived_at: '2026-08-30T09:00:00Z',
 });
 
-interface Listing {
-  readonly name: string | null;
-  readonly page: number;
-  readonly limit: number;
-}
-
-function parseListing(url: string): Listing | null {
-  const match = LISTING_URL.exec(url);
-  if (!match) return null;
-  const [, name, page, limit] = match;
-  return {
-    name:
-      name === undefined ? null : decodeURIComponent(name.replace(/\+/g, ' ')),
-    page: Number(page),
-    limit: Number(limit),
-  };
-}
-
-/** The archived listing as the server answers it: filtered, then paged. */
-function pageOf(
-  lists: readonly ArchivedTaskListSummaryResource[],
-  { name, page, limit }: Listing
-): ArchivedTaskListsPageResponse {
-  const matching = lists.filter(
-    list =>
-      name === null ||
-      list.attributes.name.toLowerCase().includes(name.toLowerCase())
-  );
-  const start = (page - 1) * limit;
-  return {
-    data: matching.slice(start, start + limit),
-    meta: {
-      total_count: matching.length,
-      page_count: Math.ceil(matching.length / limit),
-      current_page: page,
-      per_page: limit,
-    },
-  };
-}
-
-function serverError(): Response {
-  return mockApiResponse(
-    { errors: [{ status: '500', detail: 'Boom' }] },
-    { status: 500 }
-  );
-}
-
-type ListingAnswer = (listing: Listing) => Response | Promise<Response>;
-
-function answerWith(answer: ListingAnswer): jest.Mock {
-  const fetchMock = jest.fn((url: string) => {
-    const listing = parseListing(url);
-    if (listing) return Promise.resolve(answer(listing));
-    return Promise.reject(new Error(`unexpected fetch ${url}`));
-  });
-  globalThis.fetch = fetchMock as unknown as typeof fetch;
-  return fetchMock;
-}
-
-/** Serves `current()` as the user's archived lists, newest first. */
-function serve(
-  current: () => readonly ArchivedTaskListSummaryResource[]
-): jest.Mock {
-  return answerWith(listing => mockApiResponse(pageOf(current(), listing)));
-}
-
-function requestedListings(fetchMock: jest.Mock): Listing[] {
-  return fetchMock.mock.calls.flatMap(([url]: [string]) => {
-    const listing = parseListing(url);
-    return listing ? [listing] : [];
-  });
-}
-
 function renderPage(): QueryClient {
   const queryClient = createTestQueryClient();
-  queryClient.setDefaultOptions({
-    ...queryClient.getDefaultOptions(),
-    queries: {
-      ...queryClient.getDefaultOptions().queries,
-      retry: false,
-    },
-  });
   render(
     <QueryClientProvider client={queryClient}>
       <ArchivedTaskLists />
@@ -147,7 +63,7 @@ async function waitForLists(): Promise<void> {
 
 describe('ArchivedTaskLists', () => {
   it('names the page in its heading and breadcrumb', async () => {
-    serve(() => [KITCHEN]);
+    archivedListsServer([KITCHEN]);
     renderPage();
 
     expect(
@@ -162,7 +78,7 @@ describe('ArchivedTaskLists', () => {
   });
 
   it('holds a loading skeleton until the first page arrives', async () => {
-    serve(() => [KITCHEN]);
+    archivedListsServer([KITCHEN]);
     renderPage();
 
     expect(
@@ -175,17 +91,15 @@ describe('ArchivedTaskLists', () => {
   });
 
   it('asks for the first page of archived lists', async () => {
-    const fetchMock = serve(() => [KITCHEN]);
+    const server = archivedListsServer([KITCHEN]);
     renderPage();
     await waitForLists();
 
-    expect(requestedListings(fetchMock)).toEqual([
-      { name: null, page: 1, limit: 20 },
-    ]);
+    expect(server.listings).toEqual([{ name: null, page: 1, limit: 20 }]);
   });
 
   it('groups the lists under the month they were archived, newest first', async () => {
-    serve(() => [KITCHEN, MEETING, TASMANIA]);
+    archivedListsServer([KITCHEN, MEETING, TASMANIA]);
     renderPage();
     await waitForLists();
 
@@ -209,7 +123,7 @@ describe('ArchivedTaskLists', () => {
   });
 
   it('links each list to its page and says when it was archived and what is open', async () => {
-    serve(() => [KITCHEN, TASMANIA]);
+    archivedListsServer([KITCHEN, TASMANIA]);
     renderPage();
     await waitForLists();
 
@@ -231,7 +145,7 @@ describe('ArchivedTaskLists', () => {
     [[KITCHEN, MEETING, TASMANIA], '3 lists, newest first.'],
     [[KITCHEN], '1 list, newest first.'],
   ])('counts the archived lists', async (lists, expected) => {
-    serve(() => lists);
+    archivedListsServer(lists);
     renderPage();
     await waitForLists();
 
@@ -241,7 +155,7 @@ describe('ArchivedTaskLists', () => {
   });
 
   it('says when there are no archived lists', async () => {
-    serve(() => []);
+    archivedListsServer([]);
     renderPage();
 
     expect(await screen.findByText('No archived lists')).toBeInTheDocument();
@@ -253,8 +167,9 @@ describe('ArchivedTaskLists', () => {
 
   it('says it could not load the lists, and tries again on request', async () => {
     let failing = true;
-    answerWith(listing =>
-      failing ? serverError() : mockApiResponse(pageOf([KITCHEN], listing))
+    const server = archivedListsServer([KITCHEN]);
+    server.answerListingsWith(listing =>
+      failing ? serverError() : server.page(listing)
     );
     renderPage();
 
@@ -272,8 +187,9 @@ describe('ArchivedTaskLists', () => {
 
   it('keeps the lists when a later refetch fails', async () => {
     let failing = false;
-    answerWith(listing =>
-      failing ? serverError() : mockApiResponse(pageOf([KITCHEN], listing))
+    const server = archivedListsServer([KITCHEN]);
+    server.answerListingsWith(listing =>
+      failing ? serverError() : server.page(listing)
     );
     const queryClient = renderPage();
     await waitForLists();
@@ -287,7 +203,7 @@ describe('ArchivedTaskLists', () => {
 
   describe('filtering by name', () => {
     it('asks once for what was typed, once typing pauses', async () => {
-      const fetchMock = serve(() => [KITCHEN, MEETING, TASMANIA]);
+      const server = archivedListsServer([KITCHEN, MEETING, TASMANIA]);
       renderPage();
       await waitForLists();
 
@@ -296,16 +212,17 @@ describe('ArchivedTaskLists', () => {
       await waitFor(() =>
         expect(listNames()).toEqual(['Tasmania trip packing'])
       );
-      expect(requestedListings(fetchMock).map(listing => listing.name)).toEqual(
-        [null, 'trip']
-      );
+      expect(server.listings.map(listing => listing.name)).toEqual([
+        null,
+        'trip',
+      ]);
     });
 
     it.each([
       ['trip', '1 list matches.'],
       ['i', '3 lists match.'],
     ])('counts the lists matching %s', async (typed, expected) => {
-      serve(() => [KITCHEN, MEETING, TASMANIA]);
+      archivedListsServer([KITCHEN, MEETING, TASMANIA]);
       renderPage();
       await waitForLists();
 
@@ -315,7 +232,7 @@ describe('ArchivedTaskLists', () => {
     });
 
     it('announces the new count politely as the filter changes it', async () => {
-      serve(() => [KITCHEN, TASMANIA]);
+      archivedListsServer([KITCHEN, TASMANIA]);
       renderPage();
       await waitForLists();
 
@@ -323,7 +240,7 @@ describe('ArchivedTaskLists', () => {
     });
 
     it('says when no list matches, and shows them all again once cleared', async () => {
-      serve(() => [KITCHEN, TASMANIA]);
+      archivedListsServer([KITCHEN, TASMANIA]);
       renderPage();
       await waitForLists();
 

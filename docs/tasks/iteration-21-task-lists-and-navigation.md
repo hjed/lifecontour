@@ -3806,6 +3806,11 @@ No E2E: no UI.
   - month `section`s named by their `h2`;
   - `ArchivedTaskListRow` (icon, name link, note);
   - the loading, failure (*Try again*), empty and filtered-empty states.
+- **Layer 3b (paging and Unarchive, not yet routed):**
+  - *Show N more*, busy while any read is out; a failed next page keeps the rows with an alert and *Try again*. Focus goes to the first list the read brought.
+  - Each row's *Unarchive {name}* stays busy from the press until the refetch takes the row away. Focus goes to the next row's Unarchive, then the last row's, then the `h1`.
+  - A 404 shows its toast and leaves the button ready. An already-unarchived list's 200 takes the row away.
+  - `test-utils/archived-task-lists-server.ts` fakes the listing and unarchive for both RTL suites.
 
 #### Phase 14: Archive and delete from the list header
 
