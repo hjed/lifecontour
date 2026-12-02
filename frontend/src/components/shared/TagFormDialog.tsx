@@ -17,7 +17,7 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -286,12 +286,34 @@ export function TagFormDialog({
 
   const busy = isSubmitting || isDeleting || isMerging;
 
+  // A controlled dialog has no DialogTrigger for Radix to refocus on close,
+  // so it remembers what had focus when it opened and returns focus there.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const rememberOpener = () => {
+    openerRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+  };
+  const returnFocusToOpener = (event: Event) => {
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (opener?.isConnected) {
+      event.preventDefault();
+      opener.focus();
+    }
+  };
+
   return (
     <Dialog
       open={open}
       onOpenChange={newOpen => (newOpen ? onOpenChange(true) : closeDialog())}
     >
-      <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-[425px]'>
+      <DialogContent
+        className='max-h-[90vh] overflow-y-auto sm:max-w-[425px]'
+        onOpenAutoFocus={rememberOpener}
+        onCloseAutoFocus={returnFocusToOpener}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
