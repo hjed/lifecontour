@@ -24,6 +24,7 @@ import { AuthGuard } from '@/components/auth/AuthGuard';
 import { DayGroupedJournalList } from '@/components/journals/DayGroupedJournalList';
 import { JournalFilters } from '@/components/journals/JournalFilters';
 import { LogbookExportDialog } from '@/components/journals/LogbookExportDialog';
+import { JournalTagsSheet } from '@/components/journals/JournalTagsSheet';
 import {
   CalendarViewToggle,
   CalendarViewMode,
@@ -511,6 +512,9 @@ function JournalsPageContent() {
                     Review Queue ({reviewQueueCount})
                   </Button>
                 )}
+                <div className='md:hidden'>
+                  <JournalTagsSheet />
+                </div>
                 <Button
                   variant='outline'
                   size='sm'
