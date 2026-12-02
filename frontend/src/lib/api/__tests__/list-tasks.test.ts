@@ -1110,6 +1110,26 @@ describe('useRemoveTaskFromList', () => {
     expect(queryClient.getQueryData(taskKeys.detail('1'))).toBeUndefined();
   });
 
+  it.each([
+    [true, 'Task removed from its list. It has lapsed.'],
+    [false, 'Task removed from its list'],
+  ])(
+    'says whether the task lapsed as it left (lapsed: %s)',
+    async (lapsed, message) => {
+      const { wrapper } = createQueryTestHarness();
+      mockFetch.mockResolvedValue(
+        mockApiResponse({
+          data: read('1', { task_list_id: null, task_list: null, lapsed }),
+        })
+      );
+
+      const { result } = renderHook(() => useRemoveTaskFromList(), { wrapper });
+      await act(() => result.current.mutateAsync('1'));
+
+      expect(toast.success).toHaveBeenCalledWith(message);
+    }
+  );
+
   it('carries the refusal for a task without both journals', async () => {
     const { wrapper } = createQueryTestHarness();
     mockFetch.mockResolvedValue(

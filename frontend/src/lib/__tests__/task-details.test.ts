@@ -1,12 +1,17 @@
 import { createMockTaskJournalRef } from '@/components/journals/test-helpers';
 import type { ListTaskDue } from '@/lib/list-task-due';
 import {
+  canLeaveList,
   detailsFormValues,
   dueJournalOption,
+  removalLeavesLapsed,
   taskDetailsChanges,
+  taskListRelocation,
   type TaskDetailsValues,
+  type TaskPlacement,
 } from '@/lib/task-details';
 import { createMockListTaskRead, createMockTaskRead } from '@/test-utils/tasks';
+import { TaskStatus } from '@/types/tasks';
 
 const HUT_TRIP = createMockTaskJournalRef({
   id: 5,
@@ -30,8 +35,18 @@ const CLUB_NIGHT_OPTION = {
   cancelled: false,
 };
 
+const ON_PACKING: TaskPlacement = { kind: 'existing', listId: '7' };
+const ON_GROCERIES: TaskPlacement = { kind: 'existing', listId: '8' };
+const NO_LIST: TaskPlacement = { kind: 'none' };
+
 function values(overrides: Partial<TaskDetailsValues> = {}): TaskDetailsValues {
-  return { due: { kind: 'none' }, flagged: false, icon: null, ...overrides };
+  return {
+    list: ON_PACKING,
+    due: { kind: 'none' },
+    flagged: false,
+    icon: null,
+    ...overrides,
+  };
 }
 
 const ON_A_DAY: ListTaskDue = { kind: 'date', day: '2030-02-14' };
@@ -83,7 +98,15 @@ describe('detailsFormValues', () => {
       due_journal: HUT_TRIP,
     });
 
-    expect(detailsFormValues(task.attributes).due).toEqual({ kind: 'none' });
+    expect(detailsFormValues(task.attributes)).toEqual(
+      values({ list: NO_LIST })
+    );
+  });
+
+  it('opens a list task on its list', () => {
+    const task = createMockListTaskRead({ task_list_id: 8 });
+
+    expect(detailsFormValues(task.attributes).list).toEqual(ON_GROCERIES);
   });
 });
 
@@ -91,58 +114,56 @@ describe('taskDetailsChanges', () => {
   it('names nothing when nothing changed', () => {
     const opened = values({ due: ON_A_DAY, flagged: true, icon: 'tent' });
 
-    expect(taskDetailsChanges(opened, { ...opened }, true)).toBeNull();
+    expect(taskDetailsChanges(opened, { ...opened })).toBeNull();
   });
 
   it('names the flag alone', () => {
-    expect(
-      taskDetailsChanges(values(), values({ flagged: true }), true)
-    ).toEqual({ flagged: true });
+    expect(taskDetailsChanges(values(), values({ flagged: true }))).toEqual({
+      flagged: true,
+    });
   });
 
   it('names an icon set, and an icon cleared as null', () => {
-    expect(
-      taskDetailsChanges(values(), values({ icon: 'tent' }), true)
-    ).toEqual({ icon: 'tent' });
-    expect(
-      taskDetailsChanges(values({ icon: 'tent' }), values(), true)
-    ).toEqual({ icon: null });
+    expect(taskDetailsChanges(values(), values({ icon: 'tent' }))).toEqual({
+      icon: 'tent',
+    });
+    expect(taskDetailsChanges(values({ icon: 'tent' }), values())).toEqual({
+      icon: null,
+    });
   });
 
   it('names a day set on an undated task', () => {
-    expect(
-      taskDetailsChanges(values(), values({ due: ON_A_DAY }), true)
-    ).toEqual({ due_date: '2030-02-14' });
+    expect(taskDetailsChanges(values(), values({ due: ON_A_DAY }))).toEqual({
+      due_date: '2030-02-14',
+    });
   });
 
   it('names a day moved to another day', () => {
     expect(
       taskDetailsChanges(
         values({ due: ON_A_DAY }),
-        values({ due: { kind: 'date', day: '2030-02-20' } }),
-        true
+        values({ due: { kind: 'date', day: '2030-02-20' } })
       )
     ).toEqual({ due_date: '2030-02-20' });
   });
 
   it('clears a day with a null date', () => {
-    expect(
-      taskDetailsChanges(values({ due: ON_A_DAY }), values(), true)
-    ).toEqual({ due_date: null });
+    expect(taskDetailsChanges(values({ due: ON_A_DAY }), values())).toEqual({
+      due_date: null,
+    });
   });
 
   it('clears a journal with a null journal', () => {
-    expect(
-      taskDetailsChanges(values({ due: IN_HUT_TRIP }), values(), true)
-    ).toEqual({ due_journal_id: null });
+    expect(taskDetailsChanges(values({ due: IN_HUT_TRIP }), values())).toEqual({
+      due_journal_id: null,
+    });
   });
 
   it('names only the journal when a day becomes a journal', () => {
     expect(
       taskDetailsChanges(
         values({ due: ON_A_DAY }),
-        values({ due: { kind: 'journal', journal: CLUB_NIGHT_OPTION } }),
-        true
+        values({ due: { kind: 'journal', journal: CLUB_NIGHT_OPTION } })
       )
     ).toEqual({ due_journal_id: 9 });
   });
@@ -151,8 +172,7 @@ describe('taskDetailsChanges', () => {
     expect(
       taskDetailsChanges(
         values({ due: IN_HUT_TRIP }),
-        values({ due: ON_A_DAY }),
-        true
+        values({ due: ON_A_DAY })
       )
     ).toEqual({ due_date: '2030-02-14' });
   });
@@ -161,8 +181,7 @@ describe('taskDetailsChanges', () => {
     expect(
       taskDetailsChanges(
         values({ due: IN_HUT_TRIP }),
-        values({ due: { kind: 'journal', journal: { ...HUT_TRIP_OPTION } } }),
-        true
+        values({ due: { kind: 'journal', journal: { ...HUT_TRIP_OPTION } } })
       )
     ).toBeNull();
   });
@@ -171,22 +190,169 @@ describe('taskDetailsChanges', () => {
     expect(
       taskDetailsChanges(
         values(),
-        values({ due: ON_A_DAY, flagged: true, icon: 'tent' }),
-        true
+        values({ due: ON_A_DAY, flagged: true, icon: 'tent' })
       )
     ).toEqual({ due_date: '2030-02-14', flagged: true, icon: 'tent' });
   });
 
   it('never names a due on a journal-only task', () => {
+    const opened = values({ list: NO_LIST });
+
+    expect(
+      taskDetailsChanges(opened, { ...opened, due: ON_A_DAY, flagged: true })
+    ).toEqual({ flagged: true });
+    expect(taskDetailsChanges(opened, { ...opened, due: ON_A_DAY })).toBeNull();
+  });
+
+  it('never names a due for a journal-only task going onto a list', () => {
+    expect(
+      taskDetailsChanges(
+        values({ list: NO_LIST }),
+        values({ list: ON_PACKING, due: ON_A_DAY })
+      )
+    ).toBeNull();
+  });
+
+  it.each<[string, ListTaskDue, ListTaskDue]>([
+    ['a day set', { kind: 'none' }, ON_A_DAY],
+    ['a journal set', ON_A_DAY, IN_HUT_TRIP],
+    ['a due cleared', IN_HUT_TRIP, { kind: 'none' }],
+  ])('drops %s when the task leaves its list', (_case, openedDue, due) => {
+    expect(
+      taskDetailsChanges(
+        values({ due: openedDue }),
+        values({ list: NO_LIST, due, icon: 'tent' })
+      )
+    ).toEqual({ icon: 'tent' });
+  });
+
+  it('keeps the due when the task moves to another list', () => {
     expect(
       taskDetailsChanges(
         values(),
-        values({ due: ON_A_DAY, flagged: true }),
-        false
+        values({ list: ON_GROCERIES, due: ON_A_DAY, flagged: true })
       )
-    ).toEqual({ flagged: true });
+    ).toEqual({ due_date: '2030-02-14', flagged: true });
+  });
+});
+
+describe('taskListRelocation', () => {
+  it.each<[string, TaskPlacement]>([
+    ['on its list', ON_PACKING],
+    ['on no list', NO_LIST],
+  ])('asks for nothing for a task left %s', (_case, list) => {
     expect(
-      taskDetailsChanges(values(), values({ due: ON_A_DAY }), false)
+      taskListRelocation(values({ list }), values({ list: { ...list } }))
     ).toBeNull();
+  });
+
+  it('moves a task to another list', () => {
+    expect(
+      taskListRelocation(values(), values({ list: ON_GROCERIES }))
+    ).toEqual({ kind: 'move', taskListId: '8' });
+  });
+
+  it('puts a journal-only task on a list', () => {
+    expect(
+      taskListRelocation(
+        values({ list: NO_LIST }),
+        values({ list: ON_PACKING })
+      )
+    ).toEqual({ kind: 'move', taskListId: '7' });
+  });
+
+  it('removes a task from its list', () => {
+    expect(taskListRelocation(values(), values({ list: NO_LIST }))).toEqual({
+      kind: 'remove',
+    });
+  });
+});
+
+const CREATED_IN = createMockTaskJournalRef({ id: 3, title: 'Planning' });
+
+describe('canLeaveList', () => {
+  it('lets a list task holding both journals leave', () => {
+    const task = createMockListTaskRead({
+      creating_journal_id: 3,
+      creating_journal: CREATED_IN,
+      due_journal_id: 5,
+      due_journal: HUT_TRIP,
+    });
+
+    expect(canLeaveList(task.attributes)).toBe(true);
+  });
+
+  it.each([
+    [
+      'only a creating journal',
+      createMockListTaskRead({
+        creating_journal_id: 3,
+        creating_journal: CREATED_IN,
+      }),
+    ],
+    [
+      'only a due journal',
+      createMockListTaskRead({ due_journal_id: 5, due_journal: HUT_TRIP }),
+    ],
+    [
+      'a date and no journals',
+      createMockListTaskRead({ due_date: '2030-02-14' }),
+    ],
+    [
+      'no list',
+      createMockTaskRead({
+        creating_journal_id: 3,
+        creating_journal: CREATED_IN,
+        due_journal_id: 5,
+        due_journal: HUT_TRIP,
+      }),
+    ],
+  ])('keeps a task with %s', (_case, task) => {
+    expect(canLeaveList(task.attributes)).toBe(false);
+  });
+});
+
+describe('removalLeavesLapsed', () => {
+  const removable = (overrides: Parameters<typeof createMockListTaskRead>[0]) =>
+    createMockListTaskRead({
+      creating_journal_id: 3,
+      creating_journal: CREATED_IN,
+      due_journal_id: 5,
+      due_journal: HUT_TRIP,
+      ...overrides,
+    }).attributes;
+
+  it('warns for an open task whose due journal has ended', () => {
+    expect(
+      removalLeavesLapsed(removable({ overdue: true }), TaskStatus.NOT_DONE)
+    ).toBe(true);
+  });
+
+  it('warns for an open task whose due journal is cancelled', () => {
+    expect(
+      removalLeavesLapsed(
+        removable({ due_journal: { ...HUT_TRIP, cancelled: true } }),
+        TaskStatus.NOT_DONE
+      )
+    ).toBe(true);
+  });
+
+  it('does not warn for a due journal still ahead', () => {
+    expect(removalLeavesLapsed(removable({}), TaskStatus.NOT_DONE)).toBe(false);
+  });
+
+  it('does not warn for a done task', () => {
+    expect(
+      removalLeavesLapsed(
+        removable({ status: TaskStatus.DONE, overdue: false }),
+        TaskStatus.DONE
+      )
+    ).toBe(false);
+  });
+
+  it('does not warn for a task being cancelled as it leaves', () => {
+    expect(
+      removalLeavesLapsed(removable({ overdue: true }), TaskStatus.CANCELLED)
+    ).toBe(false);
   });
 });

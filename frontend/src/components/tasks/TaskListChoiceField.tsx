@@ -1,9 +1,12 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   FormControl,
+  FormDescription,
   FormItem,
   FormLabel,
   FormMessage,
@@ -17,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import type { TaskPlacement } from '@/lib/task-details';
 
 /** A list the task can go on. */
 export interface ListOption {
@@ -72,26 +76,147 @@ export function TaskListChoiceField({
   onRetryLoad,
 }: TaskListChoiceFieldProps) {
   const nameInputId = newListNameInputId(inputId);
+
+  return (
+    <ListSelectField
+      inputId={inputId}
+      lists={lists}
+      selected={selectValue(value)}
+      onSelect={next =>
+        onChange(
+          next === NEW_LIST
+            ? { kind: 'new', name: '' }
+            : { kind: 'existing', listId: next }
+        )
+      }
+      disabled={disabled}
+      placeholder='Choose a list'
+      lastItem={<SelectItem value={NEW_LIST}>New list…</SelectItem>}
+      {...(onRetryLoad ? { onRetryLoad } : {})}
+    >
+      {value?.kind === 'new' && (
+        <>
+          <label htmlFor={nameInputId} className='sr-only'>
+            New list name
+          </label>
+          <NewListNameInput
+            id={nameInputId}
+            name={value.name}
+            onChange={name => onChange({ kind: 'new', name })}
+            disabled={disabled}
+          />
+        </>
+      )}
+    </ListSelectField>
+  );
+}
+
+/** The Select value meaning "No list": list ids are numeric, so it cannot collide. */
+const NO_LIST = 'none';
+
+export interface TaskPlacementFieldProps {
+  readonly inputId: string;
+  /** The lists offered, in order; `undefined` while they load. */
+  readonly lists: readonly ListOption[] | undefined;
+  readonly value: TaskPlacement;
+  readonly onChange: (placement: TaskPlacement) => void;
+  readonly disabled: boolean;
+  /** Whether "No list" can be chosen. It is always shown while it is the value. */
+  readonly canLeave: boolean;
+  /** Why a task on a list cannot leave it, shown under the Select. */
+  readonly leaveHint?: string;
+  readonly onRetryLoad?: () => void;
+}
+
+/**
+ * Where a task lives: a Select of the user's lists ending in
+ * "No list (journal task)", which is offered when the task may leave its list
+ * and shown, disabled, while the task is on none. Rendered inside a
+ * `FormField` whose value it is.
+ */
+export function TaskPlacementField({
+  inputId,
+  lists,
+  value,
+  onChange,
+  disabled,
+  canLeave,
+  leaveHint,
+  onRetryLoad,
+}: TaskPlacementFieldProps) {
+  const showNoList =
+    canLeave || leaveHint !== undefined || value.kind === 'none';
+
+  return (
+    <ListSelectField
+      inputId={inputId}
+      lists={lists}
+      selected={value.kind === 'none' ? NO_LIST : value.listId}
+      onSelect={next =>
+        onChange(
+          next === NO_LIST
+            ? { kind: 'none' }
+            : { kind: 'existing', listId: next }
+        )
+      }
+      disabled={disabled}
+      placeholder='Choose a list'
+      {...(showNoList
+        ? {
+            lastItem: (
+              <SelectItem value={NO_LIST} disabled={!canLeave}>
+                No list (journal task)
+              </SelectItem>
+            ),
+          }
+        : {})}
+      {...(onRetryLoad ? { onRetryLoad } : {})}
+    >
+      {leaveHint && <FormDescription>{leaveHint}</FormDescription>}
+    </ListSelectField>
+  );
+}
+
+/**
+ * The labelled Select both list fields share: the lists, then an optional
+ * last item after a separator, a retry for a failed listing, and whatever
+ * the field shows below it.
+ */
+function ListSelectField({
+  inputId,
+  lists,
+  selected,
+  onSelect,
+  disabled,
+  placeholder,
+  lastItem,
+  onRetryLoad,
+  children,
+}: {
+  readonly inputId: string;
+  readonly lists: readonly ListOption[] | undefined;
+  readonly selected: string;
+  readonly onSelect: (value: string) => void;
+  readonly disabled: boolean;
+  readonly placeholder: string;
+  readonly lastItem?: ReactNode;
+  readonly onRetryLoad?: () => void;
+  readonly children?: ReactNode;
+}) {
   const loading = lists === undefined;
 
   return (
     <FormItem>
       <FormLabel htmlFor={inputId}>List</FormLabel>
       <Select
-        value={selectValue(value)}
-        onValueChange={next =>
-          onChange(
-            next === NEW_LIST
-              ? { kind: 'new', name: '' }
-              : { kind: 'existing', listId: next }
-          )
-        }
+        value={selected}
+        onValueChange={onSelect}
         disabled={disabled || loading}
       >
         <FormControl>
           <SelectTrigger id={inputId} className='h-11 w-full md:h-9'>
             <SelectValue
-              placeholder={loading ? 'Loading lists…' : 'Choose a list'}
+              placeholder={loading ? 'Loading lists…' : placeholder}
             />
           </SelectTrigger>
         </FormControl>
@@ -101,8 +226,8 @@ export function TaskListChoiceField({
               {list.name}
             </SelectItem>
           ))}
-          {lists && lists.length > 0 && <SelectSeparator />}
-          <SelectItem value={NEW_LIST}>New list…</SelectItem>
+          {lastItem && lists && lists.length > 0 && <SelectSeparator />}
+          {lastItem}
         </SelectContent>
       </Select>
       {onRetryLoad && (
@@ -119,19 +244,7 @@ export function TaskListChoiceField({
           </Button>
         </p>
       )}
-      {value?.kind === 'new' && (
-        <>
-          <label htmlFor={nameInputId} className='sr-only'>
-            New list name
-          </label>
-          <NewListNameInput
-            id={nameInputId}
-            name={value.name}
-            onChange={name => onChange({ kind: 'new', name })}
-            disabled={disabled}
-          />
-        </>
-      )}
+      {children}
       <FormMessage />
     </FormItem>
   );

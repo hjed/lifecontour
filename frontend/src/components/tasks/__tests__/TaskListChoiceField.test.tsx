@@ -9,8 +9,11 @@ import { useForm } from 'react-hook-form';
 
 import { Form, FormField } from '@/components/ui/form';
 
+import type { TaskPlacement } from '@/lib/task-details';
+
 import {
   TaskListChoiceField,
+  TaskPlacementField,
   type ListChoice,
   type ListOption,
 } from '../TaskListChoiceField';
@@ -179,6 +182,128 @@ describe('TaskListChoiceField', () => {
     expect(screen.getByLabelText('New list name')).toHaveAttribute(
       'aria-describedby',
       message.id
+    );
+  });
+});
+
+function PlacementHarness({
+  initial,
+  canLeave,
+  leaveHint,
+  onPlacement,
+}: {
+  readonly initial: TaskPlacement;
+  readonly canLeave: boolean;
+  readonly leaveHint?: string;
+  readonly onPlacement?: (placement: TaskPlacement) => void;
+}) {
+  const form = useForm<{ list: TaskPlacement }>({
+    defaultValues: { list: initial },
+  });
+  return (
+    <Form {...form}>
+      <FormField
+        control={form.control}
+        name='list'
+        render={({ field }) => (
+          <TaskPlacementField
+            inputId='list'
+            lists={LISTS}
+            value={field.value}
+            onChange={placement => {
+              field.onChange(placement);
+              onPlacement?.(placement);
+            }}
+            disabled={false}
+            canLeave={canLeave}
+            {...(leaveHint ? { leaveHint } : {})}
+          />
+        )}
+      />
+    </Form>
+  );
+}
+
+describe('TaskPlacementField', () => {
+  const ON_PACKING: TaskPlacement = { kind: 'existing', listId: '3' };
+
+  it('offers the lists, then No list, and no New list…', async () => {
+    const user = userEvent.setup();
+    const onPlacement = jest.fn();
+    render(
+      <PlacementHarness
+        initial={ON_PACKING}
+        canLeave
+        onPlacement={onPlacement}
+      />
+    );
+
+    await user.click(screen.getByRole('combobox', { name: 'List' }));
+    expect(
+      screen.getAllByRole('option').map(option => option.textContent)
+    ).toEqual(['Packing', 'Errands', 'No list (journal task)']);
+
+    await user.click(
+      screen.getByRole('option', { name: 'No list (journal task)' })
+    );
+    expect(onPlacement).toHaveBeenLastCalledWith({ kind: 'none' });
+  });
+
+  it('reports another list chosen', async () => {
+    const user = userEvent.setup();
+    const onPlacement = jest.fn();
+    render(
+      <PlacementHarness
+        initial={ON_PACKING}
+        canLeave
+        onPlacement={onPlacement}
+      />
+    );
+
+    await user.click(screen.getByRole('combobox', { name: 'List' }));
+    await user.click(screen.getByRole('option', { name: 'Errands' }));
+
+    expect(onPlacement).toHaveBeenLastCalledWith({
+      kind: 'existing',
+      listId: '7',
+    });
+  });
+
+  it('shows No list, disabled, with why, for a task that cannot leave', async () => {
+    const user = userEvent.setup();
+    render(
+      <PlacementHarness
+        initial={ON_PACKING}
+        canLeave={false}
+        leaveHint='Needs both a creating and a due journal'
+      />
+    );
+
+    const trigger = screen.getByRole('combobox', { name: 'List' });
+    const hint = screen.getByText('Needs both a creating and a due journal');
+    expect(trigger.getAttribute('aria-describedby')).toContain(hint.id);
+
+    await user.click(trigger);
+    expect(
+      screen.getByRole('option', { name: 'No list (journal task)' })
+    ).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('leaves No list out for a task on a list it has no way to leave', async () => {
+    const user = userEvent.setup();
+    render(<PlacementHarness initial={ON_PACKING} canLeave={false} />);
+
+    await user.click(screen.getByRole('combobox', { name: 'List' }));
+    expect(
+      screen.getAllByRole('option').map(option => option.textContent)
+    ).toEqual(['Packing', 'Errands']);
+  });
+
+  it('names No list as a journal-only task’s list', () => {
+    render(<PlacementHarness initial={{ kind: 'none' }} canLeave={false} />);
+
+    expect(screen.getByRole('combobox', { name: 'List' })).toHaveTextContent(
+      'No list (journal task)'
     );
   });
 });

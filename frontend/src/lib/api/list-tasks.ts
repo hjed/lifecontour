@@ -511,9 +511,9 @@ export function useMoveTaskToList() {
  * otherwise).
  *
  * Answers with the task's **read model**, which is stored and returned: its
- * `lapsed` says whether the task is lapsed the moment it leaves. Warning the
- * user *before* confirming is the caller's, from the due journal's date it
- * already shows.
+ * `lapsed` says whether the task is lapsed the moment it leaves, and the toast
+ * says so. Warning the user *before* confirming is the caller's
+ * (`removalLeavesLapsed`).
  */
 export function useRemoveTaskFromList() {
   const queryClient = useQueryClient();
@@ -533,7 +533,11 @@ export function useRemoveTaskFromList() {
       ) {
         queryClient.setQueryData(taskKeys.detail(taskId), answer);
       }
-      toast.success(SUCCESS_MESSAGES.TASK_REMOVED_FROM_LIST);
+      toast.success(
+        answer.data.attributes.lapsed
+          ? SUCCESS_MESSAGES.TASK_REMOVED_FROM_LIST_LAPSED
+          : SUCCESS_MESSAGES.TASK_REMOVED_FROM_LIST
+      );
     },
     onError: reportFailure,
     onSettled: (_data, _error, taskId) => {
