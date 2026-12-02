@@ -3800,6 +3800,12 @@ No E2E: no UI.
     - `archivedListsSummary`.
   - `ArchivedTaskListSummaryResource` (`archived_at: string`) is typed at `useArchivedTaskLists`' fetch.
   - `useRowFocusHandOff` takes a `RowFocus` (`idAttribute`, `target`; `TASK_ROW_FOCUS` by default), and `useFocusAfterRead` moved out of `TaskListCompletedTasks` into `hooks/` with the same `RowFocus`.
+- **Layer 3a (the archived page's rendering and filter, not yet routed):** `ArchivedTaskLists`:
+  - the breadcrumb Home › Tasks › *Archived lists*, an `h1` and the count;
+  - a `role="search"` filter, debounced 300ms;
+  - month `section`s named by their `h2`;
+  - `ArchivedTaskListRow` (icon, name link, note);
+  - the loading, failure (*Try again*), empty and filtered-empty states.
 
 #### Phase 14: Archive and delete from the list header
 
