@@ -937,11 +937,19 @@ test.describe('Tasks overview', () => {
 
       await page.goto('/');
       await expect(page.getByTestId('home-dashboard-ready')).toBeVisible();
-      await page
+      const allLists = page
         .getByTestId('tasks-card')
-        .getByRole('link', { name: 'All lists' })
-        .click();
-      await expect(page).toHaveURL(/\/tasks$/);
+        .getByRole('link', { name: 'All lists' });
+      // The dashboard's cards fill in after the ready marker shows, moving
+      // the link under the pointer. Repeated only while still on the
+      // dashboard, so a click lost to that shift is retried and a landed one
+      // is never sent twice.
+      await expect(async () => {
+        if (new URL(page.url()).pathname === '/') {
+          await allLists.click({ timeout: 2_000 });
+        }
+        await expect(page).toHaveURL(/\/tasks$/, { timeout: 3_000 });
+      }).toPass({ timeout: 15_000 });
       await expect(
         page.getByRole('heading', { level: 1, name: 'Tasks' })
       ).toBeVisible();
