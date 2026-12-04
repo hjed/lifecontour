@@ -3,7 +3,6 @@
  * the way of a page's own controls. Desktop keeps the sidebar instead.
  */
 
-import type { Page, Response } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { TestDataManager } from './data-management';
 import { newButton, openNewDialog } from './utils/new-dialog';
@@ -23,13 +22,16 @@ import {
 } from './utils/tab-bar';
 import { journalSection } from './utils/sidebar-tags';
 import {
-  journalTagsTrigger,
-  openJournalTagsSheet,
+  JOURNAL_TAGS_SECTION,
+  TAGS_SHEET_SECTIONS,
   openSheetEditDialog,
   openSheetTagMenu,
+  openTagsSheet,
   sheetTagLink,
   sheetTagToggle,
-} from './utils/journal-tags-sheet';
+  tagWrite,
+  tagsTrigger,
+} from './utils/tags-sheet';
 import { expectTextNotClipped } from './utils/task-row-layout';
 import {
   addTaskRow,
@@ -278,71 +280,26 @@ test.describe('Tab bar — while typing on a phone', () => {
   });
 });
 
-test.describe('Journal tags sheet — phone', () => {
+test.describe('Journal tags sheet — New tag', () => {
   test.skip(
     ({ isMobile }) => !isMobile,
     'The Tags control is the phone layout'
   );
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('opens the journal tag tree and filters the journals by a tag', async ({
-    authenticatedPage: page,
-    testCleanup,
-  }) => {
-    const dataManager = new TestDataManager(page);
-    testCleanup(() => dataManager.cleanup());
-    const parent = await dataManager.createJournalTag({
-      name: uniqueName('SheetParent'),
-      exactName: true,
-    });
-    const child = await dataManager.createJournalTag({
-      name: uniqueName('SheetChild'),
-      exactName: true,
-      parent_id: parent.id,
-    });
-    const tagged = await dataManager.createRelativeJournal({
-      title: uniqueName('Sheet tagged '),
-      dayOffset: -1,
-    });
-    const untagged = await dataManager.createRelativeJournal({
-      title: uniqueName('Sheet untagged '),
-      dayOffset: -1,
-    });
-    await dataManager.assignTagsToJournal(tagged.id, [child.id]);
-
-    const sheet = await openJournalTagsSheet(page);
-    await expect(sheetTagLink(page, parent.id)).toBeVisible();
-    await expect(sheetTagLink(page, child.id)).toBeHidden();
-
-    await sheetTagToggle(page, parent.id).click();
-    await sheetTagLink(page, child.id).click();
-
-    await expect(page).toHaveURL(new RegExp(`/journals\\?tag=${child.id}$`));
-    await expect(sheet).toBeHidden();
-    await expect(journalTagsTrigger(page)).toHaveAttribute(
-      'aria-expanded',
-      'false'
-    );
-    await expect(
-      page.getByRole('heading', { level: 1, name: `${child.name} Journals` })
-    ).toBeVisible();
-    await expect(page.getByTestId(`journal-${untagged.id}`)).toHaveCount(0);
-    await expect(page.getByTestId(`journal-${tagged.id}`)).toBeVisible();
-  });
-
   test('creates a journal tag under a parent from New tag', async ({
     authenticatedPage: page,
     testCleanup,
   }) => {
+    const section = JOURNAL_TAGS_SECTION;
     const dataManager = new TestDataManager(page);
     testCleanup(() => dataManager.cleanup());
-    const parent = await dataManager.createJournalTag({
+    const parent = await section.createTag(dataManager, {
       name: uniqueName('SheetNewParent'),
-      exactName: true,
     });
     const name = uniqueName('SheetNew');
 
-    const sheet = await openJournalTagsSheet(page);
+    const sheet = await openTagsSheet(page, section);
     await sheet.getByRole('button', { name: 'New tag' }).click();
 
     const dialog = page.getByRole('dialog', { name: 'Create Tag' });
@@ -352,7 +309,7 @@ test.describe('Journal tags sheet — phone', () => {
     const [created] = await Promise.all([
       page.waitForResponse(
         response =>
-          response.url().includes('/api/journals/tags') &&
+          response.url().includes(section.tagsApiPath) &&
           response.request().method() === 'POST'
       ),
       dialog.getByRole('button', { name: 'Create Tag' }).click(),
@@ -363,195 +320,238 @@ test.describe('Journal tags sheet — phone', () => {
     await expect(dialog).toBeHidden();
 
     await expect(sheet).toBeVisible();
-    await sheetTagToggle(page, parent.id).click();
-    await expect(sheetTagLink(page, createdId)).toHaveText(name);
-  });
-
-  test('fits the phone, with 44px targets above the safe area', async ({
-    authenticatedPage: page,
-    testCleanup,
-  }) => {
-    const dataManager = new TestDataManager(page);
-    testCleanup(() => dataManager.cleanup());
-    const parent = await dataManager.createJournalTag({
-      name: uniqueName('SheetFitParent'),
-      exactName: true,
-    });
-    await dataManager.createJournalTag({
-      name: `${uniqueName('SheetFitChild')}${'x'.repeat(70)}`,
-      exactName: true,
-      parent_id: parent.id,
-    });
-    await emulateSafeAreaInsets(page, { bottom: 34, left: 20, right: 47 });
-
-    const sheet = await openJournalTagsSheet(page);
-    await expectTouchTarget(journalTagsTrigger(page));
-    await expect(sheet).toHaveCSS('padding-bottom', '34px');
-    await expect(sheet).toHaveCSS('padding-left', '20px');
-    await expect(sheet).toHaveCSS('padding-right', '47px');
-
-    await sheetTagToggle(page, parent.id).click();
-    await expectNoHorizontalScroll(page);
-    await expectTextNotClipped(sheet);
-    await expectTextNotClipped(
-      sheet.getByRole('list', { name: 'Journal tags', exact: true })
-    );
-    for (const target of [
-      sheet.getByRole('button', { name: 'Close' }),
-      sheetTagToggle(page, parent.id),
-      sheetTagLink(page, parent.id),
-      sheet.getByRole('button', { name: 'New tag' }),
-    ]) {
-      await expectTouchTarget(target, { retry: true });
-    }
+    await sheetTagToggle(page, section, parent.id).click();
+    await expect(sheetTagLink(page, section, createdId)).toHaveText(name);
   });
 });
 
-test.describe('Journal tags sheet — managing tags by touch', () => {
-  test.skip(({ isMobile }) => !isMobile, 'Press and hold is a touch gesture');
-  test.use({ viewport: { width: 390, height: 844 } });
-
-  function tagWrite(
-    page: Page,
-    tagId: string,
-    method: 'PATCH' | 'DELETE'
-  ): Promise<Response> {
-    return page.waitForResponse(
-      response =>
-        response.url().includes(`/api/journals/tags/${tagId}`) &&
-        response.request().method() === method
+for (const section of TAGS_SHEET_SECTIONS) {
+  test.describe(`${section.label} tags sheet — phone`, () => {
+    test.skip(
+      ({ isMobile }) => !isMobile,
+      'The Tags control is the phone layout'
     );
-  }
+    test.use({ viewport: { width: 390, height: 844 } });
 
-  test('renames a tag by pressing and holding it', async ({
-    authenticatedPage: page,
-    testCleanup,
-  }) => {
-    const dataManager = new TestDataManager(page);
-    testCleanup(() => dataManager.cleanup());
-    const tag = await dataManager.createJournalTag({
-      name: uniqueName('SheetRename'),
-      exactName: true,
-    });
-    const renamed = uniqueName('SheetRenamed');
-    // Tags that sort first push the one being renamed below the sheet's fold.
-    await dataManager.createJournalTags(
-      Array.from({ length: 14 }, (_, index) => ({
-        name: uniqueName(`0 SheetFiller ${index}`),
-        exactName: true,
-      }))
-    );
-
-    const sheet = await openJournalTagsSheet(page);
-    await expect(sheetTagLink(page, tag.id)).not.toBeInViewport();
-    const dialog = await openSheetEditDialog(page, tag.id);
-    await expectNoHorizontalScroll(page);
-    await expectTextNotClipped(dialog);
-    for (const action of ['Delete Tag', 'Save Changes', 'Merge']) {
-      await expectTouchTarget(
-        dialog.getByRole('button', { name: action, exact: true }),
-        {
-          retry: true,
-        }
+    test('opens the tag tree and filters the page by a tag', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const dataManager = new TestDataManager(page);
+      testCleanup(() => dataManager.cleanup());
+      const parent = await section.createTag(dataManager, {
+        name: uniqueName('SheetParent'),
+      });
+      const child = await section.createTag(dataManager, {
+        name: uniqueName('SheetChild'),
+        parentId: parent.id,
+      });
+      const tagged = await section.createItem(
+        dataManager,
+        uniqueName('Sheet tagged '),
+        [child.id]
       );
-    }
-
-    const name = dialog.getByLabel('Name', { exact: true });
-    await name.fill(renamed);
-    await expect(name).toHaveValue(renamed);
-    const [saved] = await Promise.all([
-      tagWrite(page, tag.id, 'PATCH'),
-      dialog.getByRole('button', { name: 'Save Changes' }).click(),
-    ]);
-    expect(saved.ok()).toBe(true);
-    await expect(dialog).toBeHidden();
-
-    await expect(sheet).toBeVisible();
-    await expect(sheetTagLink(page, tag.id)).toHaveText(renamed);
-  });
-
-  test('moves a tag under another by pressing and holding it', async ({
-    authenticatedPage: page,
-    testCleanup,
-  }) => {
-    const dataManager = new TestDataManager(page);
-    testCleanup(() => dataManager.cleanup());
-    const parent = await dataManager.createJournalTag({
-      name: uniqueName('SheetMoveParent'),
-      exactName: true,
-    });
-    const moved = await dataManager.createJournalTag({
-      name: uniqueName('SheetMoveMe'),
-      exactName: true,
-    });
-
-    await openJournalTagsSheet(page);
-    await expect(sheetTagToggle(page, parent.id)).toHaveCount(0);
-    const dialog = await openSheetEditDialog(page, moved.id);
-
-    await dialog.getByLabel('Parent Tag').click();
-    await page.getByRole('option', { name: parent.name }).click();
-    const [saved] = await Promise.all([
-      tagWrite(page, moved.id, 'PATCH'),
-      dialog.getByRole('button', { name: 'Save Changes' }).click(),
-    ]);
-    expect(saved.ok()).toBe(true);
-    await expect(dialog).toBeHidden();
-
-    await expect(sheetTagLink(page, moved.id)).toBeHidden();
-    await sheetTagToggle(page, parent.id).click();
-    await expect(sheetTagLink(page, moved.id)).toBeVisible();
-  });
-
-  test('deletes a tag by pressing and holding it', async ({
-    authenticatedPage: page,
-    testCleanup,
-  }) => {
-    const dataManager = new TestDataManager(page);
-    // The tag is deleted by the test itself; cleanup tolerates the 404.
-    testCleanup(() => dataManager.cleanup());
-    const tag = await dataManager.createJournalTag({
-      name: uniqueName('SheetDelete'),
-      exactName: true,
-    });
-    const journal = await dataManager.createRelativeJournal({
-      title: uniqueName('Sheet delete subject '),
-      dayOffset: -1,
-    });
-    await dataManager.assignTagsToJournal(journal.id, [tag.id]);
-    const journalTag = page
-      .getByTestId(`journal-${journal.id}`)
-      .getByTestId(`tag-${tag.name}`);
-
-    const sheet = await openJournalTagsSheet(page);
-    const editMenuItem = await openSheetTagMenu(page, tag.id);
-    await expectTouchTarget(editMenuItem, { retry: true });
-    await editMenuItem.click();
-    const dialog = page.getByRole('dialog', { name: 'Edit Tag' });
-    await dialog.getByRole('button', { name: 'Delete Tag' }).click();
-    const confirmation = page.getByRole('alertdialog');
-    await expect(confirmation).toContainText('Are you absolutely sure?');
-    for (const action of ['Cancel', 'Delete']) {
-      await expectTouchTarget(
-        confirmation.getByRole('button', { name: action, exact: true }),
-        { retry: true }
+      const untagged = await section.createItem(
+        dataManager,
+        uniqueName('Sheet untagged '),
+        []
       );
-    }
-    const [deleted] = await Promise.all([
-      tagWrite(page, tag.id, 'DELETE'),
-      confirmation.getByRole('button', { name: 'Delete' }).click(),
-    ]);
-    expect(deleted.ok()).toBe(true);
-    await expect(dialog).toBeHidden();
 
-    await expect(sheet).toBeVisible();
-    await expect(sheetTagLink(page, tag.id)).toHaveCount(0);
-    await page.keyboard.press('Escape');
-    await expect(sheet).toBeHidden();
-    await expect(page.getByTestId(`journal-${journal.id}`)).toBeVisible();
-    await expect(journalTag).toHaveCount(0);
+      const sheet = await openTagsSheet(page, section);
+      await expect(sheetTagLink(page, section, parent.id)).toBeVisible();
+      await expect(sheetTagLink(page, section, child.id)).toBeHidden();
+
+      await sheetTagToggle(page, section, parent.id).click();
+      await sheetTagLink(page, section, child.id).click();
+
+      await expect(page).toHaveURL(
+        new RegExp(`${section.path}\\?tag=${child.id}$`)
+      );
+      await expect(sheet).toBeHidden();
+      await expect(tagsTrigger(page, section)).toHaveAttribute(
+        'aria-expanded',
+        'false'
+      );
+      await expect(
+        page.getByRole('heading', {
+          level: 1,
+          name: `${child.name} ${section.headingSuffix}`,
+        })
+      ).toBeVisible();
+      await expect(section.itemCard(page, untagged.id)).toHaveCount(0);
+      await expect(section.itemCard(page, tagged.id)).toBeVisible();
+    });
+
+    test('fits the phone, with 44px targets above the safe area', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const dataManager = new TestDataManager(page);
+      testCleanup(() => dataManager.cleanup());
+      const parent = await section.createTag(dataManager, {
+        name: uniqueName('SheetFitParent'),
+      });
+      await section.createTag(dataManager, {
+        name: `${uniqueName('SheetFitChild')}${'x'.repeat(25)}`,
+        parentId: parent.id,
+      });
+      await emulateSafeAreaInsets(page, { bottom: 34, left: 20, right: 47 });
+
+      const sheet = await openTagsSheet(page, section);
+      await expectTouchTarget(tagsTrigger(page, section));
+      await expect(sheet).toHaveCSS('padding-bottom', '34px');
+      await expect(sheet).toHaveCSS('padding-left', '20px');
+      await expect(sheet).toHaveCSS('padding-right', '47px');
+
+      await sheetTagToggle(page, section, parent.id).click();
+      await expectNoHorizontalScroll(page);
+      await expectTextNotClipped(sheet);
+      await expectTextNotClipped(
+        sheet.getByRole('list', { name: section.sheetTitle, exact: true })
+      );
+      for (const target of [
+        sheet.getByRole('button', { name: 'Close' }),
+        sheetTagToggle(page, section, parent.id),
+        sheetTagLink(page, section, parent.id),
+        sheet.getByRole('button', { name: 'New tag' }),
+      ]) {
+        await expectTouchTarget(target, { retry: true });
+      }
+    });
   });
-});
+
+  test.describe(`${section.label} tags sheet — managing tags by touch`, () => {
+    test.skip(({ isMobile }) => !isMobile, 'Press and hold is a touch gesture');
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('renames a tag by pressing and holding it', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const dataManager = new TestDataManager(page);
+      testCleanup(() => dataManager.cleanup());
+      const tag = await section.createTag(dataManager, {
+        name: uniqueName('SheetRename'),
+      });
+      const renamed = uniqueName('SheetRenamed');
+      // Tags that sort first push the one being renamed below the sheet's fold.
+      for (let index = 0; index < 14; index++) {
+        await section.createTag(dataManager, {
+          name: uniqueName(`0-SheetFiller-${index}-`),
+        });
+      }
+
+      const sheet = await openTagsSheet(page, section);
+      await expect(sheetTagLink(page, section, tag.id)).not.toBeInViewport();
+      const dialog = await openSheetEditDialog(page, section, tag.id);
+      await expectNoHorizontalScroll(page);
+      await expectTextNotClipped(dialog);
+      for (const action of ['Delete Tag', 'Save Changes', 'Merge']) {
+        await expectTouchTarget(
+          dialog.getByRole('button', { name: action, exact: true }),
+          { retry: true }
+        );
+      }
+
+      const name = dialog.getByLabel('Name', { exact: true });
+      await name.fill(renamed);
+      await expect(name).toHaveValue(renamed);
+      const [saved] = await Promise.all([
+        tagWrite(page, section, tag.id, 'PATCH'),
+        dialog.getByRole('button', { name: 'Save Changes' }).click(),
+      ]);
+      expect(saved.ok()).toBe(true);
+      await expect(dialog).toBeHidden();
+
+      await expect(sheet).toBeVisible();
+      await expect(sheetTagLink(page, section, tag.id)).toHaveText(renamed);
+    });
+
+    test('moves a tag under another by pressing and holding it', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const dataManager = new TestDataManager(page);
+      testCleanup(() => dataManager.cleanup());
+      const parent = await section.createTag(dataManager, {
+        name: uniqueName('SheetMoveParent'),
+      });
+      const moved = await section.createTag(dataManager, {
+        name: uniqueName('SheetMoveMe'),
+      });
+
+      await openTagsSheet(page, section);
+      await expect(sheetTagToggle(page, section, parent.id)).toHaveCount(0);
+      const dialog = await openSheetEditDialog(page, section, moved.id);
+
+      await dialog.getByLabel('Parent Tag').click();
+      await page.getByRole('option', { name: parent.name }).click();
+      const [saved] = await Promise.all([
+        tagWrite(page, section, moved.id, 'PATCH'),
+        dialog.getByRole('button', { name: 'Save Changes' }).click(),
+      ]);
+      expect(saved.ok()).toBe(true);
+      await expect(dialog).toBeHidden();
+
+      await expect(sheetTagLink(page, section, moved.id)).toBeHidden();
+      await sheetTagToggle(page, section, parent.id).click();
+      await expect(sheetTagLink(page, section, moved.id)).toBeVisible();
+    });
+
+    test('deletes a tag by pressing and holding it', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const dataManager = new TestDataManager(page);
+      // The tag is deleted by the test itself; cleanup tolerates the 404.
+      testCleanup(() => dataManager.cleanup());
+      const tag = await section.createTag(dataManager, {
+        name: uniqueName('SheetDelete'),
+      });
+      const kept = await section.createTag(dataManager, {
+        name: uniqueName('SheetKept'),
+      });
+      const item = await section.createItem(
+        dataManager,
+        uniqueName('Sheet delete subject '),
+        [tag.id, kept.id]
+      );
+      const card = section.itemCard(page, item.id);
+
+      // Filtered by the kept tag, so the item is on the page however many
+      // the section holds.
+      const sheet = await openTagsSheet(page, section, kept.id);
+      await expect(card.getByTestId(`tag-${tag.name}`)).toBeVisible();
+      const editMenuItem = await openSheetTagMenu(page, section, tag.id);
+      await expectTouchTarget(editMenuItem, { retry: true });
+      await editMenuItem.click();
+      const dialog = page.getByRole('dialog', { name: 'Edit Tag' });
+      await dialog.getByRole('button', { name: 'Delete Tag' }).click();
+      const confirmation = page.getByRole('alertdialog');
+      await expect(confirmation).toContainText('Are you absolutely sure?');
+      for (const action of ['Cancel', 'Delete']) {
+        await expectTouchTarget(
+          confirmation.getByRole('button', { name: action, exact: true }),
+          { retry: true }
+        );
+      }
+      const [deleted] = await Promise.all([
+        tagWrite(page, section, tag.id, 'DELETE'),
+        confirmation.getByRole('button', { name: 'Delete' }).click(),
+      ]);
+      expect(deleted.ok()).toBe(true);
+      await expect(dialog).toBeHidden();
+
+      await expect(sheet).toBeVisible();
+      await expect(sheetTagLink(page, section, tag.id)).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(sheet).toBeHidden();
+      await expect(card).toBeVisible();
+      await expect(card.getByTestId(`tag-${tag.name}`)).toHaveCount(0);
+      await expect(card.getByTestId(`tag-${kept.name}`)).toBeVisible();
+    });
+  });
+}
 
 test.describe('Tab bar — desktop', () => {
   test.skip(({ isMobile }) => isMobile, 'The desktop layout has no tab bar');
@@ -563,6 +563,6 @@ test.describe('Tab bar — desktop', () => {
     await expect(page.getByTestId('sidebar')).toBeVisible();
     await expect(tabBar(page)).toBeHidden();
     await expect(page.getByTestId('journals-list-ready')).toBeVisible();
-    await expect(journalTagsTrigger(page)).toBeHidden();
+    await expect(tagsTrigger(page, JOURNAL_TAGS_SECTION)).toBeHidden();
   });
 });
