@@ -28,6 +28,8 @@ import { useState } from 'react';
 import type { HistoryResource } from '@/types/history';
 import {
   taskEntryDescription,
+  taskListEntry,
+  type ActivityKind,
   type HistoryEntity,
 } from '@/lib/history-display';
 import { cn } from '@/lib/utils';
@@ -70,7 +72,7 @@ function formatFieldName(fieldName: string): string {
 function getActivityType(
   oldValue: string | null,
   newValue: string | null
-): 'created' | 'updated' | 'deleted' {
+): ActivityKind {
   if (!oldValue && newValue) return 'created';
   if (oldValue && !newValue) return 'deleted';
   return 'updated';
@@ -79,7 +81,7 @@ function getActivityType(
 /**
  * Get icon for activity type.
  */
-function getActivityIcon(type: 'created' | 'updated' | 'deleted') {
+function getActivityIcon(type: ActivityKind) {
   switch (type) {
     case 'created':
       return <PlusCircle className='text-success h-4 w-4' />;
@@ -199,7 +201,13 @@ export function ActivityItem({
     source,
     entity_label,
   } = activity.attributes;
-  const activityType = getActivityType(old_value, new_value);
+  const listEntry = taskListEntry({
+    entity_type,
+    field_name,
+    old_value,
+    new_value,
+  });
+  const activityType = listEntry?.kind ?? getActivityType(old_value, new_value);
   // Task rows carry marker and collection field names the generic wording
   // renders as "Added   Created  ". Everything else falls straight through.
   const taskDescription = taskEntryDescription(
@@ -283,14 +291,15 @@ export function ActivityItem({
       data-testid={`activity-item-${activity.id}`}
     >
       {/* Action Icon */}
-      <div className='mt-0.5 flex-shrink-0'>
+      <div className='mt-0.5 flex-shrink-0' data-activity-kind={activityType}>
         {getActivityIcon(activityType)}
       </div>
 
       {/* Content */}
       <div className='min-w-0 flex-1'>
-        <p className='text-sm'>
+        <p className='text-sm wrap-anywhere'>
           {taskDescription ??
+            listEntry?.description ??
             formatActivityDescription(
               field_name,
               old_value,

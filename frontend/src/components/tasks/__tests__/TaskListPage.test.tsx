@@ -648,6 +648,17 @@ describe('TaskListPage', () => {
       });
     }
 
+    /** Open List actions and read its items, archived or not. */
+    async function listActionItems(): Promise<(string | undefined)[]> {
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'List actions' })
+      );
+      await screen.findByRole('menu');
+      return screen
+        .getAllByRole('menuitem')
+        .map(item => item.textContent?.trim());
+    }
+
     async function expandCompleted(): Promise<void> {
       await userEvent.click(
         await screen.findByRole('button', { name: 'Completed tasks, 1' })
@@ -661,9 +672,8 @@ describe('TaskListPage', () => {
       expect(
         await screen.findByTestId('task-list-archived-notice')
       ).toHaveTextContent('Archived 2 Oct 2026.');
-      expect(
-        screen.queryByRole('button', { name: 'List actions' })
-      ).not.toBeInTheDocument();
+      expect(await listActionItems()).toEqual(['History']);
+      await userEvent.keyboard('{Escape}');
       expect(
         screen.queryByRole('textbox', { name: 'Add a task to House' })
       ).not.toBeInTheDocument();
@@ -696,9 +706,17 @@ describe('TaskListPage', () => {
         await screen.findByRole('button', { name: 'Unarchive' })
       );
 
-      expect(
-        await screen.findByRole('button', { name: 'List actions' })
-      ).toBeInTheDocument();
+      await waitFor(() =>
+        expect(
+          screen.queryByTestId('task-list-archived-notice')
+        ).not.toBeInTheDocument()
+      );
+      expect(await listActionItems()).toEqual([
+        'Rename',
+        'Change icon',
+        'History',
+      ]);
+      await userEvent.keyboard('{Escape}');
       expect(
         screen.queryByTestId('task-list-archived-notice')
       ).not.toBeInTheDocument();

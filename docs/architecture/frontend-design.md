@@ -617,6 +617,19 @@ says is a product rule a test should be able to assert without rendering.
   catches up, because an absent name is not the same as a task without one. The
   label is not repeated on a task's own feed, where the reader is looking at the
   task.
+- **A list's own rows have their own wording and icon.** `taskListEntry`
+  (same module), gated on `entity_type === 'task_list'`, returns the
+  description and the kind of icon (`ActivityKind`) together, and `ActivityItem`
+  uses both ahead of the generic path. The generic path judges a row by which
+  side is empty, so it would read and draw an archive (`archived_at` gaining an
+  instant) as a creation and an unarchive as a deletion. A list's rows read
+  *List created: “Packing”*, *Renamed from “…” to “…”*, *Icon set to Tent* /
+  *changed from Tent to Luggage* / *cleared*, *Archived*, *Unarchived*, and
+  *Linked to a journal* / *to a different journal* / *Unlinked from its
+  journal* — without the journal's id, as on a task's own rows. Only the
+  creation is drawn as one; every later row is a change. A row it has no
+  wording for falls through to the generic path. The feed's empty state calls
+  it a *list*.
 
 #### Inline status actions
 
@@ -1640,10 +1653,22 @@ reordering to it.
     `TaskListOpenTasks` then puts the cursor in the add row that has just
     appeared, unless focus has already gone somewhere else.
 - **Header actions.** `TaskListActions` is a ghost `…` button named *List
-  actions* (44px on phones, as are its items) opening a menu of *Rename* and
-  *Change icon*; archive, delete and history join it in their own phases. Both
-  items open the list form (below), on the name or on the chosen icon. The
-  trigger is not named for actions that do not exist yet.
+  actions* (44px on phones, as are its items) opening a menu of *Rename*,
+  *Change icon* and *History*; archive and delete join it in their own phases.
+  Rename and Change icon open the list form (below), on the name or on the
+  chosen icon. The trigger is not named for actions that do not exist yet.
+- **The list's history** (ITER21-002 Phase 17). *History* opens
+  `TaskListHistoryDialog`: the shared `ActivityFeed` over `useTaskListHistory`
+  with `entity='task_list'`, headerless, inside `HistoryDialog`
+  (`components/history/`), titled *History: {name}*. The dialog's content
+  mounts only while it is open, so nothing is read until it is asked for.
+  The form and the dialog are siblings of the menu, and each gives focus back
+  to the trigger as it closes (`onCloseAutoFocus`), since the item that opened
+  it has gone with the menu.
+- **An archived list keeps its menu, with History alone** (`readOnly`): its
+  history stays readable while nothing else about it can change. This
+  replaces Phase 13's "no *List actions* on an archived list" (user decision in
+  Phase 17's plan review). Archive and delete must respect `readOnly` too.
 - **Open tasks.** A section named by a visually hidden `h2`, holding a `<ul>`
   of `TaskRow`s in the list's own order. An empty list reads *No open tasks on
   this list* and offers *Add the first task*, a button that puts the cursor in

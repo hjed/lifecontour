@@ -227,6 +227,23 @@ export async function openListForm(
 }
 
 /**
+ * Open the list's history from the header and wait for the menu to have left
+ * the page, as `openListForm` does. A menu item is not a dialog trigger, so
+ * the dialog is found by its name rather than through `aria-expanded`.
+ */
+export async function openListHistory(
+  page: Page,
+  listName: string
+): Promise<Locator> {
+  const menu = await openListActions(page);
+  await menu.getByRole('menuitem', { name: 'History' }).click();
+  await expect(page.locator('[role="menu"]')).toHaveCount(0);
+  const dialog = page.getByRole('dialog', { name: `History: ${listName}` });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/**
  * The *Completed* group's toggle. Its name carries the count once the first
  * page has answered ("Completed tasks, 3"), so it is matched by its prefix.
  */

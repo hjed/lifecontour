@@ -117,6 +117,23 @@ describe('ActivityFeed (shared)', () => {
     ).toBeInTheDocument();
   });
 
+  it('renders list empty-state copy when entity is task_list', () => {
+    const useHistory = stubHook({
+      data: { data: [], meta: undefined },
+      isLoading: false,
+      error: null,
+      isFetching: false,
+    });
+
+    render(
+      <ActivityFeed entityId='7' entity='task_list' useHistory={useHistory} />
+    );
+
+    expect(
+      screen.getByText('Changes to this list will appear here')
+    ).toBeInTheDocument();
+  });
+
   it('tells each entry which feed it is being read on', async () => {
     // A contact-membership row reads one way on a task's own history and
     // another on the person's, so the feed has to pass its entity down or the

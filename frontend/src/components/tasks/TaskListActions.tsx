@@ -2,11 +2,13 @@
 
 /**
  * The list page header's actions: a menu whose Rename and Change icon open the
- * one list form, starting on the name or on the chosen icon.
+ * one list form, starting on the name or on the chosen icon, and whose History
+ * opens the list's own history. A read-only (archived) list offers History
+ * alone: its history stays readable while nothing else can change.
  *
- * The form is a sibling of the menu, not inside it, so closing the menu does
- * not unmount it. The form gives focus back to the trigger when it closes: the
- * item that opened it is gone by then.
+ * The form and the history are siblings of the menu, not inside it, so closing
+ * the menu does not unmount them. Each gives focus back to the trigger when it
+ * closes: the item that opened it is gone by then.
  */
 
 import { useRef, useState } from 'react';
@@ -16,6 +18,7 @@ import {
   TaskListFormDialog,
   type TaskListFormFocus,
 } from './TaskListFormDialog';
+import { TaskListHistoryDialog } from './TaskListHistoryDialog';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -27,12 +30,22 @@ import type { TaskListResource } from '@/types/task-lists';
 
 interface TaskListActionsProps {
   readonly list: Pick<TaskListResource, 'id' | 'attributes'>;
+  /** The list is archived: only its history is offered. */
+  readonly readOnly?: boolean;
 }
 
 const ITEM_CLASS = 'max-sm:min-h-11';
 
-export function TaskListActions({ list }: TaskListActionsProps) {
+export function TaskListActions({
+  list,
+  readOnly = false,
+}: TaskListActionsProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const returnFocus = (event: Event) => {
+    event.preventDefault();
+    triggerRef.current?.focus();
+  };
   const [form, setForm] = useState<{
     open: boolean;
     focus: TaskListFormFocus;
@@ -55,29 +68,45 @@ export function TaskListActions({ list }: TaskListActionsProps) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align='end'>
+          {!readOnly && (
+            <>
+              <DropdownMenuItem
+                className={ITEM_CLASS}
+                onSelect={() => openForm('name')}
+              >
+                Rename
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className={ITEM_CLASS}
+                onSelect={() => openForm('icon')}
+              >
+                Change icon
+              </DropdownMenuItem>
+            </>
+          )}
           <DropdownMenuItem
             className={ITEM_CLASS}
-            onSelect={() => openForm('name')}
+            onSelect={() => setHistoryOpen(true)}
           >
-            Rename
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            className={ITEM_CLASS}
-            onSelect={() => openForm('icon')}
-          >
-            Change icon
+            History
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <TaskListFormDialog
-        open={form.open}
-        onOpenChange={open => setForm(current => ({ ...current, open }))}
-        subject={{ kind: 'edit', list }}
-        initialFocus={form.focus}
-        onCloseAutoFocus={event => {
-          event.preventDefault();
-          triggerRef.current?.focus();
-        }}
+      {!readOnly && (
+        <TaskListFormDialog
+          open={form.open}
+          onOpenChange={open => setForm(current => ({ ...current, open }))}
+          subject={{ kind: 'edit', list }}
+          initialFocus={form.focus}
+          onCloseAutoFocus={returnFocus}
+        />
+      )}
+      <TaskListHistoryDialog
+        listId={list.id}
+        listName={list.attributes.name}
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        onCloseAutoFocus={returnFocus}
       />
     </>
   );
