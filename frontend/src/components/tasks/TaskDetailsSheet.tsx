@@ -1,10 +1,11 @@
 'use client';
 
 /**
- * The task details panel: a task's list, due, flag and icon, edited together
- * (the canvas's *Task details*). A Save sends one `PATCH` naming only the
- * fields that changed, then, when the list changed, the move or the removal.
- * A removal is confirmed first, saying when it will leave the task lapsed.
+ * The task details panel: a task's list, due, flag, icon and contacts, edited
+ * together (the canvas's *Task details*). A Save links and unlinks the
+ * contacts that changed, then sends one `PATCH` naming only the fields that
+ * changed, then, when the list changed, the move or the removal. A removal is
+ * confirmed first, saying when it will leave the task lapsed.
  *
  * It opens from a list task's row and from a journal task's row. A journal-only
  * task has no due here: its due journal moves by a retarget, which the journal
@@ -32,6 +33,10 @@ import {
   TaskPlacementField,
   type ListOption,
 } from '@/components/tasks/TaskListChoiceField';
+import {
+  chosenContactSchema,
+  TaskContactsField,
+} from '@/components/tasks/TaskContactsField';
 import { TaskFormShell } from '@/components/tasks/TaskFormShell';
 import { TaskIconPicker } from '@/components/tasks/TaskIconPicker';
 import { Button } from '@/components/ui/button';
@@ -54,13 +59,19 @@ import { Switch } from '@/components/ui/switch';
 import { RelocationConfirm } from '@/components/tasks/RelocationConfirm';
 import { useMoveTaskToList, useRemoveTaskFromList } from '@/lib/api/list-tasks';
 import { useTaskLists } from '@/lib/api/task-lists';
-import { useUpdateTask } from '@/lib/api/tasks';
+import {
+  useLinkTaskContact,
+  useUnlinkTaskContact,
+  useUpdateTask,
+} from '@/lib/api/tasks';
 import { listTaskDueSchema, type ListTaskDue } from '@/lib/list-task-due';
 import {
   canLeaveList,
+  detailsAfterContactWrite,
   detailsAfterPatch,
   detailsFormValues,
   removalLeavesLapsed,
+  taskContactChanges,
   taskDetailsChanges,
   taskListRelocation,
   type TaskDetailsValues,
@@ -79,6 +90,7 @@ const taskDetailsSchema = z
     due: z.custom<ListTaskDue>(),
     flagged: z.boolean(),
     icon: z.enum(TASK_ICONS).nullable(),
+    contacts: z.array(chosenContactSchema),
   })
   .superRefine(({ list, due }, ctx) => {
     if (list.kind === 'none') return;
@@ -98,16 +110,34 @@ export interface TaskDetailsSheetProps {
   readonly disabled: boolean;
 }
 
-/** The writes a Save can send, and whether any of them is out. */
+/**
+ * The writes a Save can send, and whether any of them is out.
+ *
+ * `sending` holds the panel from a Save's first write to its last: between two
+ * awaited writes no hook is pending for a render, and the panel must not
+ * offer Save or Close in that gap.
+ */
 function useTaskDetailsWrites() {
   const update = useUpdateTask();
   const move = useMoveTaskToList();
   const remove = useRemoveTaskFromList();
+  const link = useLinkTaskContact();
+  const unlink = useUnlinkTaskContact();
+  const [sending, setSending] = useState(false);
   return {
     update,
     move,
     remove,
-    busy: update.isPending || move.isPending || remove.isPending,
+    link,
+    unlink,
+    setSending,
+    busy:
+      sending ||
+      update.isPending ||
+      move.isPending ||
+      remove.isPending ||
+      link.isPending ||
+      unlink.isPending,
   };
 }
 
@@ -188,6 +218,7 @@ function TaskDetailsForm({
 }) {
   const dueInputId = useId();
   const listInputId = useId();
+  const contactsInputId = useId();
   const { text, status, task_list, due_journal } = task.attributes;
   const [opened, setOpened] = useState(() =>
     detailsFormValues(task.attributes)
@@ -218,19 +249,42 @@ function TaskDetailsForm({
   const focusDue = () => document.getElementById(dueInputId)?.focus();
 
   /**
-   * The `PATCH`, then the move, each awaited: a write that makes the row leave
-   * its group unmounts the panel, and an awaited `mutateAsync` still sends the
-   * next write where a `mutate` callback would be dropped. A refusal is the
-   * hook's to report; the panel stays open on it.
+   * The contact unlinks and links, then the `PATCH`, then the move, each
+   * awaited. A write that makes the row leave its group (Cancel task, a move)
+   * unmounts the panel, so the contacts go first, while a refusal can still
+   * find the panel; an awaited `mutateAsync` still sends the next write where
+   * a `mutate` callback would be dropped. A refusal is the hook's to report;
+   * the panel stays open on it, and each write that landed is its baseline.
    */
   const send = async ({ values, closing }: PendingSave) => {
     const changes = taskDetailsChanges(opened, values);
     const patch = closing ? { ...changes, status: closing } : changes;
     const relocation = taskListRelocation(opened, values);
+    const contacts = taskContactChanges(opened, values);
+    let baseline = opened;
+    const landed = (next: TaskDetailsValues) => {
+      baseline = next;
+      setOpened(next);
+    };
+    writes.setSending(true);
     try {
+      for (const contact of contacts?.unlink ?? []) {
+        await writes.unlink.mutateAsync({
+          taskId: task.id,
+          contactId: contact.id,
+        });
+        landed(detailsAfterContactWrite(baseline, { kind: 'unlink', contact }));
+      }
+      for (const contact of contacts?.link ?? []) {
+        await writes.link.mutateAsync({
+          taskId: task.id,
+          contactId: contact.id,
+        });
+        landed(detailsAfterContactWrite(baseline, { kind: 'link', contact }));
+      }
       if (patch) {
         await writes.update.mutateAsync({ taskId: task.id, ...patch });
-        setOpened(detailsAfterPatch(opened, values));
+        landed(detailsAfterPatch(baseline, values));
       }
       if (relocation?.kind === 'move') {
         await writes.move.mutateAsync({
@@ -243,6 +297,8 @@ function TaskDetailsForm({
       }
     } catch {
       return;
+    } finally {
+      writes.setSending(false);
     }
     onDone();
   };
@@ -354,6 +410,13 @@ function TaskDetailsForm({
                 />
               </FormItem>
             )}
+          />
+
+          <TaskContactsField
+            control={form.control}
+            name='contacts'
+            inputId={contactsInputId}
+            disabled={busy}
           />
 
           <div className='flex flex-wrap items-center justify-end gap-2'>

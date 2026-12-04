@@ -100,6 +100,7 @@ jest.mock('@/lib/constants', () => ({
     TASK_JOURNAL_ATTACHED: 'Journal linked successfully',
     TASK_JOURNAL_DETACHED: 'Journal unlinked successfully',
   },
+  TOAST_IDS: jest.requireActual('@/lib/constants').TOAST_IDS,
 }));
 
 const mockFetch = fetch as jest.MockedFunction<typeof fetch>;
@@ -2377,7 +2378,10 @@ describe('Task API client', () => {
       expect(invalidatedKeys(invalidateSpy)).not.toContainEqual(
         journalKeys.lists()
       );
-      expect(toast.success).toHaveBeenCalledWith('Contact linked successfully');
+      expect(toast.success).toHaveBeenCalledWith(
+        'Contact linked successfully',
+        { id: 'task-contact-linked' }
+      );
     });
 
     it('refreshes the same four namespaces when unlinking', async () => {
@@ -2403,7 +2407,8 @@ describe('Task API client', () => {
         ]);
       });
       expect(toast.success).toHaveBeenCalledWith(
-        'Contact unlinked successfully'
+        'Contact unlinked successfully',
+        { id: 'task-contact-unlinked' }
       );
     });
   });

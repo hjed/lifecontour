@@ -1,13 +1,15 @@
 /**
- * What the task details panel edits: the one `PATCH` a Save sends, and the
- * move or removal that follows it when the task changes list.
+ * What the task details panel edits: the contact links and unlinks a Save
+ * sends, the one `PATCH`, and the move or removal that follows it when the
+ * task changes list.
  *
- * The panel opens on a task's list, due, flag and icon and compares what the user
+ * The panel opens on a task's list, due, flag, icon and contacts and compares what the user
  * leaves in the form with **what it opened on**, not with the task as it reads
  * now: a refetch landing while the panel is open must not turn a field the user
  * never touched into a change that reverts someone else's.
  */
 
+import type { ChosenContact } from '@/components/tasks/TaskContactsField';
 import type { FutureJournalOption } from '@/lib/future-journals';
 import type { ListTaskDue } from '@/lib/list-task-due';
 import type { TaskIcon } from '@/types/task-icons';
@@ -37,6 +39,19 @@ export interface TaskDetailsValues {
   readonly due: ListTaskDue;
   readonly flagged: boolean;
   readonly icon: TaskIcon | null;
+  readonly contacts: ChosenContact[];
+}
+
+/** The contacts a Save links and unlinks, one request each. */
+export interface TaskContactChanges {
+  readonly link: readonly ChosenContact[];
+  readonly unlink: readonly ChosenContact[];
+}
+
+/** One contact write that has landed. */
+export interface ContactWrite {
+  readonly kind: 'link' | 'unlink';
+  readonly contact: ChosenContact;
 }
 
 type DueChange =
@@ -86,6 +101,10 @@ export function detailsFormValues(
     due: openedDue(attributes),
     flagged: attributes.flagged,
     icon: attributes.icon,
+    contacts: attributes.contacts.map(contact => ({
+      id: String(contact.id),
+      name: contact.display_name,
+    })),
   };
 }
 
@@ -158,7 +177,45 @@ export function detailsAfterPatch(
   saved: TaskDetailsValues
 ): TaskDetailsValues {
   const due = sendsDue(opened, saved) ? saved.due : opened.due;
-  return { ...saved, list: opened.list, due };
+  return { ...saved, list: opened.list, due, contacts: opened.contacts };
+}
+
+function without(
+  contacts: readonly ChosenContact[],
+  others: readonly ChosenContact[]
+): ChosenContact[] {
+  return contacts.filter(
+    contact => !others.some(other => other.id === contact.id)
+  );
+}
+
+/**
+ * The contacts to link and unlink since the panel opened, or `null` when the
+ * set is the same, whatever its order.
+ */
+export function taskContactChanges(
+  opened: TaskDetailsValues,
+  values: TaskDetailsValues
+): TaskContactChanges | null {
+  const link = without(values.contacts, opened.contacts);
+  const unlink = without(opened.contacts, values.contacts);
+  return link.length === 0 && unlink.length === 0 ? null : { link, unlink };
+}
+
+/**
+ * What a retry compares against once one contact write has landed: the
+ * opened values with that contact linked or unlinked, so the next Save sends
+ * only what is still outstanding.
+ */
+export function detailsAfterContactWrite(
+  opened: TaskDetailsValues,
+  { kind, contact }: ContactWrite
+): TaskDetailsValues {
+  const others = without(opened.contacts, [contact]);
+  return {
+    ...opened,
+    contacts: kind === 'link' ? [...others, contact] : others,
+  };
 }
 
 /** The move or removal a Save sends after its `PATCH`, or `null` for none. */

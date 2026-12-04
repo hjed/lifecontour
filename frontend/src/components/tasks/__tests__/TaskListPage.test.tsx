@@ -132,6 +132,19 @@ function answerWith(answers: Answers): jest.Mock {
         mockApiResponse({ data: { attributes: { timezone: 'UTC' } } })
       );
     }
+    if (url.startsWith('/api/search/contacts')) {
+      return Promise.resolve(
+        mockApiResponse({
+          data: [
+            {
+              type: 'contacts',
+              id: '9',
+              attributes: { first_name: 'Ada', last_name: 'Lovelace' },
+            },
+          ],
+        })
+      );
+    }
     if (url.startsWith('/api/task-lists?')) {
       return Promise.resolve(
         mockApiResponse({
@@ -456,6 +469,55 @@ describe('TaskListPage', () => {
     expect(screen.getByTestId('task-row-2')).toContainElement(
       document.activeElement as HTMLElement
     );
+  });
+
+  it('links a contact chosen with Cancel task before the row leaves the list', async () => {
+    let tasksAnswer = openTasks(GUTTERS, PLUMBER);
+    const writes: string[] = [];
+    answerWith({
+      list: () => mockApiResponse(HOUSE),
+      openTasks: () => mockApiResponse(tasksAnswer),
+      patch: () => {
+        writes.push('PATCH');
+        tasksAnswer = openTasks(PLUMBER);
+        return Promise.resolve(
+          mockApiResponse({
+            data: {
+              ...GUTTERS,
+              attributes: {
+                ...GUTTERS.attributes,
+                status: TaskStatus.CANCELLED,
+              },
+            },
+          })
+        );
+      },
+      post: url => {
+        writes.push(url);
+        return Promise.resolve(mockApiResponse(null, { status: 204 }));
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Task details: Clean the gutters',
+      })
+    );
+    const panel = screen.getByRole('dialog', { name: 'Task' });
+    await user.type(within(panel).getByLabelText('Contacts (optional)'), 'Ada');
+    await user.click(
+      await screen.findByRole('button', { name: /Ada Lovelace/ })
+    );
+    await user.click(
+      within(panel).getByRole('button', { name: 'Cancel task' })
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('task-row-1')).not.toBeInTheDocument()
+    );
+    expect(writes).toEqual(['/api/tasks/1/relationships/contacts', 'PATCH']);
   });
 
   it('hands focus to the next row once a task is taken off the list from its details', async () => {

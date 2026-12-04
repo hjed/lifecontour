@@ -408,13 +408,24 @@ export async function openTaskDetails(
   return panel;
 }
 
-/** A write the details panel sends: its `PATCH`, or the move after it. */
-export type TaskDetailsWrite = 'patch' | 'move';
+/**
+ * A write the details panel sends: a contact link or unlink, its `PATCH`, or
+ * the move after it.
+ */
+export type TaskDetailsWrite = 'link' | 'unlink' | 'patch' | 'move';
 
 const TASK_DETAILS_WRITES: Record<
   TaskDetailsWrite,
   { readonly method: string; readonly path: RegExp }
 > = {
+  link: {
+    method: 'POST',
+    path: /^\/api\/tasks\/\d+\/relationships\/contacts$/,
+  },
+  unlink: {
+    method: 'DELETE',
+    path: /^\/api\/tasks\/\d+\/relationships\/contacts\/\d+$/,
+  },
   patch: { method: 'PATCH', path: /^\/api\/tasks\/\d+$/ },
   move: { method: 'POST', path: /^\/api\/tasks\/\d+\/move$/ },
 };
@@ -439,6 +450,31 @@ export async function submitTaskDetails(
   await panel.getByRole('button', { name: button }).click();
   expect((await saved).ok()).toBe(true);
   await expect(panel).toBeHidden();
+}
+
+/** The details panel's search for a contact to add. */
+export function taskContactSearch(panel: Locator): Locator {
+  return panel.getByRole('combobox', { name: 'Contacts (optional)' });
+}
+
+/**
+ * Add a contact in the details panel through its search, by a term that
+ * finds only them. The contact must already be indexed for search.
+ */
+export async function chooseTaskContact(
+  page: Page,
+  panel: Locator,
+  term: string,
+  name: string
+): Promise<void> {
+  await taskContactSearch(panel).fill(term);
+  await page
+    .getByRole('listbox', { name: 'Contact search results' })
+    .getByRole('button', { name: new RegExp(name) })
+    .click();
+  await expect(
+    panel.getByRole('button', { name: `Remove ${name}` })
+  ).toBeVisible();
 }
 
 /** The confirmation a Save asks for before taking a task off its list. */

@@ -260,6 +260,16 @@ export const SUCCESS_MESSAGES = {
   DELETE_SUCCESS: 'Deleted successfully',
 } as const;
 
+/**
+ * Fixed ids for success toasts a single action can raise several times, so a
+ * repeat replaces the toast on screen rather than stacking a copy beneath it:
+ * one Save in the task details panel links or unlinks each contact in turn.
+ */
+export const TOAST_IDS = {
+  TASK_CONTACT_LINKED: 'task-contact-linked',
+  TASK_CONTACT_UNLINKED: 'task-contact-unlinked',
+} as const;
+
 // Validation Messages
 export const VALIDATION_MESSAGES = {
   REQUIRED_FIELD: 'This field is required',

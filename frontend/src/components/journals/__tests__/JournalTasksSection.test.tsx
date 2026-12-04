@@ -43,6 +43,8 @@ jest.mock('@/lib/api/tasks', () => ({
     isPending: false,
   }),
   useCreateTask: () => ({ mutate: jest.fn(), isPending: false }),
+  useLinkTaskContact: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useUnlinkTaskContact: () => ({ mutateAsync: jest.fn(), isPending: false }),
   TASK_JOURNAL_IS_ANCHOR: 'TASK_JOURNAL_IS_ANCHOR',
   TaskApiError: class TaskApiError extends Error {},
   TASK_REOPEN_NOT_ACKNOWLEDGED: 'TASK_REOPEN_NOT_ACKNOWLEDGED',
