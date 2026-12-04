@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -388,7 +388,7 @@ requires-dist = [
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=7.1.0" },
     { name = "redis", specifier = ">=8.1.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.16.1" },
-    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.52,<2.1" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.52,<2.2" },
     { name = "structlog", specifier = ">=26.1.0" },
     { name = "types-psycopg2", marker = "extra == 'dev'", specifier = ">=2.9.21.20260724" },
 ]
