@@ -44,6 +44,7 @@ import {
   openListHistory,
   openTaskTexts,
   openTaskDetails,
+  openTaskHistory,
   openTasksRegion,
   reopenTask,
   saveForRemoval,
@@ -53,6 +54,7 @@ import {
   taskCheckbox,
   taskContactSearch,
   taskDetailsTrigger,
+  taskHistoryTrigger,
   taskTextButton,
   taskTextEditor,
   unarchiveFromNotice,
@@ -1462,6 +1464,44 @@ test.describe('Task details', () => {
     ).toHaveAccessibleName(`Remove ${ben.name}`);
   });
 
+  test('reads the task’s history over its panel, keeping its edits', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Hut trip'));
+    const task = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Pack the stove'),
+    });
+    await data.setTaskFlagAndIcon(task.id, { flagged: true, icon: null });
+    await waitForHistoryEntry(
+      page.request,
+      `/api/tasks/${task.id}/history`,
+      attrs => attrs.field_name === 'flagged'
+    );
+
+    await gotoTaskList(page, list.id);
+    const panel = await openTaskDetails(
+      page,
+      taskDetailsTrigger(page, task.text)
+    );
+    await panel.getByRole('radio', { name: 'Tent' }).click();
+    const dialog = await openTaskHistory(page, task.text);
+    await expect(
+      dialog.locator('[data-testid^="activity-item-"]').filter({
+        hasText: 'Flagged',
+      })
+    ).toHaveCount(1);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(panel).toBeVisible();
+    await expect(taskHistoryTrigger(page)).toBeFocused();
+    await expect(panel.getByRole('radio', { name: 'Tent' })).toBeChecked();
+  });
+
   test('moves a dated task into a journal, then leaves it undated', async ({
     authenticatedPage: page,
     testCleanup,
@@ -1645,6 +1685,37 @@ test.describe('Task details', () => {
         panel.getByRole('button', { name: 'Cancel task' })
       );
       await expectTouchTarget(panel.getByRole('combobox', { name: 'List' }));
+    });
+
+    test('opens the task’s history without sideways scroll', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Shed'));
+      const task = await data.createListTask({
+        taskListId: list.id,
+        text: `${'Supercalifragilisticexpialidocious'.repeat(3)}${crypto.randomUUID().slice(0, 8)}`,
+      });
+      await waitForHistoryEntry(
+        page.request,
+        `/api/tasks/${task.id}/history`,
+        attrs => attrs.field_name === '__created__'
+      );
+
+      await gotoTaskList(page, list.id);
+      await openTaskDetails(page, taskDetailsTrigger(page, task.text));
+      await expectTouchTarget(taskHistoryTrigger(page));
+      const dialog = await openTaskHistory(page, task.text);
+      await expect(
+        dialog.locator('[data-testid^="activity-item-"]')
+      ).toHaveCount(1);
+      await expectNoHorizontalScroll(page);
+      expect(
+        await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)
+      ).toBe(true);
+      await expectTouchTarget(dialog.getByRole('button', { name: 'Close' }));
     });
 
     test('keeps 44px targets on a task’s contacts', async ({

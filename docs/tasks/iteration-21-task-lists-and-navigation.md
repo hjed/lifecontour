@@ -4017,15 +4017,15 @@ Local E2E runs twice saw keyboard Unarchive leave focus nowhere (once in the ful
 - *ITER21-006 Phase 10 (removal warning):* add the "no longer recurring" sentence to the removal's `RelocationConfirm` description beside the lapse one, from the read model's recurrence once it carries one.
 - *ITER21-007 Phase 21 (move-onto-instance warning):* confirm a move with `RelocationConfirm`. `save` in `TaskDetailsSheet` holds a Save for confirmation only for a removal today. Also leave template lists out of the List field: `useTaskLists()`'s `active` listing has no kind filter.
 
-#### Phase 17: Task details: contacts and history; list history 🚧 IN PROGRESS
+#### Phase 17: Task details: contacts and history; list history ✅ DONE
 
-**Status:** 🚧 IN PROGRESS — a native stack of three PRs, each mergeable alone: (1) the list's history from its header, with list-history wording, (2) contacts in the task details panel, (3) the panel's link to the task's history, with docs.
+**Status:** ✅ DONE — a native stack of three PRs, each mergeable alone: (1) the list's history from its header, with list-history wording, (2) contacts in the task details panel, (3) the panel's link to the task's history, with docs.
 **Prerequisites:** Phase 15.
-**Estimated diff:** ~150 production → **~750 tracked** · re-estimated in planning at **~1,300 tracked** with a 10% buffer (layers ~495, ~550, ~255): the contact writes need their own order, baseline and held state, and the list history needs its own wording and icon.
+**Estimated diff:** ~150 production → **~750 tracked** · re-estimated in planning at **~1,300 tracked** with a 10% buffer (layers ~495, ~550, ~255): the contact writes need their own order, baseline and held state, and the list history needs its own wording and icon. · **Actual:** ~540 production → **~1,950 tracked**, frontend only: layer 1 ~880 (~300 production, ~530 test, ~45 docs), layer 2 ~800 (~190 production, ~570 test, ~45 docs), layer 3 ~270 (~50 production, ~190 test, ~30 docs). Over the re-estimate on tests: the list-wording matrix, the contact write chain's order, refusal and retry cases, and the E2E helpers each phase's specs share.
 
 **Acceptance Criteria:**
 
-- [ ] Contacts; link to task history; the list's history from its header.
+- [x] Contacts; link to task history; the list's history from its header.
 
 **Progress:**
 - **Layer 1 (list history):**
@@ -4038,6 +4038,24 @@ Local E2E runs twice saw keyboard Unarchive leave focus nowhere (once in the ful
   - A Save sends unlinks, links, the PATCH, then the move or removal, under one `sending` state; a refused write stops the chain and a retry sends only what is outstanding. Contact toasts carry a fixed id (`TOAST_IDS`), so one Save shows one toast per kind.
   - Phone targets: the chip's remove button answers across 44px (`after:` inset); `ContactSearchCombobox`'s input is 44px tall on a phone, for every form that uses it.
   - E2E: `chooseTaskContact`, `taskContactSearch`; `submitTaskDetails` waits on `link` and `unlink` writes too.
+- **Layer 3 (task history from the panel):**
+  - The footer gains *History*, left of Cancel task as the canvas draws it. It opens `TaskHistoryDialog` (`HistoryDialog` around `TaskActivityFeed`, headerless) over the panel, keeping its unsaved edits; focus returns to History.
+  - E2E: `openTaskHistory` (gated on History's `aria-expanded`) and `taskHistoryTrigger`, which includes hidden elements because Radix hides the panel while the dialog is open.
+
+**Tests:**
+- **Unit / RTL:** `task-list-history-display.test.ts` (every list row's wording and icon kind; unknown fields, `__deleted__` and other entities give `null`); `task-details.test.ts` (opening contacts, `taskContactChanges`, `detailsAfterContactWrite`, `detailsAfterPatch` keeps contacts, the PATCH never names them); `TaskDetailsSheet.test.tsx` (contacts: order unlink → link → PATCH → relocation, Cancel task, removal after its confirm, refusals and retries, held for the whole chain, one toast; history: footer order, dialog, nothing read until opened, edits kept and focus returned); `TaskListActions.test.tsx`, `TaskListPage.test.tsx` (History, read-only menu, a link sent with Cancel task as the row leaves), `ActivityItem` and `ActivityFeed` list cases; `tasks.test.ts` toast ids.
+- **E2E** (Firefox and Mobile Chrome, new tests at `--repeat-each 4`): `task-lists.spec.ts` › *List history* (newest first, archived list, 390px), › *Task details* (swap a contact kept after a reload; the task's history over the panel keeping its edits; 390px contacts targets and history dialog). Re-run whole: `task-lists`, `journal-tasks`, `task-activity-history`, `contact-relationships`, `journal-contact-search`.
+- **Backend:** none added (no backend, MCP or projection change); Phase 8's `test_task_list_history_endpoints.py` and the ITER18 task-contact endpoint tests cover the reads and writes.
+
+**Decisions:**
+- **User decisions in plan review:** contacts reuse `TaskContactsField`'s badges, not the canvas's avatar circles (the row keeps its circles); task history opens in a dialog over the panel; an archived list shows *List actions* with History alone.
+- **Contacts go first in a Save**, ahead of the PATCH that can unmount the panel, through the existing per-contact endpoints: PATCH takes no contacts, and adding them is a backend, MCP and history change for a UI phase.
+- **`__deleted__` list rows are not worded**: list history is reached only from the list page, which a deleted list no longer has.
+- **`ContactSearchCombobox`'s input is 44px on a phone everywhere**, not only in the panel, rather than a panel-only override.
+
+**Notes for later phases:**
+- *Phase 14:* Archive and Delete join *List actions* beside History; on an archived list (`readOnly`) the menu offers History alone, so they must respect `readOnly` there (Unarchive stays on the notice).
+- *Phase 19:* withholding the details trigger on archived rows withholds the panel's History too; the journal row keeps its own history disclosure.
 
 #### Phase 18: Flag and icon on journal and dashboard rows ✅ DONE
 

@@ -452,6 +452,47 @@ export async function submitTaskDetails(
   await expect(panel).toBeHidden();
 }
 
+/**
+ * The details panel's History button, which opens the task's history. Found
+ * with hidden elements included: while the history is open Radix hides the
+ * panel, and the button in it, from the accessibility tree.
+ */
+export function taskHistoryTrigger(page: Page): Locator {
+  return page
+    .getByRole('dialog', { name: 'Task', exact: true, includeHidden: true })
+    .getByRole('button', {
+      name: 'History',
+      exact: true,
+      includeHidden: true,
+    });
+}
+
+/**
+ * Open the task's history from its details panel, gated on the History
+ * button's `aria-expanded` as `openTaskDetails` is on its trigger, and wait
+ * for the dialog's zoom-in to finish.
+ */
+export async function openTaskHistory(
+  page: Page,
+  text: string
+): Promise<Locator> {
+  const trigger = taskHistoryTrigger(page);
+  await expect(async () => {
+    if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+      await trigger.click({ timeout: 2_000 });
+    }
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true', {
+      timeout: 2_000,
+    });
+  }).toPass({ timeout: 15_000 });
+  const dialog = page.getByRole('dialog', { name: `History: ${text}` });
+  await expect(dialog).toBeVisible();
+  await dialog.evaluate(element =>
+    Promise.all(element.getAnimations().map(animation => animation.finished))
+  );
+  return dialog;
+}
+
 /** The details panel's search for a contact to add. */
 export function taskContactSearch(panel: Locator): Locator {
   return panel.getByRole('combobox', { name: 'Contacts (optional)' });

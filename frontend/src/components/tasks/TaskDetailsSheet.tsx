@@ -38,6 +38,7 @@ import {
   TaskContactsField,
 } from '@/components/tasks/TaskContactsField';
 import { TaskFormShell } from '@/components/tasks/TaskFormShell';
+import { TaskHistoryDialog } from '@/components/tasks/TaskHistoryDialog';
 import { TaskIconPicker } from '@/components/tasks/TaskIconPicker';
 import { Button } from '@/components/ui/button';
 import {
@@ -304,6 +305,7 @@ function TaskDetailsForm({
   };
 
   const [confirming, setConfirming] = useState<PendingSave | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const save = (pending: PendingSave) => {
     if (taskListRelocation(opened, pending.values)?.kind === 'remove') {
       setConfirming(pending);
@@ -420,6 +422,22 @@ function TaskDetailsForm({
           />
 
           <div className='flex flex-wrap items-center justify-end gap-2'>
+            <TaskHistoryDialog
+              taskId={task.id}
+              taskText={text}
+              open={historyOpen}
+              onOpenChange={setHistoryOpen}
+              trigger={
+                <Button
+                  type='button'
+                  variant='link'
+                  disabled={busy}
+                  className='mr-auto px-0 max-sm:min-h-11'
+                >
+                  History
+                </Button>
+              }
+            />
             {status === TaskStatus.NOT_DONE && (
               <Button
                 type='button'
