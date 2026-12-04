@@ -4033,6 +4033,11 @@ Local E2E runs twice saw keyboard Unarchive leave focus nowhere (once in the ful
   - `HistoryDialog` (`components/history/`) is the frame a history opens in when it has no page. `TaskListHistoryDialog` puts the list's feed in it, titled *History: {name}*.
   - *List actions* gains *History*. An archived list keeps the menu with History alone (`readOnly`), reversing Layer 1 of Phase 13's "no *List actions*" by user decision in plan review.
   - E2E: `waitForHistoryEntry` moved to `utils/history.ts` (from `task-activity-history.spec.ts`); `TestDataManager.updateTaskList`; `openListHistory`.
+- **Layer 2 (contacts in task details):**
+  - The panel gains Contacts after the icon (`TaskContactsField`, the create forms' badges and search). `taskContactChanges` and `detailsAfterContactWrite` (`lib/task-details.ts`) diff the opened set and move the baseline per landed write; `detailsAfterPatch` keeps the opened contacts.
+  - A Save sends unlinks, links, the PATCH, then the move or removal, under one `sending` state; a refused write stops the chain and a retry sends only what is outstanding. Contact toasts carry a fixed id (`TOAST_IDS`), so one Save shows one toast per kind.
+  - Phone targets: the chip's remove button answers across 44px (`after:` inset); `ContactSearchCombobox`'s input is 44px tall on a phone, for every form that uses it.
+  - E2E: `chooseTaskContact`, `taskContactSearch`; `submitTaskDetails` waits on `link` and `unlink` writes too.
 
 #### Phase 18: Flag and icon on journal and dashboard rows ✅ DONE
 

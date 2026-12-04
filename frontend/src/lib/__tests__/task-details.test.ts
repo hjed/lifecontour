@@ -2,10 +2,12 @@ import { createMockTaskJournalRef } from '@/components/journals/test-helpers';
 import type { ListTaskDue } from '@/lib/list-task-due';
 import {
   canLeaveList,
+  detailsAfterContactWrite,
   detailsAfterPatch,
   detailsFormValues,
   dueJournalOption,
   removalLeavesLapsed,
+  taskContactChanges,
   taskDetailsChanges,
   taskListRelocation,
   type TaskDetailsValues,
@@ -46,9 +48,14 @@ function values(overrides: Partial<TaskDetailsValues> = {}): TaskDetailsValues {
     due: { kind: 'none' },
     flagged: false,
     icon: null,
+    contacts: [],
     ...overrides,
   };
 }
+
+const ANA = { id: '3', name: 'Ana Ruiz' };
+const BEN = { id: '4', name: 'Ben Ito' };
+const CAL = { id: '5', name: 'Cal Moss' };
 
 const ON_A_DAY: ListTaskDue = { kind: 'date', day: '2030-02-14' };
 const IN_HUT_TRIP: ListTaskDue = { kind: 'journal', journal: HUT_TRIP_OPTION };
@@ -108,6 +115,17 @@ describe('detailsFormValues', () => {
     const task = createMockListTaskRead({ task_list_id: 8 });
 
     expect(detailsFormValues(task.attributes).list).toEqual(ON_GROCERIES);
+  });
+
+  it('opens on the task’s contacts, by the names they read as', () => {
+    const task = createMockListTaskRead({
+      contacts: [
+        { id: 3, display_name: 'Ana Ruiz' },
+        { id: 4, display_name: 'Ben Ito', photo_url: null },
+      ],
+    });
+
+    expect(detailsFormValues(task.attributes).contacts).toEqual([ANA, BEN]);
   });
 });
 
@@ -237,7 +255,108 @@ describe('taskDetailsChanges', () => {
   });
 });
 
+describe('taskContactChanges', () => {
+  it.each([
+    ['nothing changed', [ANA, BEN], [ANA, BEN]],
+    ['the same contacts in another order', [ANA, BEN], [BEN, ANA]],
+    ['no contacts either side', [], []],
+  ])('names nothing for %s', (_, opened, chosen) => {
+    expect(
+      taskContactChanges(
+        values({ contacts: opened }),
+        values({ contacts: chosen })
+      )
+    ).toBeNull();
+  });
+
+  it('links a contact added since the panel opened', () => {
+    expect(
+      taskContactChanges(
+        values({ contacts: [ANA] }),
+        values({ contacts: [ANA, BEN] })
+      )
+    ).toEqual({ link: [BEN], unlink: [] });
+  });
+
+  it('unlinks a contact removed since the panel opened', () => {
+    expect(
+      taskContactChanges(
+        values({ contacts: [ANA, BEN] }),
+        values({ contacts: [BEN] })
+      )
+    ).toEqual({ link: [], unlink: [ANA] });
+  });
+
+  it('does both at once', () => {
+    expect(
+      taskContactChanges(
+        values({ contacts: [ANA, BEN] }),
+        values({ contacts: [BEN, CAL] })
+      )
+    ).toEqual({ link: [CAL], unlink: [ANA] });
+  });
+
+  it('unlinks every contact when all are removed', () => {
+    expect(
+      taskContactChanges(
+        values({ contacts: [ANA, BEN] }),
+        values({ contacts: [] })
+      )
+    ).toEqual({ link: [], unlink: [ANA, BEN] });
+  });
+
+  it('never puts contacts in the PATCH', () => {
+    expect(
+      taskDetailsChanges(values(), values({ contacts: [ANA] }))
+    ).toBeNull();
+  });
+});
+
+describe('detailsAfterContactWrite', () => {
+  it('counts a landed link as saved, so a retry sends only what is left', () => {
+    const opened = values({ contacts: [ANA] });
+    const chosen = values({ contacts: [BEN, CAL] });
+
+    const afterLink = detailsAfterContactWrite(opened, {
+      kind: 'link',
+      contact: BEN,
+    });
+
+    expect(afterLink.contacts).toEqual([ANA, BEN]);
+    expect(taskContactChanges(afterLink, chosen)).toEqual({
+      link: [CAL],
+      unlink: [ANA],
+    });
+  });
+
+  it('counts a landed unlink as saved', () => {
+    const afterUnlink = detailsAfterContactWrite(
+      values({ contacts: [ANA, BEN] }),
+      { kind: 'unlink', contact: ANA }
+    );
+
+    expect(afterUnlink.contacts).toEqual([BEN]);
+  });
+
+  it('changes nothing but the contacts', () => {
+    const opened = values({ due: ON_A_DAY, flagged: true, icon: 'tent' });
+
+    expect(
+      detailsAfterContactWrite(opened, { kind: 'link', contact: ANA })
+    ).toEqual({ ...opened, contacts: [ANA] });
+  });
+});
+
 describe('detailsAfterPatch', () => {
+  it('keeps the opened contacts: the PATCH never carries them', () => {
+    expect(
+      detailsAfterPatch(
+        values({ contacts: [ANA] }),
+        values({ contacts: [BEN], flagged: true })
+      )
+    ).toEqual(values({ contacts: [ANA], flagged: true }));
+  });
+
   it('takes the saved edits but keeps the list the task is still on', () => {
     expect(
       detailsAfterPatch(

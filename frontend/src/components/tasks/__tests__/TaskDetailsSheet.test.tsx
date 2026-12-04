@@ -23,6 +23,7 @@ import {
   createMockTaskListSummary,
   createMockTaskRead,
 } from '@/test-utils/tasks';
+import { toast } from 'sonner';
 import { TaskStatus, type TaskReadResource } from '@/types/tasks';
 
 import { TaskDetailsSheet } from '../TaskDetailsSheet';
@@ -65,6 +66,21 @@ const DATED = createMockListTaskRead({
   icon: 'tent',
 });
 
+const CONTACT_SEARCH = {
+  data: [
+    {
+      type: 'contacts',
+      id: '9',
+      attributes: { first_name: 'Ada', last_name: 'Lovelace' },
+    },
+    {
+      type: 'contacts',
+      id: '10',
+      attributes: { first_name: 'Ben', last_name: 'Ito' },
+    },
+  ],
+};
+
 const LISTING = {
   data: [
     createMockTaskListSummary({ id: '7', name: 'Packing' }),
@@ -79,6 +95,7 @@ function setup(
     moveResponse,
     moveAnswers = [],
     removeResponse,
+    contactAnswers = [],
     listing = LISTING,
   }: {
     readonly patchResponse?: Promise<Response>;
@@ -86,6 +103,8 @@ function setup(
     /** One answer per move, in order, before `moveResponse` applies. */
     readonly moveAnswers?: (() => Response)[];
     readonly removeResponse?: Promise<Response>;
+    /** One answer per contact link or unlink, in order; 204 after them. */
+    readonly contactAnswers?: (() => Response | Promise<Response>)[];
     readonly listing?: { readonly data: readonly unknown[] };
   } = {}
 ) {
@@ -110,6 +129,15 @@ function setup(
       writes.push(url);
       return removeResponse ?? ok(200, { data: task });
     }
+    if (init?.method === 'POST' && url.endsWith('/relationships/contacts')) {
+      writes.push(`link ${JSON.parse(String(init.body)).data.id}`);
+      return contactAnswers.shift()?.() ?? ok(204, null);
+    }
+    if (init?.method === 'DELETE' && url.includes('/relationships/contacts/')) {
+      writes.push(`unlink ${url.slice(url.lastIndexOf('/') + 1)}`);
+      return contactAnswers.shift()?.() ?? ok(204, null);
+    }
+    if (url.includes('/api/search/contacts')) return ok(200, CONTACT_SEARCH);
     if (url.includes('/api/user-settings')) {
       return ok(200, { data: { attributes: { timezone: 'UTC' } } });
     }
@@ -399,6 +427,220 @@ describe('TaskDetailsSheet', () => {
 
     expect(trigger()).toBeDisabled();
   });
+  describe('its contacts', () => {
+    const WITH_GRACE = createMockListTaskRead({
+      id: '16',
+      text: 'Return the harness',
+      contacts: [{ id: 3, display_name: 'Grace Hopper' }],
+    });
+    const refused = () =>
+      ok(409, { errors: [{ status: '409', detail: 'Refused' }] });
+    const removeGrace = (user: User) =>
+      user.click(
+        within(panel()).getByRole('button', { name: 'Remove Grace Hopper' })
+      );
+    async function addAda(user: User) {
+      await user.type(
+        within(panel()).getByLabelText('Contacts (optional)'),
+        'Ada'
+      );
+      await user.click(
+        await screen.findByRole('button', { name: /Ada Lovelace/ })
+      );
+    }
+
+    it('opens on the task’s contacts', async () => {
+      const { user } = setup(WITH_GRACE);
+
+      const details = await open(user);
+
+      expect(
+        within(details).getByRole('button', { name: 'Remove Grace Hopper' })
+      ).toBeInTheDocument();
+    });
+
+    it('links a contact added, alone, then closes', async () => {
+      const { user, writes } = setup(WITH_GRACE);
+      await open(user);
+
+      await addAda(user);
+      await user.click(save());
+
+      await closed();
+      expect(writes).toEqual(['link 9']);
+      expect(trigger()).toHaveFocus();
+    });
+
+    it('unlinks a contact removed', async () => {
+      const { user, writes } = setup(WITH_GRACE);
+      await open(user);
+
+      await removeGrace(user);
+      await user.click(save());
+
+      await closed();
+      expect(writes).toEqual(['unlink 3']);
+    });
+
+    it('hands focus to the search once a contact is removed', async () => {
+      const { user } = setup(WITH_GRACE);
+      await open(user);
+
+      await removeGrace(user);
+
+      expect(
+        within(panel()).getByLabelText('Contacts (optional)')
+      ).toHaveFocus();
+    });
+
+    it('sends nothing for contacts left as they were', async () => {
+      const { user, writes } = setup(WITH_GRACE);
+      await open(user);
+
+      await addAda(user);
+      await user.click(
+        within(panel()).getByRole('button', { name: 'Remove Ada Lovelace' })
+      );
+      await user.click(save());
+
+      await closed();
+      expect(writes).toEqual([]);
+    });
+
+    it('sends the contact writes before the PATCH', async () => {
+      const { user, writes, patches } = setup(WITH_GRACE);
+      await open(user);
+
+      await removeGrace(user);
+      await addAda(user);
+      await user.click(flag());
+      await user.click(save());
+
+      await closed();
+      expect(writes).toEqual(['unlink 3', 'link 9', 'PATCH']);
+      expect(patches).toEqual([{ flagged: true }]);
+    });
+
+    it('sends a contact change before Cancel task’s PATCH', async () => {
+      const { user, writes, patches } = setup(WITH_GRACE);
+      await open(user);
+
+      await addAda(user);
+      await user.click(
+        within(panel()).getByRole('button', { name: 'Cancel task' })
+      );
+
+      await closed();
+      expect(writes).toEqual(['link 9', 'PATCH']);
+      expect(patches).toEqual([{ status: TaskStatus.CANCELLED }]);
+    });
+
+    it('stops at a refused link, keeping the panel and the choice', async () => {
+      const { user, writes } = setup(WITH_GRACE, {
+        contactAnswers: [refused],
+      });
+      await open(user);
+
+      await addAda(user);
+      await user.click(flag());
+      await user.click(save());
+
+      await waitFor(() => expect(save()).toBeEnabled());
+      expect(writes).toEqual(['link 9']);
+      expect(
+        within(panel()).getByRole('button', { name: 'Remove Ada Lovelace' })
+      ).toBeInTheDocument();
+    });
+
+    it('sends only what is still outstanding on a retry', async () => {
+      const { user, writes } = setup(WITH_GRACE, {
+        contactAnswers: [() => ok(204, null), refused],
+      });
+      await open(user);
+
+      await removeGrace(user);
+      await addAda(user);
+      await user.click(save());
+      await waitFor(() => expect(writes).toEqual(['unlink 3', 'link 9']));
+      await waitFor(() => expect(save()).toBeEnabled());
+
+      await user.click(save());
+
+      await closed();
+      expect(writes).toEqual(['unlink 3', 'link 9', 'link 9']);
+    });
+
+    it('sends only the PATCH on a retry once the links have landed', async () => {
+      const { user, writes } = setup(WITH_GRACE, {
+        patchResponse: Promise.resolve(refused()),
+      });
+      await open(user);
+
+      await addAda(user);
+      await user.click(flag());
+      await user.click(save());
+      await waitFor(() => expect(writes).toEqual(['link 9', 'PATCH']));
+      await waitFor(() => expect(save()).toBeEnabled());
+
+      await user.click(save());
+
+      await waitFor(() => expect(writes).toEqual(['link 9', 'PATCH', 'PATCH']));
+    });
+
+    it('holds the panel for the whole chain of writes', async () => {
+      let answer: (response: Response) => void = () => undefined;
+      const { user } = setup(WITH_GRACE, {
+        contactAnswers: [
+          () =>
+            new Promise<Response>(resolve => {
+              answer = resolve;
+            }),
+        ],
+      });
+      const details = await open(user);
+
+      await addAda(user);
+      await user.click(save());
+
+      await waitFor(() => expect(save()).toBeDisabled());
+      expect(
+        within(details).getByRole('button', { name: 'Remove Ada Lovelace' })
+      ).toBeDisabled();
+      await user.keyboard('{Escape}');
+      expect(panel()).toBeInTheDocument();
+      expect(
+        within(details).getByRole('button', { name: 'Close' })
+      ).toBeDisabled();
+
+      answer(ok(204, null));
+      await closed();
+    });
+
+    it('reports several links in one Save as one toast', async () => {
+      const { user, writes } = setup(
+        createMockListTaskRead({ id: '17', text: 'Book the hut' })
+      );
+      const success = jest.mocked(toast.success);
+      success.mockClear();
+      await open(user);
+
+      await addAda(user);
+      await user.type(
+        within(panel()).getByLabelText('Contacts (optional)'),
+        'Ben'
+      );
+      await user.click(await screen.findByRole('button', { name: /Ben Ito/ }));
+      await user.click(save());
+      await closed();
+
+      expect(writes).toEqual(['link 9', 'link 10']);
+      const ids = success.mock.calls.map(([, options]) => options?.id);
+      expect(ids).toHaveLength(2);
+      expect(ids[0]).toBeDefined();
+      expect(ids[1]).toBe(ids[0]);
+    });
+  });
+
   describe('moving the task', () => {
     it('opens on the task’s list', async () => {
       const { user } = setup(DATED);
@@ -607,6 +849,28 @@ describe('TaskDetailsSheet', () => {
 
       await closed();
       expect(writes).toEqual(['/api/tasks/15/remove-from-list']);
+    });
+
+    it('confirms first, then links a contact chosen with it, then removes', async () => {
+      const { user, writes } = setup(REMOVABLE);
+      await open(user);
+
+      await user.type(
+        within(panel()).getByLabelText('Contacts (optional)'),
+        'Ada'
+      );
+      await user.click(
+        await screen.findByRole('button', { name: /Ada Lovelace/ })
+      );
+      await chooseList(user, NO_LIST);
+      await user.click(save());
+
+      expect(confirm()).toBeInTheDocument();
+      expect(writes).toEqual([]);
+      await removeFromList(user);
+
+      await closed();
+      expect(writes).toEqual(['link 9', '/api/tasks/15/remove-from-list']);
     });
 
     it('asks nothing of the due it hides once No list is chosen', async () => {

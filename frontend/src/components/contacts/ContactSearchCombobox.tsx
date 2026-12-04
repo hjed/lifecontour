@@ -186,7 +186,7 @@ export function ContactSearchCombobox({
               BLUR_DELAY_MS
             );
           }}
-          className='pl-10'
+          className='pl-10 max-sm:h-11'
           disabled={disabled}
           autoComplete='off'
           role='combobox'

@@ -1501,8 +1501,8 @@ cannot be handed to it. Journal tasks keep `JournalTaskRow`.
 ### The Task Details Panel
 
 `TaskDetailsSheet` (`components/tasks/TaskDetailsSheet.tsx`) is the canvas's
-*Task details*: a task's list, due, flag and icon, edited together, with **one
-Save** (ITER21-002 Phases 15 and 16). It takes `{ id, attributes: TaskReadAttributes }`, which
+*Task details*: a task's list, due, flag, icon and contacts, edited together,
+with **one Save** (ITER21-002 Phases 15 to 17). It takes `{ id, attributes: TaskReadAttributes }`, which
 a list's and a journal's task reads both satisfy, so the list row and the
 journal row's action group mount the same component.
 
@@ -1546,12 +1546,29 @@ journal row's action group mount the same component.
   server replaces the other. A Save with nothing changed just closes.
 - **The form lives inside the sheet's content**, which Radix unmounts on
   close, so each opening starts from the task as it reads then.
-- **The writes, in order.** A Save sends the PATCH (if anything changed), then
-  the move or removal `taskListRelocation` names: `POST /api/tasks/{id}/move`
-  or `/remove-from-list`. Each is awaited with `mutateAsync`, so a write that
-  takes the row out of its group (Cancel task with a move) unmounts the panel
-  without dropping the next write. A refused write sends nothing after it and
-  is reported by its hook. When the PATCH landed but the move or removal was
+- **Contacts** come after the icon: `TaskContactsField`, the create forms' name
+  badges with a *Remove {name}* button and a contact search, so contacts are
+  edited one way everywhere (the row keeps its avatar circles). Like every
+  field they are held to Save, and Close discards them. The PATCH never
+  carries contacts: `taskContactChanges` diffs the opened set against the
+  chosen one, ignoring order, into links and unlinks, each its own request to
+  the existing `relationships/contacts` endpoints. Their success toasts carry
+  a fixed sonner `id` (`TOAST_IDS`), so three links in one Save show one
+  toast, not three stacked. On a phone the remove button answers across 44px
+  through an `after:` inset and the chips are spaced to keep those areas
+  apart; the search input is 44px tall. Removing a contact hands focus to the
+  search, as its chip and button are gone.
+- **The writes, in order.** A Save sends the contact unlinks, then the links,
+  then the PATCH (if anything changed), then the move or removal
+  `taskListRelocation` names: `POST /api/tasks/{id}/move` or
+  `/remove-from-list`. Contacts go first because a PATCH can take the row out
+  of its group and unmount the panel (Cancel task moves it to Completed), and a
+  refused link must still find the panel; a link is allowed in any status.
+  Each write is awaited with `mutateAsync`, so a write that unmounts the panel
+  does not drop the next one. A refused write sends nothing after it and is
+  reported by its hook. Each contact write that lands moves the panel's
+  baseline (`detailsAfterContactWrite`), so a retry sends only what is still
+  outstanding; `detailsAfterPatch` leaves the contacts alone. When the PATCH landed but the move or removal was
   refused, the panel compares a retry against what that PATCH sent
   (`detailsAfterPatch`): the saved edits, keeping the opened due wherever
   the PATCH could not name one (`taskDetailsChanges` shares that rule). So a
@@ -1569,9 +1586,11 @@ journal row's action group mount the same component.
   closing in the same Save (Cancel task) never lapses. The removal's toast
   says *It has lapsed* when the answer's `lapsed` does.
 - **Save closes once its writes land**, and a refusal keeps the panel open with
-  the user's values (`useUpdateTask` reports it). While the write is out the
+  the user's values (`useUpdateTask` reports it). While the writes are out the
   panel ignores Escape, the overlay and its Close, so a refusal always finds
-  the edits on screen. The due is not patched optimistically; the hook's
+  the edits on screen. A local `sending` state holds the panel from a Save's
+  first write to its last: each hook's `isPending` alone drops to false for a
+  render between two awaited writes. The due is not patched optimistically; the hook's
   settle refresh redraws the rows.
 - **Cancel task** sets a not-done task cancelled, in the same PATCH as any
   edits the panel holds, and closes. A done or cancelled task is reopened from

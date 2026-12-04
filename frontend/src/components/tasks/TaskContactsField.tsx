@@ -119,19 +119,25 @@ function ContactsItem({
     <FormItem>
       <FormLabel htmlFor={inputId}>Contacts (optional)</FormLabel>
       {value.length > 0 && (
-        <ul className='flex flex-wrap gap-1'>
+        // On a phone each remove button answers across 44px through its
+        // `after:` inset, so the chips are spaced to keep those areas apart.
+        <ul className='flex flex-wrap gap-1 max-sm:my-3 max-sm:gap-x-4 max-sm:gap-y-6'>
           {value.map(contact => (
-            <li key={contact.id}>
-              <Badge variant='secondary' className='text-xs'>
-                {contact.name}
+            <li key={contact.id} className='max-w-full'>
+              <Badge
+                variant='secondary'
+                className='max-w-full overflow-visible text-xs'
+              >
+                <span className='truncate'>{contact.name}</span>
                 <button
                   type='button'
-                  className='hover:text-destructive ml-1'
+                  className='hover:text-destructive relative ml-1 max-sm:after:absolute max-sm:after:-inset-4'
                   aria-label={`Remove ${contact.name}`}
                   disabled={disabled}
-                  onClick={() =>
-                    onChange(value.filter(chosen => chosen.id !== contact.id))
-                  }
+                  onClick={() => {
+                    onChange(value.filter(chosen => chosen.id !== contact.id));
+                    document.getElementById(inputId)?.focus();
+                  }}
                 >
                   <X aria-hidden='true' className='h-3 w-3' />
                 </button>

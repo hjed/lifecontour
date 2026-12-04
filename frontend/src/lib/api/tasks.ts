@@ -54,6 +54,7 @@ import {
   API_ENDPOINTS,
   ERROR_MESSAGES,
   SUCCESS_MESSAGES,
+  TOAST_IDS,
 } from '@/lib/constants';
 import { statusChangeWording } from '@/lib/task-display';
 import { DEFAULT_QUERY_RETRIES } from '@/lib/query-client-options';
@@ -1607,7 +1608,9 @@ export function useLinkTaskContact() {
     onSuccess: (_, { taskId }) => {
       // The link is a row on the contact's own feed as well as the task's.
       void refreshTask(queryClient, taskId, REFRESH_CONTACT_HISTORY);
-      toast.success(SUCCESS_MESSAGES.TASK_CONTACT_LINKED);
+      toast.success(SUCCESS_MESSAGES.TASK_CONTACT_LINKED, {
+        id: TOAST_IDS.TASK_CONTACT_LINKED,
+      });
     },
     onError: reportFailure,
     onSettled: () => settleTaskWrite(queryClient),
@@ -1623,7 +1626,9 @@ export function useUnlinkTaskContact() {
     mutationFn: unlinkTaskContact,
     onSuccess: (_, { taskId }) => {
       void refreshTask(queryClient, taskId, REFRESH_CONTACT_HISTORY);
-      toast.success(SUCCESS_MESSAGES.TASK_CONTACT_UNLINKED);
+      toast.success(SUCCESS_MESSAGES.TASK_CONTACT_UNLINKED, {
+        id: TOAST_IDS.TASK_CONTACT_UNLINKED,
+      });
     },
     onError: reportFailure,
     onSettled: () => settleTaskWrite(queryClient),

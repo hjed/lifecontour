@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import type { TaskListsResponse } from '../../src/types/task-lists';
 import { TestDataManager, utcDayOffset } from './data-management';
+import type { TestContact } from './fixtures';
 import { test, expect } from './fixtures';
 import {
   expectNoHorizontalScroll,
@@ -21,6 +22,7 @@ import {
   gotoArchivedLists,
   showMoreArchivedLists,
   cardTaskTexts,
+  chooseTaskContact,
   chooseTaskDetailsList,
   completeTask,
   confirmRemoveFromList,
@@ -49,6 +51,7 @@ import {
   sidebarTasksSection,
   submitTaskDetails,
   taskCheckbox,
+  taskContactSearch,
   taskDetailsTrigger,
   taskTextButton,
   taskTextEditor,
@@ -56,6 +59,7 @@ import {
   waitForCardsReady,
   waitForSidebarSettled,
 } from './utils/task-lists';
+import { waitForContactSearchIndexing } from './utils/test-helpers';
 import { waitForHistoryEntry } from './utils/history';
 import { chooseDueJournal } from './utils/retarget-dialog';
 import { moreTab } from './utils/tab-bar';
@@ -1369,6 +1373,23 @@ async function seedRemovableListTask(data: TestDataManager) {
 test.describe('Task details', () => {
   const tenDaysAhead = () => utcDayOffset(10).slice(0, 10);
 
+  /** A contact only `term` finds, searchable before it is returned. */
+  async function searchableContact(
+    page: Page,
+    data: TestDataManager,
+    firstName: string
+  ): Promise<{ contact: TestContact; term: string; name: string }> {
+    const term = `Tsk${crypto.randomUUID().slice(0, 8)}`;
+    const contact = await data.createContact({
+      firstName,
+      lastName: term,
+      exactName: true,
+    });
+    const name = `${firstName} ${term}`;
+    await waitForContactSearchIndexing(page, term, name);
+    return { contact, term, name };
+  }
+
   function taskRow(page: Page, taskId: string): Locator {
     return openTasksRegion(page).getByTestId(`task-row-${taskId}`);
   }
@@ -1409,6 +1430,36 @@ test.describe('Task details', () => {
     await page.reload();
     await expect(openTaskTexts(page)).toHaveText([task.text]);
     await expectDetailsShown(taskRow(page, task.id), day);
+  });
+
+  test('swaps a task’s contact, kept after a reload', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Hut trip'));
+    const task = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Return the harness'),
+    });
+    const ana = await searchableContact(page, data, 'Ana');
+    const ben = await searchableContact(page, data, 'Ben');
+    await data.linkTaskToContact(task.id, ana.contact.id);
+
+    await gotoTaskList(page, list.id);
+    const trigger = taskDetailsTrigger(page, task.text);
+    let panel = await openTaskDetails(page, trigger);
+    await panel.getByRole('button', { name: `Remove ${ana.name}` }).click();
+    await chooseTaskContact(page, panel, ben.term, ben.name);
+    await submitTaskDetails(page, 'Save', ['unlink', 'link']);
+
+    await page.reload();
+    await expect(openTaskTexts(page)).toHaveText([task.text]);
+    panel = await openTaskDetails(page, trigger);
+    await expect(
+      panel.getByRole('button', { name: /^Remove / })
+    ).toHaveAccessibleName(`Remove ${ben.name}`);
   });
 
   test('moves a dated task into a journal, then leaves it undated', async ({
@@ -1594,6 +1645,39 @@ test.describe('Task details', () => {
         panel.getByRole('button', { name: 'Cancel task' })
       );
       await expectTouchTarget(panel.getByRole('combobox', { name: 'List' }));
+    });
+
+    test('keeps 44px targets on a task’s contacts', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Shed'));
+      const task = await data.createListTask({
+        taskListId: list.id,
+        text: unique('Return the ladder'),
+      });
+      const contact = await data.createContact({
+        firstName: 'Bartholomew',
+        lastName: `Featherstonehaugh${crypto.randomUUID().slice(0, 8)}`,
+        exactName: true,
+      });
+      await data.linkTaskToContact(task.id, contact.id);
+
+      await gotoTaskList(page, list.id);
+      const panel = await openTaskDetails(
+        page,
+        taskDetailsTrigger(page, task.text)
+      );
+
+      await expectNoHorizontalScroll(page);
+      await expectTouchHitArea(
+        panel.getByRole('button', {
+          name: `Remove ${contact.firstName} ${contact.lastName}`,
+        })
+      );
+      await expectTouchTarget(taskContactSearch(panel));
     });
 
     test('asks before taking a task off its list, without sideways scroll', async ({
