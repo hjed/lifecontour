@@ -31,6 +31,7 @@ import {
   completedTaskTexts,
   completedToggle,
   desktopSidebar,
+  dragHandleOnto,
   editTaskText,
   expandCompleted,
   gotoTaskList,
@@ -46,10 +47,16 @@ import {
   openTaskDetails,
   openTaskHistory,
   openTasksRegion,
+  overviewOrder,
+  overviewOrderOf,
   reopenTask,
+  reorderAnnouncement,
+  reorderHandle,
   saveForRemoval,
   sidebarListLink,
+  sidebarOrderOf,
   sidebarTasksSection,
+  stepKeyboardDrag,
   submitTaskDetails,
   taskCheckbox,
   taskContactSearch,
@@ -2272,6 +2279,185 @@ test.describe('Archived lists', () => {
         await expectTouchTarget(archivedListsLink(page));
         await expectNoHorizontalScroll(page);
       });
+    });
+  });
+});
+
+test.describe('Reordering lists', () => {
+  /**
+   * The overview, opened once two lists of this test's own are ready, made one
+   * after the other so `second` lands directly below `first`. Other specs'
+   * lists may sit above them; only these two are compared.
+   */
+  async function openWithTwoLists(
+    page: Page,
+    testCleanup: (cleanupFn: () => Promise<void>) => void,
+    cardOf: (page: Page, listId: string) => Locator
+  ) {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const first = await data.createTaskList(unique('Packing'));
+    const second = await data.createTaskList(unique('House'));
+    await gotoTasksOverview(page);
+    await waitForCardsReady(page, cardOf(page, second.id));
+    return { first, second, ids: [first.id, second.id] };
+  }
+
+  /** The move a drop sends, answered. */
+  function moveResponse(page: Page, listId: string) {
+    return page.waitForResponse(
+      response =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === `/api/task-lists/${listId}/move`
+    );
+  }
+
+  async function expectOrderAfterReload(page: Page, ids: readonly string[]) {
+    await page.reload();
+    await expect(
+      page.getByRole('list', { name: 'Lists', exact: true })
+    ).toBeVisible();
+    expect(await overviewOrderOf(page, ids)).toEqual(ids);
+  }
+
+  /**
+   * Picks `list` up by keyboard and moves it one place up, the arrow pressed
+   * once the pick-up is announced. On a phone the lists are one column, so
+   * ArrowUp lands on the list above.
+   */
+  async function pickUpAndMoveUp(page: Page, name: string, to: number) {
+    await reorderHandle(page, name).focus();
+    await page.keyboard.press('Space');
+    await expect(reorderAnnouncement(page)).toHaveText(
+      new RegExp(`^Grabbed ${name}, position ${to + 1} of `)
+    );
+    await stepKeyboardDrag(
+      page,
+      'ArrowUp',
+      new RegExp(`^${name}, position ${to} of \\d+\\.$`)
+    );
+  }
+
+  test.describe('on a desktop', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('moves a list by dragging its handle, and the sidebar follows', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const { first, second, ids } = await openWithTwoLists(
+        page,
+        testCleanup,
+        listCard
+      );
+      expect(await overviewOrderOf(page, ids)).toEqual(ids);
+
+      const moved = moveResponse(page, first.id);
+      await dragHandleOnto(
+        page,
+        reorderHandle(page, first.name),
+        listCard(page, second.id)
+      );
+
+      expect((await moved).status()).toBe(200);
+      expect(await overviewOrderOf(page, ids)).toEqual([second.id, first.id]);
+
+      const section = sidebarTasksSection(desktopSidebar(page));
+      await waitForSidebarSettled(desktopSidebar(page));
+      await expect
+        .poll(() => sidebarOrderOf(section, ids))
+        .toEqual([second.id, first.id]);
+
+      await expectOrderAfterReload(page, [second.id, first.id]);
+    });
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('moves a list up by keyboard, and the sheet follows', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const { first, second, ids } = await openWithTwoLists(
+        page,
+        testCleanup,
+        listLinkCard
+      );
+      const order = await overviewOrder(page);
+      const place = order.indexOf(first.id) + 1;
+      const total = order.length;
+      expect(order.indexOf(second.id)).toBe(place);
+
+      await pickUpAndMoveUp(page, second.name, place);
+      const moved = moveResponse(page, second.id);
+      await page.keyboard.press('Space');
+
+      expect((await moved).status()).toBe(200);
+      await expect(reorderAnnouncement(page)).toHaveText(
+        `Dropped ${second.name} at position ${place} of ${total}.`
+      );
+      await expect(reorderHandle(page, second.name)).toBeFocused();
+      expect(await overviewOrderOf(page, ids)).toEqual([second.id, first.id]);
+      await expectOrderAfterReload(page, [second.id, first.id]);
+
+      await moreTab(page).click();
+      const sheet = page.getByRole('dialog', { name: 'Navigation' });
+      await waitForSidebarSettled(sheet);
+      await expect
+        .poll(() => sidebarOrderOf(sidebarTasksSection(sheet), ids))
+        .toEqual([second.id, first.id]);
+    });
+
+    test('leaves the order alone when a keyboard move is cancelled', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const moves: string[] = [];
+      page.on('request', request => {
+        if (new URL(request.url()).pathname.endsWith('/move')) {
+          moves.push(request.url());
+        }
+      });
+      const { first, second, ids } = await openWithTwoLists(
+        page,
+        testCleanup,
+        listLinkCard
+      );
+      const place = (await overviewOrder(page)).indexOf(first.id) + 1;
+
+      await pickUpAndMoveUp(page, second.name, place);
+      await page.keyboard.press('Escape');
+
+      await expect(reorderAnnouncement(page)).toHaveText(
+        new RegExp(
+          `^Cancelled\\. ${second.name} is back at position ${place + 1} of `
+        )
+      );
+      expect(await overviewOrderOf(page, ids)).toEqual(ids);
+      await expectOrderAfterReload(page, ids);
+      expect(moves).toEqual([]);
+    });
+
+    test('moves a list by its handle, which fits a finger', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const { first, second, ids } = await openWithTwoLists(
+        page,
+        testCleanup,
+        listLinkCard
+      );
+      const handle = reorderHandle(page, first.name);
+      await expectTouchTarget(handle);
+      await expectNoHorizontalScroll(page);
+
+      const moved = moveResponse(page, first.id);
+      await dragHandleOnto(page, handle, listLinkCard(page, second.id));
+
+      expect((await moved).status()).toBe(200);
+      expect(await overviewOrderOf(page, ids)).toEqual([second.id, first.id]);
+      await expectOrderAfterReload(page, [second.id, first.id]);
     });
   });
 });

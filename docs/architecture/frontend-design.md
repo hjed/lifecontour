@@ -1858,7 +1858,7 @@ user's order (`useTaskLists()`, which reads `archived=active`; template lists
 never come back from it). It has an `h1` *Tasks*, a summary line,
 `tasksOverviewSummary` ("4 lists · 26 open tasks", summed from the listing's
 `open_task_count`), and a `<ul aria-label="Lists">` with one keyed `<li>` per
-list, which is what Phase 9's reorder wraps.
+list, each a `SortableTaskListItem` (see *Reordering* below).
 
 - **Two layouts, switched by CSS.** Each `<li>` holds both a `TaskListCard`
   (wrapped `max-sm:hidden`) and a `TaskListLinkCard` (wrapped `sm:hidden`).
@@ -1905,6 +1905,46 @@ list, which is what Phase 9's reorder wraps.
   page 1's `total_count` from `useArchivedTaskLists()`, the archived page's own
   unfiltered read, so one cache entry serves both; it is left out until that
   read answers, and after a failure.
+- **Reordering** (ITER21-002 Phase 9). `TaskListGrid` uses the shadcn-registry
+  sortable, `components/ui/sortable.tsx` (`@diceui/sortable`, Radix variant,
+  built on dnd-kit), rather than wiring dnd-kit by hand: `Sortable`
+  (`orientation="mixed"`, since from `sm` up the lists are a grid: corner
+  collision, rect sorting, the drag kept inside the `<ul>`) with
+  `getItemValue` and `getItemLabel`, and `SortableContent asChild` on the
+  `<ul>`. Its `DndContext` takes a `useId()` id, so the live region and
+  instructions hydrate with stable ids.
+  - **One handle per list.** `SortableTaskListItem` is a `SortableItem asChild`
+    on the `<li>`, which stays a plain list item with no tab stop. A
+    `DragHandle` (`SortableItemHandle asChild` on a ghost `Button`) is a grip
+    named "Reorder {name}", beside both cards, 44px square on phones. Only the
+    handle starts a drag: the cards are full of links and checkboxes. With
+    fewer than two lists no handle is shown; the item is not `disabled`, which
+    would dim it and make it unclickable.
+  - **Mouse, touch and keyboard** are the component's sensors: a mouse drag
+    after 4px; on touch a press-and-hold of 250ms, and the handle is
+    `touch-manipulation` so a swipe across it still scrolls the page; and
+    dnd-kit's standard keyboard: Space or Enter picks up, the arrow keys move
+    to the nearest list in that direction (in the grid, Up and Down change
+    row and Left and Right move along it; on a phone's one column they step a
+    list), Space, Enter or Tab drops, Escape cancels. dnd-kit scrolls the
+    destination into view as it moves.
+  - **Announcements** are the component's: the list's name and its 1-based
+    place ("Grabbed House, position 2 of 4. …", "House, position 1 of 4.",
+    "Dropped House at position 1 of 4.", "Cancelled. House is back at
+    position 2 of 4."), never its id.
+  - **Drop.** `onMove` gives the `overIndex`, the index of the list dropped
+    over, which is both `moveToIndex`'s remove-then-insert index and the
+    backend's index among active lists. `useMoveTaskList` sends it and
+    patches the shared `archived=active` listing optimistically, so the
+    sidebar's entries follow with no change of their own. That patch lands
+    only after the hook has cancelled in-flight reads, so `useDroppedOrder`
+    (`components/tasks/`) holds the dropped order until the listing shows it
+    or the move settles, and shows the listing as it is if a list has come or
+    gone since the drop; without it the card springs back for a frame.
+    dnd-kit puts focus back on the moved list's handle after a keyboard drop
+    (asserted in RTL and E2E).
+  - **Failure** is the hook's: the order is put back, a toast says why, and
+    the listing is re-read.
 
 ### The Archived Lists Page
 

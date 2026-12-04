@@ -1,19 +1,24 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import type { UniqueIdentifier } from '@dnd-kit/core';
 import { useRouter } from 'next/navigation';
 import type { Route } from 'next';
 import { Plus } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useTaskLists } from '@/lib/api/task-lists';
+import { Sortable, SortableContent } from '@/components/ui/sortable';
+import { moveToIndex } from '@/lib/api/cached-order';
+import { useMoveTaskList, useTaskLists } from '@/lib/api/task-lists';
 import { tasksOverviewSummary } from '@/lib/task-display';
 import type { TaskListSummaryResource } from '@/types/task-lists';
 import { ArchivedTaskListsLink } from './ArchivedTaskListsLink';
 import { TaskListCard } from './TaskListCard';
 import { TaskListFormDialog } from './TaskListFormDialog';
 import { TaskListLinkCard } from './TaskListLinkCard';
+import { SortableTaskListItem } from './SortableTaskListItem';
+import { useDroppedOrder } from './useDroppedOrder';
 
 const LOADING_CARDS = 4;
 
@@ -55,19 +60,50 @@ function TaskListGrid({
 }: {
   readonly lists: readonly TaskListSummaryResource[];
 }) {
+  const move = useMoveTaskList();
+  const { shown, hold, release } = useDroppedOrder(lists);
+  const value = useMemo(() => [...shown], [shown]);
+  const reorderable = shown.length > 1;
+
+  const onMove = ({
+    active,
+    overIndex,
+  }: {
+    readonly active: { readonly id: UniqueIdentifier };
+    readonly overIndex: number;
+  }) => {
+    const listId = String(active.id);
+    hold(moveToIndex(shown, listId, overIndex).map(list => list.id));
+    move.mutate({ listId, index: overIndex }, { onSettled: release });
+  };
+
   return (
-    <ul aria-label='Lists' className={GRID_CLASSES}>
-      {lists.map(list => (
-        <li key={list.id} className='min-w-0'>
-          <div className='h-full max-sm:hidden'>
-            <TaskListCard list={list} />
-          </div>
-          <div className='sm:hidden'>
-            <TaskListLinkCard list={list} />
-          </div>
-        </li>
-      ))}
-    </ul>
+    <Sortable
+      value={value}
+      getItemValue={list => list.id}
+      getItemLabel={list => list.attributes.name}
+      orientation='mixed'
+      onMove={onMove}
+    >
+      <SortableContent asChild>
+        <ul aria-label='Lists' className={GRID_CLASSES}>
+          {shown.map(list => (
+            <SortableTaskListItem
+              key={list.id}
+              list={list}
+              reorderable={reorderable}
+            >
+              <div className='h-full max-sm:hidden'>
+                <TaskListCard list={list} />
+              </div>
+              <div className='sm:hidden'>
+                <TaskListLinkCard list={list} />
+              </div>
+            </SortableTaskListItem>
+          ))}
+        </ul>
+      </SortableContent>
+    </Sortable>
   );
 }
 

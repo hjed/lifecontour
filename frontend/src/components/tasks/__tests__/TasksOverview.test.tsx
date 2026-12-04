@@ -5,7 +5,7 @@
  * Both layouts render in Jest (no CSS), so each card is found by its test id.
  */
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { createTestQueryClient } from '@/components/journals/test-helpers';
@@ -18,6 +18,7 @@ import {
   createMockTaskListSummary,
 } from '@/test-utils/tasks';
 import type {
+  TaskListMoveResponse,
   TaskListSummaryResource,
   TaskListsResponse,
 } from '@/types/task-lists';
@@ -77,6 +78,7 @@ interface Answers {
   readonly post?: () => Response;
   readonly patch?: () => Response;
   readonly archived?: () => Response;
+  readonly move?: (listId: string, body: unknown) => Promise<Response>;
 }
 
 /** Page 1 of the archived listing, counting `total` archived lists. */
@@ -101,6 +103,11 @@ const DEFAULT_TASKS: Readonly<Record<string, () => Response>> = {
 function answerWith(answers: Answers): jest.Mock {
   const tasks = answers.tasks ?? DEFAULT_TASKS;
   const fetchMock = jest.fn((url: string, init?: RequestInit) => {
+    const moved = /^\/api\/task-lists\/(\d+)\/move$/.exec(url)?.[1];
+    if (init?.method === 'POST' && moved) {
+      const body: unknown = JSON.parse(String(init.body));
+      return answers.move?.(moved, body) ?? Promise.resolve(serverError());
+    }
     if (init?.method === 'POST' && url === '/api/task-lists') {
       return Promise.resolve(answers.post?.() ?? serverError());
     }
@@ -456,6 +463,291 @@ describe('TasksOverview', () => {
       expect(await archivedLink('Archived lists, 1')).toHaveAttribute(
         'href',
         '/tasks/archived'
+      );
+    });
+  });
+
+  describe('reordering', () => {
+    const ERRANDS = createMockTaskListSummary({
+      id: '9',
+      name: 'Errands',
+      open_task_count: 0,
+    });
+    const TASKS: Readonly<Record<string, () => Response>> = {
+      ...DEFAULT_TASKS,
+      '9': () => mockApiResponse(openTasks()),
+    };
+    const ITEM = { width: 300, height: 80, gap: 20 };
+
+    /**
+     * jsdom has no layout. Lays the list items out by their place in the DOM,
+     * `columns` to a row, and gives their list the box around them, since
+     * the drag is kept inside it.
+     */
+    let columns = 1;
+    beforeEach(() => {
+      columns = 1;
+      jest
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          if (this.matches('ul[aria-label="Lists"]')) {
+            const rows = Math.ceil(this.children.length / columns);
+            return DOMRect.fromRect({
+              x: 0,
+              y: 0,
+              width: columns * (ITEM.width + ITEM.gap) - ITEM.gap,
+              height: rows * (ITEM.height + ITEM.gap) - ITEM.gap,
+            });
+          }
+          const list = this.parentElement;
+          if (!list?.matches('ul[aria-label="Lists"]')) {
+            return DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 });
+          }
+          const place = Array.from(list.children).indexOf(this);
+          return DOMRect.fromRect({
+            x: (place % columns) * (ITEM.width + ITEM.gap),
+            y: Math.floor(place / columns) * (ITEM.height + ITEM.gap),
+            width: ITEM.width,
+            height: ITEM.height,
+          });
+        });
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    const handle = (name: string) =>
+      screen.getByRole('button', { name: `Reorder ${name}` });
+    /** The overview's own items, not the preview lists inside its cards. */
+    const listItems = () =>
+      within(listsRegion())
+        .getAllByRole('listitem')
+        .filter(item => item.parentElement === listsRegion());
+    const listNames = () =>
+      listItems().map(
+        item =>
+          within(item).getAllByRole('heading', { level: 2 })[0]?.textContent
+      );
+    const moveCalls = (fetchMock: jest.Mock) =>
+      fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/move'));
+
+    /** The move's answer: the active lists, in their new order. */
+    function moveAnswer(...lists: TaskListSummaryResource[]): Response {
+      const answer: TaskListMoveResponse = {
+        data: lists.map((list, position) =>
+          createMockTaskList({
+            id: list.id,
+            name: list.attributes.name,
+            position,
+          })
+        ),
+      };
+      return mockApiResponse(answer);
+    }
+
+    function deferred() {
+      let resolve: (response: Response) => void = () => undefined;
+      const promise = new Promise<Response>(settle => {
+        resolve = settle;
+      });
+      return { promise, resolve };
+    }
+
+    async function pickUp(name: string) {
+      handle(name).focus();
+      await userEvent.keyboard(' ');
+      await screen.findByText(new RegExp(`^Grabbed ${name}, `));
+    }
+
+    async function step(key: string, said: string) {
+      await userEvent.keyboard(key);
+      await screen.findByText(said);
+    }
+
+    async function showThreeLists(move?: Answers['move']) {
+      const fetchMock = answerWith({
+        listing: () => mockApiResponse(listing(HOUSE, GROCERIES, ERRANDS)),
+        tasks: TASKS,
+        ...(move ? { move } : {}),
+      });
+      renderOverview();
+      await screen.findByTestId('task-list-card-9');
+      return fetchMock;
+    }
+
+    it('gives each list one handle to reorder it, leaving the list items plain', async () => {
+      answerWith({
+        listing: () => mockApiResponse(listing(HOUSE, GROCERIES)),
+      });
+      renderOverview();
+
+      expect(
+        await screen.findAllByRole('button', { name: /^Reorder / })
+      ).toHaveLength(2);
+      expect(handle('House')).toHaveAttribute(
+        'aria-roledescription',
+        'sortable'
+      );
+      expect(listItems()).toHaveLength(2);
+      expect(
+        listItems().filter(
+          item => item.hasAttribute('role') || item.hasAttribute('tabindex')
+        )
+      ).toEqual([]);
+    });
+
+    it('offers no handle while there is only one list, and leaves it usable', async () => {
+      answerWith({ listing: () => mockApiResponse(listing(HOUSE)) });
+      renderOverview();
+
+      await screen.findByTestId('task-list-card-7');
+      expect(
+        screen.queryByRole('button', { name: /^Reorder / })
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('task-list-item-7')).not.toHaveAttribute(
+        'data-disabled'
+      );
+    });
+
+    it('moves a list down a column by keyboard, showing the new order at once', async () => {
+      const answer = deferred();
+      const moves: Array<{ listId: string; body: unknown }> = [];
+      await showThreeLists((listId, body) => {
+        moves.push({ listId, body });
+        return answer.promise;
+      });
+
+      await pickUp('House');
+      await step('{ArrowDown}', 'House, position 2 of 3.');
+      await userEvent.keyboard(' ');
+
+      expect(
+        await screen.findByText('Dropped House at position 2 of 3.')
+      ).toBeInTheDocument();
+      await waitFor(() =>
+        expect(moves).toEqual([
+          {
+            listId: '7',
+            body: {
+              data: { type: 'task-list-moves', attributes: { index: 1 } },
+            },
+          },
+        ])
+      );
+      expect(listNames()).toEqual(['Groceries', 'House', 'Errands']);
+      await waitFor(() => expect(handle('House')).toHaveFocus());
+
+      answer.resolve(moveAnswer(GROCERIES, HOUSE, ERRANDS));
+      await waitFor(() =>
+        expect(listNames()).toEqual(['Groceries', 'House', 'Errands'])
+      );
+      expect(handle('House')).toHaveFocus();
+    });
+
+    it('moves a list across and down a grid by keyboard', async () => {
+      const moves: unknown[] = [];
+      await showThreeLists((_, body) => {
+        moves.push(body);
+        return new Promise(() => undefined);
+      });
+      columns = 2;
+
+      await pickUp('House');
+      await step('{ArrowRight}', 'House, position 2 of 3.');
+      await step('{ArrowDown}', 'House, position 3 of 3.');
+      await userEvent.keyboard(' ');
+
+      await waitFor(() =>
+        expect(moves).toEqual([
+          { data: { type: 'task-list-moves', attributes: { index: 2 } } },
+        ])
+      );
+      expect(listNames()).toEqual(['Groceries', 'Errands', 'House']);
+    });
+
+    it('leaves the order alone when the move is cancelled with Escape', async () => {
+      const fetchMock = await showThreeLists();
+
+      await pickUp('House');
+      await step('{ArrowDown}', 'House, position 2 of 3.');
+      await userEvent.keyboard('{Escape}');
+
+      expect(
+        await screen.findByText('Cancelled. House is back at position 1 of 3.')
+      ).toBeInTheDocument();
+      expect(listNames()).toEqual(['House', 'Groceries', 'Errands']);
+      expect(moveCalls(fetchMock)).toHaveLength(0);
+    });
+
+    it('drops the list where it is on Tab', async () => {
+      const fetchMock = await showThreeLists(
+        () => new Promise(() => undefined)
+      );
+
+      await pickUp('House');
+      await step('{ArrowDown}', 'House, position 2 of 3.');
+      await userEvent.keyboard('{Tab}');
+
+      expect(
+        await screen.findByText('Dropped House at position 2 of 3.')
+      ).toBeInTheDocument();
+      await waitFor(() => expect(moveCalls(fetchMock)).toHaveLength(1));
+      expect(listNames()).toEqual(['Groceries', 'House', 'Errands']);
+    });
+
+    it('still names its own place after the lists are re-read mid-drag', async () => {
+      let reads = 0;
+      answerWith({
+        listing: () => {
+          reads += 1;
+          const house = createMockTaskListSummary({
+            ...HOUSE.attributes,
+            id: HOUSE.id,
+            open_task_count: reads,
+          });
+          return mockApiResponse(listing(house, GROCERIES, ERRANDS));
+        },
+        tasks: TASKS,
+      });
+      const queryClient = renderOverview();
+      await screen.findByTestId('task-list-card-9');
+
+      await pickUp('House');
+      await step('{ArrowDown}', 'House, position 2 of 3.');
+      await act(() =>
+        queryClient.refetchQueries({ queryKey: taskListKeys.listings() })
+      );
+      expect(reads).toBe(2);
+      await step('{ArrowUp}', 'House, position 1 of 3.');
+      await userEvent.keyboard('{Escape}');
+    });
+
+    it('puts the order back when a move fails, and moves again', async () => {
+      const failure = deferred();
+      const moves: string[] = [];
+      await showThreeLists(listId => {
+        moves.push(listId);
+        return moves.length === 1
+          ? failure.promise
+          : Promise.resolve(moveAnswer(GROCERIES, HOUSE, ERRANDS));
+      });
+
+      await pickUp('House');
+      await step('{ArrowDown}', 'House, position 2 of 3.');
+      await userEvent.keyboard(' ');
+      await waitFor(() => expect(moves).toEqual(['7']));
+      expect(listNames()).toEqual(['Groceries', 'House', 'Errands']);
+
+      failure.resolve(serverError());
+      await waitFor(() =>
+        expect(listNames()).toEqual(['House', 'Groceries', 'Errands'])
+      );
+
+      await pickUp('House');
+      await step('{ArrowDown}', 'House, position 2 of 3.');
+      await userEvent.keyboard(' ');
+
+      await waitFor(() => expect(moves).toEqual(['7', '7']));
+      await waitFor(() =>
+        expect(listNames()).toEqual(['Groceries', 'House', 'Errands'])
       );
     });
   });

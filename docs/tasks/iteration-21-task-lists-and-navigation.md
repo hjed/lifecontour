@@ -3634,16 +3634,63 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 - *Phase 13:* *All lists* matches `/tasks` exactly, so the archived lists page marks no sidebar entry current. Decide there whether it should mark *All lists*.
 - *ITER21-003 Phases 9 and 10:* the section lives in `SidebarContent`, so the More page, or whatever replaces the sheet, keeps it.
 
-#### Phase 9: Reorder lists 🚧 IN PROGRESS
+#### Phase 9: Reorder lists ✅ DONE
 
-**Status:** 🚧 IN PROGRESS — a native stack of two PRs: (1) the shadcn-registry sortable component (`@diceui/sortable`) and its dependencies, (2) the overview wiring, its E2E and docs.
+**Status:** ✅ DONE — a native stack of two PRs: (1) the shadcn-registry sortable component (`@diceui/sortable`) and its dependencies, (2) the overview wiring, its E2E and docs. Reworked on PR review from hand-written dnd-kit glue to the registry component.
 **Prerequisites:** Phase 7, Phase 8.
-**Estimated diff:** ~150 production → **~750 tracked**
+**Estimated diff:** ~150 production → **~750 tracked** · re-estimated in planning at ~1,080 tracked with a 10% buffer (layers ~460 and ~620), and at ~1,850 (~830 and ~1,020) for the rework onto the registry component · **Actual:** layer 1 ~792 tracked (603 the vendored `components/ui/sortable.tsx`, ~115 `package.json` and the lockfile, ~65 design-sync), layer 2 ~945 including this document; about 1,735 in all. Our own production code is about 170 lines (`TasksOverview`'s grid, `SortableTaskListItem`, `DragHandle`, `useDroppedOrder`); the rest is the vendored component, tests and docs. The overrun on the original estimate is the vendored component plus long tests (each keyboard step and drop asserted by its announcement), and was taken to the user, who kept two layers.
 
 **Acceptance Criteria:**
 
-- [ ] Drag with a keyboard equivalent on `/tasks`; sidebar follows.
-- [ ] Introduces the drag-and-drop dependency.
+- [x] Drag with a keyboard equivalent on `/tasks`; sidebar follows.
+- [x] Introduces the drag-and-drop dependency.
+
+**What landed:**
+- **The dependency, as a shadcn component:** `@diceui/sortable` (Radix variant) from the shadcn registry, installed with the CLI as `components/ui/sortable.tsx`. It is built on dnd-kit (`@dnd-kit/core` 6.3, `@dnd-kit/sortable` 10, `@dnd-kit/utilities` 3.2, `@dnd-kit/modifiers` 9) and `@base-ui/utils`. It gives the `DndContext` (with a `useId()` id), mouse, touch and keyboard sensors, the announcements and instructions, and the item and handle primitives. Its class merging uses our `cn` (`@/lib/utils`), not the separate `cn` package the registry names; every other line is as published. `components.json` gained the `@diceui` registry, so `shadcn add --diff` can update it. It is registered for design-sync (`ds-entry.ts`, `componentSrcMap`, `docs/Sortable.md`, `previews/Sortable.tsx`).
+- **`DragHandle`** (`components/tasks/`): `SortableItemHandle asChild` on a ghost icon button with a grip, named by what it moves, 44px square on phones, `touch-manipulation` so a swipe across it scrolls and a press-and-hold drags.
+- **The overview** (`TasksOverview`'s `TaskListGrid`):
+  - `Sortable` with `orientation="mixed"` (the grid: corner collision, rect sorting, the drag kept inside the `<ul>`), `getItemValue` and `getItemLabel`, around `SortableContent asChild` on the `<ul>`;
+  - each list is a `SortableTaskListItem`: `SortableItem asChild` on the `<li>`, which stays a plain list item; one handle sits beside both cards. No handles while there is one list, and the item is not `disabled` (that would dim it and block clicks);
+  - the keys are dnd-kit's standard ones: arrows move to the nearest list in that direction, Space, Enter or Tab drops, Escape cancels; dnd-kit scrolls as it moves;
+  - `onMove` sends `useMoveTaskList` `{listId, index: overIndex}`. `useDroppedOrder` (`components/tasks/`) holds the dropped order (`moveToIndex`) until the listing shows it or the move settles, because the hook patches the cache only after cancelling in-flight reads and the card would spring back for a frame. A listing whose lists have changed since the drop is shown as it is;
+  - the sidebar follows through the shared `archived=active` listing the hook patches; nothing changed there.
+- **Docs:** `frontend-design.md` *The Tasks Overview* → *Reordering*; `technology-stack.md` lists dnd-kit through the component.
+
+**Tests:**
+- **Unit:**
+  - `DragHandle.test.tsx` (2): a button named by what it moves with its icon hidden; the 44px phone size and `touch-manipulation`, not `touch-none`.
+  - `useDroppedOrder.test.ts` (5): the listing as it is; the dropped order while the listing is stale; letting go once the listing matches, then following it; letting go on release; the listing when a list has come or gone.
+  - `design-sync-config.test.ts`: counts the new preview.
+- **Frontend integration** (`TasksOverview.test.tsx`, *reordering*, real `QueryClient`; jsdom has no layout, so the items are laid out by DOM place, one or two to a row, and the `<ul>` gets the box around them because the drag is kept inside it; each arrow waits for its announcement):
+  - one handle per list, the items keeping no role or tab stop; none for a single list, whose item is not marked disabled;
+  - keyboard down a column: the exact `POST …/7/move` body with `index: 1`, the order shown before the answer, the drop announced, focus kept on the handle through the answer;
+  - keyboard across then down a two-column grid: one move with `index: 2`;
+  - Escape: announced as cancelled, order kept, nothing sent; Tab drops and sends the move;
+  - a re-read mid-drag that changes a count: moving back still names the item's own place;
+  - a 500: the moved order shown until the answer, then put back, and a second move sent and shown.
+- **E2E** (`task-lists.spec.ts`, *Reordering lists*, Firefox and Mobile Chrome):
+  - desktop 1280×800: a mouse drag of the handle onto the next card, the desktop sidebar's order following, kept after a reload;
+  - phone 390×844: a keyboard move up — each announcement, the 200, focus kept on the handle, kept after a reload, and the More sheet shows the new order; a cancelled keyboard move sends nothing and the order survives a reload; the handle is a 44px target with no sideways scroll, and a drag in the link-row stack is kept after a reload. Playwright has no touch-drag API, so drags drive the mouse. Touch was checked once with a throwaway Mobile Chrome script sending real touch events over CDP: a press-and-hold on the handle then a move reordered the lists. The emulator's scroll-gesture API scrolled nothing anywhere on the page, so a swipe across the handle scrolling the page rests on the handle's computed `touch-action: manipulation` and dnd-kit's touch delay.
+  - The keyboard tests run at phone width because the arrows move spatially: in the desktop grid where ArrowUp lands depends on where the test's two lists fall among the account's other lists. Grid movement is covered in RTL.
+  - Helpers in `utils/task-lists.ts`: `reorderHandle`, `reorderAnnouncement`, `overviewOrder`/`overviewOrderOf`, `sidebarOrderOf`, `dragHandleOnto`, `stepKeyboardDrag`. List items carry `task-list-item-{id}`.
+- **Gates run locally:**
+  - `pnpm quality:check` (0 errors), the full Jest suite (314 suites, 4,323 tests), `pnpm run prebuild` (third-party notices) and pre-commit on each layer;
+  - *Reordering lists* with `--repeat-each 3` on both projects: 24 of 24;
+  - the full Playwright suite: 945 passed, 34 skipped, none failed (its hydration warnings are the sidebar's Journals section, not this phase);
+  - no Python or `core_shared` changed, so no backend gate applies.
+
+**Decisions:**
+- **A shadcn-registry component over our own dnd-kit wiring.** The first version wired dnd-kit by hand with a custom one-list-at-a-time keyboard getter (Home/End, row wrap, Tab cancels) and a hook to scroll its moves into view. On PR review the user asked for a shadcn component ("Is there not shadcn components for this?") and chose `@diceui/sortable` with dnd-kit's standard keys, per the guideline to use existing components first. The official `@shadcn` registry has none; of the community ones, Dice UI's is the most actively maintained (2.1k stars, changed weekly) and has announcements; `@reui/sortable` has none, `@kibo-ui/kanban` is a board, `@shadcnblocks` is paid. The custom getter, Home/End, Tab-cancel and the scroll hook went with it: the scroll problem auggie found existed only because of the custom moves.
+- **dnd-kit classic** underneath, rather than `@dnd-kit/react` 0.5 (pre-1.0), Atlassian's `pragmatic-drag-and-drop` (no keyboard support) or the HTML5 API (no touch, no keyboard).
+- **One handle per list, beside the card.** Each sortable has one activator, and both cards are always mounted with one hidden by CSS, so a handle in each would make the hidden one the focus-return target. The canvas draws no handle; the grip at the row's leading edge is this phase's choice.
+- **Focus needs no code of ours.** dnd-kit's own restore, with the dropped order held, keeps it on the handle in jsdom, Firefox and Chrome, which the tests assert.
+- **From the implementation review** (no blocking findings), applied: the failed-move test now shows the moved order before the error and the order put back after it; the diff counts corrected.
+- **No backend or MCP change**: both shipped in ITER21-001 Phase 5. No backend gate applies.
+
+**Notes for later phases:**
+- *Phase 10 (reorder tasks):* reuse `components/ui/sortable` (`orientation="vertical"` for a list), `DragHandle` and `useDroppedOrder`. `onMove`'s `activeIndex`/`overIndex` map to the anchor write (`afterTaskId`) as `overIndex === 0 ? null : ids-without-the-moved-one[overIndex - 1]`. In E2E, press the first arrow with `stepKeyboardDrag`: dnd-kit starts listening for keys a moment after it announces the pick-up, and a key pressed at once was dropped on Mobile Chrome.
+- *E2E:* read sidebar entries link by link (`getAttribute('href')`), as `sidebarOrderOf` does; one `allTextContents()`/`evaluateAll` over the section's links crashed Firefox's page every time.
+- *Phase 13:* its *Archived lists* link goes after the sortable, outside the `<ul>`.
 
 #### Phase 10: Reorder tasks
 

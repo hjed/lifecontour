@@ -601,3 +601,102 @@ export async function waitForSidebarSettled(scope: Locator): Promise<void> {
   await expect(scope.getByText('Loading lists...')).toHaveCount(0);
   await expect(scope.getByText('Loading tags...')).toHaveCount(0);
 }
+
+/** A list's reorder handle on the overview, named by the list. */
+export function reorderHandle(page: Page, name: string): Locator {
+  return page
+    .getByRole('list', { name: 'Lists', exact: true })
+    .getByRole('button', { name: `Reorder ${name}`, exact: true });
+}
+
+/**
+ * dnd-kit's live region: what a screen reader last heard of a drag. Each
+ * keyboard step waits on it, since the next step starts from where the
+ * last one was announced.
+ */
+export function reorderAnnouncement(page: Page): Locator {
+  return page.locator('[id^="DndLiveRegion-"]');
+}
+
+/** Every list's id, in the order the overview shows them. */
+export async function overviewOrder(page: Page): Promise<string[]> {
+  return page
+    .getByRole('list', { name: 'Lists', exact: true })
+    .locator(':scope > li')
+    .evaluateAll(items =>
+      items.map(item =>
+        (item.getAttribute('data-testid') ?? '').replace('task-list-item-', '')
+      )
+    );
+}
+
+/** The ids of `ids` in the order the overview shows them. */
+export async function overviewOrderOf(
+  page: Page,
+  ids: readonly string[]
+): Promise<string[]> {
+  return (await overviewOrder(page)).filter(id => ids.includes(id));
+}
+
+/**
+ * The ids of `ids` in the order the sidebar section links to them. Read link
+ * by link, as the section's other tests do: reading every link's text in one
+ * call has crashed Firefox's page.
+ */
+export async function sidebarOrderOf(
+  section: Locator,
+  ids: readonly string[]
+): Promise<string[]> {
+  const hrefs = await Promise.all(
+    (await section.getByRole('link').all()).map(link =>
+      link.getAttribute('href')
+    )
+  );
+  return hrefs.flatMap(href => ids.filter(id => href === `/tasks/${id}`));
+}
+
+/**
+ * Drag `handle` with the mouse and drop it on the middle of `target`, both
+ * brought into view first. The drag starts only after a few pixels, and
+ * dnd-kit follows the pointer by its moves, so the path is taken in steps.
+ */
+export async function dragHandleOnto(
+  page: Page,
+  handle: Locator,
+  target: Locator
+): Promise<void> {
+  await target.scrollIntoViewIfNeeded();
+  await handle.scrollIntoViewIfNeeded();
+  const from = await handle.boundingBox();
+  const to = await target.boundingBox();
+  if (!from || !to) throw new Error('The handle or its target is not shown');
+  const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x, start.y + 10, { steps: 5 });
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+    steps: 20,
+  });
+  await page.mouse.up();
+}
+
+/**
+ * Press `key` once during a keyboard drag and wait for where it was
+ * announced. dnd-kit starts listening for keys, and measures the picked-up
+ * item, a moment after it announces the pick-up, so a key pressed at once can
+ * be dropped. It is pressed again only while the pick-up is still the last
+ * thing said, so a key that landed is never sent twice.
+ */
+export async function stepKeyboardDrag(
+  page: Page,
+  key: string,
+  announced: string | RegExp
+): Promise<void> {
+  const announcement = reorderAnnouncement(page);
+  await expect(async () => {
+    if ((await announcement.textContent())?.startsWith('Grabbed ')) {
+      await page.keyboard.press(key);
+    }
+    await expect(announcement).toHaveText(announced, { timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
+}
