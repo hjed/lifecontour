@@ -83,6 +83,7 @@ This document outlines the technology choices optimized for AI assistant underst
 - **UI Components**: shadcn/ui (excellent AI assistant support)
 - **Icons**: Lucide React
 - **Responsive Design**: Mobile-first with Tailwind
+- **Drag and Drop**: dnd-kit (`@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities`, `@dnd-kit/modifiers`) through the shadcn-registry sortable `@diceui/sortable` (`src/components/ui/sortable.tsx`, which also uses `@base-ui/utils`), chosen for its keyboard sensor, screen-reader announcements and touch support
 
 ### State Management
 - **State Management**: Zustand (simple, AI-friendly patterns)
