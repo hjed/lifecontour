@@ -1793,6 +1793,27 @@ export class TestDataManager {
     return { id: resource.id, name: resource.attributes.name };
   }
 
+  /** Rename a task list or change its icon through the API. */
+  async updateTaskList(
+    listId: string,
+    changes: { name?: string; icon?: TaskIcon | null }
+  ): Promise<void> {
+    const response = await this.page.request.patch(
+      `/api/task-lists/${listId}`,
+      {
+        headers: { 'Content-Type': 'application/vnd.api+json' },
+        data: JSON.stringify({
+          data: { type: 'task-lists', id: listId, attributes: changes },
+        }),
+      }
+    );
+    if (!response.ok()) {
+      throw new Error(
+        `Failed to update task list: ${response.status()} ${await response.text()}`
+      );
+    }
+  }
+
   /**
    * Archive a task list through the API, as no control on its page does yet.
    * Answers when it was archived; cleanup unarchives it before deleting.

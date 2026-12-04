@@ -27,9 +27,16 @@
 import { TaskStatus } from '@/types/tasks';
 import { formatIsoDate } from '@/lib/date-utils';
 import { statusWording } from '@/lib/task-display';
+import {
+  TASK_ICON_DISPLAY,
+  type TaskIconDisplay,
+} from '@/lib/task-icon-display';
 
 /** The entity whose history is being displayed. */
-export type HistoryEntity = 'contact' | 'journal' | 'task';
+export type HistoryEntity = 'contact' | 'journal' | 'task' | 'task_list';
+
+/** What an entry's icon says happened: a value appeared, changed or went. */
+export type ActivityKind = 'created' | 'updated' | 'deleted';
 
 /** The parts of a history row the wording depends on. */
 export interface HistoryRowSubject {
@@ -160,4 +167,83 @@ export function taskEntryDescription(
   }
 
   return null;
+}
+
+/** A list history row's wording, and the icon it is drawn with. */
+export interface TaskListEntry {
+  readonly description: string;
+  readonly kind: ActivityKind;
+}
+
+const TASK_LIST_ENTITY_TYPE = 'task_list';
+
+/** The name a person knows an icon by, or its stored key if it is not ours. */
+function iconName(key: string): string {
+  const displays: Readonly<Record<string, TaskIconDisplay | undefined>> =
+    TASK_ICON_DISPLAY;
+  return (
+    (Object.prototype.hasOwnProperty.call(displays, key) &&
+      displays[key]?.label) ||
+    key
+  );
+}
+
+/** Word one side of a change by which of its values are present. */
+function bySide(
+  { old_value, new_value }: HistoryRowSubject,
+  wording: { set: string; changed: string; cleared: string }
+): string {
+  if (old_value === null) return wording.set;
+  if (new_value === null) return wording.cleared;
+  return wording.changed;
+}
+
+/**
+ * Describe a task list's own history row, or `null` to leave it to the
+ * generic wording.
+ *
+ * The rows keep the event's field names, and the generic path judges a row by
+ * which side is empty: an archive is a value appearing, so it would read and
+ * be drawn as a creation, and an unarchive as a deletion. Every change to a
+ * list after its creation is drawn as a change. Journal ids are not shown, as
+ * on a task's own journal rows: they name nothing a reader can use.
+ */
+export function taskListEntry(row: HistoryRowSubject): TaskListEntry | null {
+  if (row.entity_type !== TASK_LIST_ENTITY_TYPE) return null;
+  const { field_name, old_value, new_value } = row;
+
+  const updated = (description: string): TaskListEntry => ({
+    description,
+    kind: 'updated',
+  });
+
+  switch (field_name) {
+    case CREATED_MARKER:
+      return {
+        description: `List created: “${new_value ?? ''}”`,
+        kind: 'created',
+      };
+    case 'name':
+      return updated(`Renamed from “${old_value}” to “${new_value}”`);
+    case 'icon':
+      return updated(
+        bySide(row, {
+          set: `Icon set to ${iconName(new_value ?? '')}`,
+          changed: `Icon changed from ${iconName(old_value ?? '')} to ${iconName(new_value ?? '')}`,
+          cleared: 'Icon cleared',
+        })
+      );
+    case 'archived_at':
+      return updated(new_value === null ? 'Unarchived' : 'Archived');
+    case 'associated_journal_id':
+      return updated(
+        bySide(row, {
+          set: 'Linked to a journal',
+          changed: 'Linked to a different journal',
+          cleared: 'Unlinked from its journal',
+        })
+      );
+    default:
+      return null;
+  }
 }

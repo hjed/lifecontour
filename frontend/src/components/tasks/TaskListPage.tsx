@@ -100,7 +100,7 @@ export function TaskListPage({ rawId }: TaskListPageProps) {
         name={name}
         icon={icon}
         tasks={tasks}
-        actions={readOnly ? null : <TaskListActions list={list.data.data} />}
+        actions={<TaskListActions list={list.data.data} readOnly={readOnly} />}
       />
       {readOnly && (
         <TaskListArchivedNotice listId={listId} archivedAt={archivedAt} />

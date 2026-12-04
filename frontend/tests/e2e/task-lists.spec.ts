@@ -39,6 +39,7 @@ import {
   newListButton,
   openListActions,
   openListForm,
+  openListHistory,
   openTaskTexts,
   openTaskDetails,
   openTasksRegion,
@@ -55,6 +56,7 @@ import {
   waitForCardsReady,
   waitForSidebarSettled,
 } from './utils/task-lists';
+import { waitForHistoryEntry } from './utils/history';
 import { chooseDueJournal } from './utils/retarget-dialog';
 import { moreTab } from './utils/tab-bar';
 
@@ -914,6 +916,111 @@ test.describe('List form', () => {
 });
 
 /**
+ * A list's own history, from the header's List actions: created, renamed, its
+ * icon and archiving, worded as a list's. History is projected after the
+ * write, so each test reads the API until its rows are there.
+ */
+test.describe('List history', () => {
+  const listHistoryPath = (listId: string) =>
+    `/api/task-lists/${listId}/history`;
+  const entries = (dialog: Locator) =>
+    dialog.locator('[data-testid^="activity-item-"]');
+
+  test('reads the list’s changes from its header, newest first', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Garage'));
+    const renamed = unique('Workshop');
+    await data.updateTaskList(list.id, { name: renamed });
+    await data.updateTaskList(list.id, { icon: 'hammer' });
+    await waitForHistoryEntry(
+      page.request,
+      listHistoryPath(list.id),
+      attrs => attrs.field_name === 'icon'
+    );
+
+    await gotoTaskList(page, list.id);
+    const dialog = await openListHistory(page, renamed);
+
+    await expect(entries(dialog)).toHaveText([
+      /^Icon set to Hammer/,
+      new RegExp(`^Renamed from “${list.name}” to “${renamed}”`),
+      new RegExp(`^List created: “${list.name}”`),
+    ]);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(listActionsTrigger(page)).toBeFocused();
+  });
+
+  test('stays readable on an archived list, its only action', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Old shed'));
+    await data.archiveTaskList(list.id);
+    await waitForHistoryEntry(
+      page.request,
+      listHistoryPath(list.id),
+      attrs => attrs.field_name === 'archived_at'
+    );
+
+    await gotoTaskList(page, list.id);
+    await expect(archivedNotice(page)).toBeVisible();
+    const menu = await openListActions(page);
+    await expect(menu.getByRole('menuitem')).toHaveText(['History']);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[role="menu"]')).toHaveCount(0);
+
+    const dialog = await openListHistory(page, list.name);
+    await expect(entries(dialog).first()).toHaveText(/^Archived/);
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('fits without sideways scroll and keeps 44px targets', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(
+        unique(`${'Supercalifragilistic'.repeat(3)}`)
+      );
+      await waitForHistoryEntry(
+        page.request,
+        listHistoryPath(list.id),
+        attrs => attrs.field_name === '__created__'
+      );
+
+      await gotoTaskList(page, list.id);
+      const menu = await openListActions(page);
+      await expectTouchTarget(menu.getByRole('menuitem', { name: 'History' }), {
+        retry: true,
+      });
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[role="menu"]')).toHaveCount(0);
+
+      const dialog = await openListHistory(page, list.name);
+      await expect(entries(dialog)).toHaveCount(1);
+      await expectNoHorizontalScroll(page);
+      expect(
+        await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)
+      ).toBe(true);
+      await expectTouchTarget(dialog.getByRole('button', { name: 'Close' }), {
+        retry: true,
+      });
+    });
+  });
+});
+
+/**
  * The Tasks overview, `/tasks`: a card per active list from `sm` up, with its
  * first open tasks tickable in place, and a link row per list on a phone.
  *
@@ -1740,7 +1847,11 @@ test.describe('Archived lists', () => {
       await expect(archivedNotice(page)).toContainText(
         'This list is read-only until you unarchive it.'
       );
-      await expect(listActionsTrigger(page)).toHaveCount(0);
+      // Its history stays readable; nothing else in the menu is offered.
+      const menu = await openListActions(page);
+      await expect(menu.getByRole('menuitem')).toHaveText(['History']);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[role="menu"]')).toHaveCount(0);
       await expect(addTaskRow(page)).toHaveCount(0);
       await expect(taskCheckbox(page, open.text)).toBeDisabled();
       await expect(taskTextButton(page, open.text)).toHaveCount(0);

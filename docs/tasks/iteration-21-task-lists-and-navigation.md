@@ -4017,14 +4017,22 @@ Local E2E runs twice saw keyboard Unarchive leave focus nowhere (once in the ful
 - *ITER21-006 Phase 10 (removal warning):* add the "no longer recurring" sentence to the removal's `RelocationConfirm` description beside the lapse one, from the read model's recurrence once it carries one.
 - *ITER21-007 Phase 21 (move-onto-instance warning):* confirm a move with `RelocationConfirm`. `save` in `TaskDetailsSheet` holds a Save for confirmation only for a removal today. Also leave template lists out of the List field: `useTaskLists()`'s `active` listing has no kind filter.
 
-#### Phase 17: Task details: contacts and history; list history
+#### Phase 17: Task details: contacts and history; list history 🚧 IN PROGRESS
 
+**Status:** 🚧 IN PROGRESS — a native stack of three PRs, each mergeable alone: (1) the list's history from its header, with list-history wording, (2) contacts in the task details panel, (3) the panel's link to the task's history, with docs.
 **Prerequisites:** Phase 15.
-**Estimated diff:** ~150 production → **~750 tracked**
+**Estimated diff:** ~150 production → **~750 tracked** · re-estimated in planning at **~1,300 tracked** with a 10% buffer (layers ~495, ~550, ~255): the contact writes need their own order, baseline and held state, and the list history needs its own wording and icon.
 
 **Acceptance Criteria:**
 
 - [ ] Contacts; link to task history; the list's history from its header.
+
+**Progress:**
+- **Layer 1 (list history):**
+  - `taskListEntry` (`lib/history-display.ts`) words a list's rows and picks their icon (`ActivityKind`), which `ActivityItem` uses ahead of the generic path. An archive no longer reads or draws as a creation, nor an unarchive as a deletion. `HistoryEntity` gains `task_list`, and the feed's empty state calls it a *list*.
+  - `HistoryDialog` (`components/history/`) is the frame a history opens in when it has no page. `TaskListHistoryDialog` puts the list's feed in it, titled *History: {name}*.
+  - *List actions* gains *History*. An archived list keeps the menu with History alone (`readOnly`), reversing Layer 1 of Phase 13's "no *List actions*" by user decision in plan review.
+  - E2E: `waitForHistoryEntry` moved to `utils/history.ts` (from `task-activity-history.spec.ts`); `TestDataManager.updateTaskList`; `openListHistory`.
 
 #### Phase 18: Flag and icon on journal and dashboard rows ✅ DONE
 

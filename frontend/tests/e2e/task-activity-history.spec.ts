@@ -23,39 +23,7 @@
 import { test, expect } from './fixtures';
 import { TestDataManager, utcDayOffset } from './data-management';
 import { formatIsoDate } from '../../src/lib/date-utils';
-
-const PROJECTION_TIMEOUT = 30000;
-
-/**
- * Poll a history endpoint until an entry matching `matches` appears.
- *
- * Mirrors the helpers in `contact-activity-feed.spec.ts` and
- * `journal-history.spec.ts` — same reason, same shape.
- */
-async function waitForHistoryEntry(
-  request: import('@playwright/test').APIRequestContext,
-  path: string,
-  matches: (attrs: {
-    entity_type: string;
-    entity_id: number;
-    field_name: string;
-    source: string;
-    old_value: string | null;
-    new_value: string | null;
-  }) => boolean
-): Promise<void> {
-  await expect(async () => {
-    const response = await request.get(path);
-    expect(response.ok()).toBeTruthy();
-    const json = await response.json();
-    expect(Array.isArray(json.data)).toBe(true);
-    const found = json.data.some(
-      (entry: { attributes: Parameters<typeof matches>[0] }) =>
-        matches(entry.attributes)
-    );
-    expect(found).toBe(true);
-  }).toPass({ timeout: PROJECTION_TIMEOUT });
-}
+import { PROJECTION_TIMEOUT, waitForHistoryEntry } from './utils/history';
 
 test.describe('Task activity history', () => {
   test('a status change made in the UI appears in the task’s history with UI provenance', async ({

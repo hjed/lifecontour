@@ -521,3 +521,81 @@ describe('ActivityItem — task entries', () => {
     expect(screen.getByText('Added Status: "created"')).toBeInTheDocument();
   });
 });
+
+describe('ActivityItem — task list entries', () => {
+  const listEntry = (
+    id: string,
+    field_name: string,
+    old_value: string | null,
+    new_value: string | null
+  ): HistoryResource => ({
+    type: 'task_list_history',
+    id,
+    attributes: {
+      entity_type: 'task_list',
+      entity_id: 7,
+      field_name,
+      old_value,
+      new_value,
+      changed_by: 'ui',
+      source: 'ui',
+      created_at: '2024-01-15T10:30:00Z',
+    },
+  });
+
+  const renderItem = (activity: HistoryResource) =>
+    render(
+      <TooltipProvider>
+        <ActivityItem activity={activity} entity='task_list' />
+      </TooltipProvider>
+    );
+
+  const kindOf = (id: string) =>
+    screen
+      .getByTestId(`activity-item-${id}`)
+      .querySelector('[data-activity-kind]')
+      ?.getAttribute('data-activity-kind');
+
+  it('reads an archive as an archive, drawn as a change rather than a creation', () => {
+    renderItem(
+      listEntry('1', 'archived_at', null, '2026-11-02T03:00:00+00:00')
+    );
+
+    expect(screen.getByText('Archived')).toBeInTheDocument();
+    expect(kindOf('1')).toBe('updated');
+  });
+
+  it('reads an unarchive as an unarchive, drawn as a change rather than a deletion', () => {
+    renderItem(
+      listEntry('2', 'archived_at', '2026-11-02T03:00:00+00:00', null)
+    );
+
+    expect(screen.getByText('Unarchived')).toBeInTheDocument();
+    expect(kindOf('2')).toBe('updated');
+  });
+
+  it('opens the list’s history with its name, drawn as a creation', () => {
+    renderItem(listEntry('3', '__created__', null, 'Packing'));
+
+    expect(screen.getByText('List created: “Packing”')).toBeInTheDocument();
+    expect(kindOf('3')).toBe('created');
+  });
+
+  it('keeps the generic icon for rows of other domains', () => {
+    render(
+      <TooltipProvider>
+        <ActivityItem
+          activity={{
+            ...listEntry('4', 'first_name', 'Jo', null),
+            attributes: {
+              ...listEntry('4', 'first_name', 'Jo', null).attributes,
+              entity_type: 'contact',
+            },
+          }}
+        />
+      </TooltipProvider>
+    );
+
+    expect(kindOf('4')).toBe('deleted');
+  });
+});

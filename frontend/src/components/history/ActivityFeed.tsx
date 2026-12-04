@@ -77,8 +77,16 @@ interface ActivityFeedProps {
 
 const DEFAULT_PAGE_SIZE = 10;
 
+/** How the empty state names each entity: a reader's word, not a type key. */
+const ENTITY_NOUN: Readonly<Record<HistoryEntity, string>> = {
+  contact: 'contact',
+  journal: 'journal',
+  task: 'task',
+  task_list: 'list',
+};
+
 function emptyStateDescription(entity: HistoryEntity): string {
-  return `Changes to this ${entity} will appear here`;
+  return `Changes to this ${ENTITY_NOUN[entity]} will appear here`;
 }
 
 // Reducer for managing activities state
