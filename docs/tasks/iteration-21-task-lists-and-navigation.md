@@ -3634,8 +3634,9 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 - *Phase 13:* *All lists* matches `/tasks` exactly, so the archived lists page marks no sidebar entry current. Decide there whether it should mark *All lists*.
 - *ITER21-003 Phases 9 and 10:* the section lives in `SidebarContent`, so the More page, or whatever replaces the sheet, keeps it.
 
-#### Phase 9: Reorder lists
+#### Phase 9: Reorder lists 🚧 IN PROGRESS
 
+**Status:** 🚧 IN PROGRESS — a native stack of two PRs: (1) the shadcn-registry sortable component (`@diceui/sortable`) and its dependencies, (2) the overview wiring, its E2E and docs.
 **Prerequisites:** Phase 7, Phase 8.
 **Estimated diff:** ~150 production → **~750 tracked**
 

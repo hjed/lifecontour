@@ -38,6 +38,7 @@ export * from '../src/components/ui/separator';
 export * from '../src/components/ui/sheet';
 export * from '../src/components/ui/skeleton';
 export * from '../src/components/ui/sonner';
+export * from '../src/components/ui/sortable';
 export * from '../src/components/ui/switch';
 export * from '../src/components/ui/table';
 export * from '../src/components/ui/textarea';
