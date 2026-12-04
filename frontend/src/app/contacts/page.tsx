@@ -27,6 +27,7 @@ import { Badge } from '@/components/ui/badge';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 
 import { ContactList } from '@/components/contacts/ContactList';
+import { ContactTagsSheet } from '@/components/contacts/ContactTagsSheet';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useDisplayContacts } from '@/hooks/useDisplayContacts';
 import { useTagFilter } from '@/hooks/useTagFilter';
@@ -245,7 +246,10 @@ function ContactsPageContent() {
                 data-testid='search-input'
               />
             </div>
-            <div className='flex gap-2'>
+            <div className='flex flex-wrap gap-2'>
+              <div className='md:hidden'>
+                <ContactTagsSheet />
+              </div>
               <Button
                 variant='outline'
                 onClick={() => setShowFilters(!showFilters)}

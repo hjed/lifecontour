@@ -203,6 +203,14 @@ export class TestDataManager {
   }
 
   /**
+   * Delete a contact tag the test created some other way (e.g. through the
+   * UI) during cleanup, as if this manager had created it.
+   */
+  trackTag(tagId: string): void {
+    this.createdTagIds.push(tagId);
+  }
+
+  /**
    * Delete a journal the test created some other way (e.g. through the UI)
    * during cleanup, as if this manager had created it.
    */

@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import ContactsPage from '../page';
 import { ContactListResponse } from '@/types/contacts';
 import {
@@ -17,6 +17,7 @@ jest.mock('@/lib/api/contacts', () => {
     jest.requireActual('@/test-utils');
 
   return {
+    ...jest.requireActual('@/lib/api/contacts'),
     useInfiniteContacts: jest.fn(),
     useInfiniteSearchContacts: jest.fn(),
     useToggleContactFavourite: jest.fn(),
@@ -354,6 +355,35 @@ describe('ContactsPage', () => {
     expect(
       screen.queryByText('Filter by tags (coming soon)')
     ).not.toBeInTheDocument();
+  });
+
+  it('opens the contact tags sheet from its Tags control', async () => {
+    const user = userEvent.setup();
+    setupContactMocks({ data: mockContactsData });
+    mockUseTags.mockReturnValue({
+      data: {
+        data: [
+          {
+            id: '7',
+            type: 'tags',
+            attributes: { name: 'Family', color: '#FF0000', parent_id: null },
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    } as never);
+    renderContactsPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Tags' }));
+
+    const sheet = await screen.findByRole('dialog', { name: 'Contact tags' });
+    expect(within(sheet).getByRole('link', { name: 'Family' })).toHaveAttribute(
+      'href',
+      '/contacts?tag=7'
+    );
   });
 
   describe('tag filtering', () => {

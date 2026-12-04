@@ -22,6 +22,7 @@ import {
 } from './utils/tab-bar';
 import { journalSection } from './utils/sidebar-tags';
 import {
+  CONTACT_TAGS_SECTION,
   JOURNAL_TAGS_SECTION,
   TAGS_SHEET_SECTIONS,
   openSheetEditDialog,
@@ -325,6 +326,45 @@ test.describe('Journal tags sheet — New tag', () => {
   });
 });
 
+test.describe('Contact tags sheet — New tag', () => {
+  test.skip(
+    ({ isMobile }) => !isMobile,
+    'The Tags control is the phone layout'
+  );
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('creates a contact tag from New tag', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const section = CONTACT_TAGS_SECTION;
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const name = uniqueName('SheetNewContact');
+
+    const sheet = await openTagsSheet(page, section);
+    await sheet.getByRole('button', { name: 'New tag' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Create Tag' });
+    await dialog.getByLabel('Name', { exact: true }).pressSequentially(name);
+    const [created] = await Promise.all([
+      page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === section.tagsApiPath &&
+          response.request().method() === 'POST'
+      ),
+      dialog.getByRole('button', { name: 'Create Tag' }).click(),
+    ]);
+    expect(created.ok()).toBe(true);
+    const createdId = String((await created.json()).data.id);
+    dataManager.trackTag(createdId);
+    await expect(dialog).toBeHidden();
+
+    await expect(sheet).toBeVisible();
+    await expect(sheetTagLink(page, section, createdId)).toHaveText(name);
+  });
+});
+
 for (const section of TAGS_SHEET_SECTIONS) {
   test.describe(`${section.label} tags sheet — phone`, () => {
     test.skip(
@@ -564,5 +604,9 @@ test.describe('Tab bar — desktop', () => {
     await expect(tabBar(page)).toBeHidden();
     await expect(page.getByTestId('journals-list-ready')).toBeVisible();
     await expect(tagsTrigger(page, JOURNAL_TAGS_SECTION)).toBeHidden();
+
+    await page.goto('/contacts');
+    await expect(page.getByTestId('search-input')).toBeVisible();
+    await expect(tagsTrigger(page, CONTACT_TAGS_SECTION)).toBeHidden();
   });
 });

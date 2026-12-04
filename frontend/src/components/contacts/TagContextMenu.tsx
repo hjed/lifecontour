@@ -32,8 +32,11 @@ export function TagContextMenu({ children, tag }: TagContextMenuProps) {
           {children}
         </ContextMenuTrigger>
         <ContextMenuContent className='w-48'>
-          <ContextMenuItem onSelect={() => setShowEditDialog(true)}>
-            <Pencil className='mr-2 h-4 w-4' />
+          <ContextMenuItem
+            className='max-md:min-h-11'
+            onSelect={() => setShowEditDialog(true)}
+          >
+            <Pencil className='mr-2 h-4 w-4' aria-hidden='true' />
             Edit Tag
           </ContextMenuItem>
         </ContextMenuContent>
