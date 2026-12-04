@@ -567,6 +567,15 @@ A task has no route, so ITER18-003 Phase 8 made its history a task-scoped read
 and Phase 9 renders it here: a disclosure on `JournalTaskRow` that expands into
 `TaskActivityFeed` (`components/tasks/TaskActivityFeed.tsx`).
 
+A second surface opens the same feed from the task details panel (ITER21-002
+Phase 17): the footer's *History* button, left of Cancel task, opens
+`TaskHistoryDialog` over the panel. It is the shared `HistoryDialog` frame,
+titled *History: {text}*, with the feed headerless inside it; the list page's
+*List actions* › History opens a list's feed in the same frame. The dialog
+mounts the feed only while it is open, leaves the panel and its unsaved edits
+underneath, and Radix returns focus to History when it closes. The journal
+row keeps its disclosure.
+
 - **It is the shared feed, not a bespoke list.** `TaskActivityFeed` is a thin
   wrapper over `components/history/ActivityFeed` supplying `useTaskHistory`,
   mirroring the contact and journal wrappers, so all three surfaces share one
@@ -1595,6 +1604,12 @@ journal row's action group mount the same component.
 - **Cancel task** sets a not-done task cancelled, in the same PATCH as any
   edits the panel holds, and closes. A done or cancelled task is reopened from
   its row.
+- **History**, a link-styled button at the footer's left (44px on a phone),
+  opens the task's history in a dialog over the panel (see *The task's own
+  change history*). It is a `DialogTrigger`, so it carries `aria-expanded`,
+  and it writes nothing: unsaved edits are still in the panel when it closes.
+  Like every other control it is disabled while a Save's writes are out, as
+  the panel closes once they land.
 - **Focus.** Radix returns focus to the trigger on close. The content carries
   its task's `data-task-id`, as the row does, so a list's
   `useRowFocusHandOff` reads focus in the panel as focus on the row: a row

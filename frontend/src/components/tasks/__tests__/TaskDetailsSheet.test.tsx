@@ -24,6 +24,7 @@ import {
   createMockTaskRead,
 } from '@/test-utils/tasks';
 import { toast } from 'sonner';
+import type { HistoryResource } from '@/types/history';
 import { TaskStatus, type TaskReadResource } from '@/types/tasks';
 
 import { TaskDetailsSheet } from '../TaskDetailsSheet';
@@ -65,6 +66,21 @@ const DATED = createMockListTaskRead({
   flagged: true,
   icon: 'tent',
 });
+
+const FLAGGED_ENTRY: HistoryResource = {
+  type: 'task_history',
+  id: '51',
+  attributes: {
+    entity_type: 'task',
+    entity_id: 11,
+    field_name: 'flagged',
+    old_value: 'False',
+    new_value: 'True',
+    changed_by: 'ui',
+    source: 'ui',
+    created_at: '2026-11-20T00:00:00Z',
+  },
+};
 
 const CONTACT_SEARCH = {
   data: [
@@ -138,6 +154,12 @@ function setup(
       return contactAnswers.shift()?.() ?? ok(204, null);
     }
     if (url.includes('/api/search/contacts')) return ok(200, CONTACT_SEARCH);
+    if (url.startsWith(`/api/tasks/${task.id}/history`)) {
+      return ok(200, {
+        data: [FLAGGED_ENTRY],
+        meta: { total_count: 1, page: 1, limit: 10, total_pages: 1 },
+      });
+    }
     if (url.includes('/api/user-settings')) {
       return ok(200, { data: { attributes: { timezone: 'UTC' } } });
     }
@@ -345,6 +367,9 @@ describe('TaskDetailsSheet', () => {
     expect(
       within(details).getByRole('button', { name: 'Cancel task' })
     ).toBeDisabled();
+    expect(
+      within(details).getByRole('button', { name: 'History' })
+    ).toBeDisabled();
 
     await user.keyboard('{Escape}');
     expect(panel()).toBeInTheDocument();
@@ -427,6 +452,66 @@ describe('TaskDetailsSheet', () => {
 
     expect(trigger()).toBeDisabled();
   });
+  describe('its history', () => {
+    const history = () =>
+      within(panel()).getByRole('button', { name: 'History' });
+    const historyDialog = () =>
+      screen.findByRole('dialog', { name: 'History: Pack the tent' });
+
+    it('sits left of Cancel task in the footer', async () => {
+      const { user } = setup(DATED);
+      const details = await open(user);
+
+      const footer = within(details)
+        .getAllByRole('button')
+        .map(button => button.textContent);
+      expect(footer.slice(-3)).toEqual(['History', 'Cancel task', 'Save']);
+    });
+
+    it('opens the task’s own history over the panel', async () => {
+      const { user } = setup(DATED);
+      await open(user);
+
+      await user.click(history());
+
+      const dialog = await historyDialog();
+      expect(await within(dialog).findByText('Flagged')).toBeInTheDocument();
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/api\/tasks\/11\/history\?/),
+        expect.anything()
+      );
+    });
+
+    it('reads nothing until it is opened', async () => {
+      const { user } = setup(DATED);
+      await open(user);
+
+      expect(
+        mockFetch.mock.calls.some(([url]) => String(url).includes('/history'))
+      ).toBe(false);
+    });
+
+    it('keeps the panel’s unsaved edits, and returns focus to History', async () => {
+      const { user, writes } = setup(DATED);
+      await open(user);
+      await user.click(flag());
+
+      await user.click(history());
+      await historyDialog();
+      await user.keyboard('{Escape}');
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('dialog', { name: 'History: Pack the tent' })
+        ).not.toBeInTheDocument()
+      );
+      expect(panel()).toBeInTheDocument();
+      expect(flag()).not.toBeChecked();
+      expect(history()).toHaveFocus();
+      expect(writes).toEqual([]);
+    });
+  });
+
   describe('its contacts', () => {
     const WITH_GRACE = createMockListTaskRead({
       id: '16',
