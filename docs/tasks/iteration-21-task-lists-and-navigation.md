@@ -4120,7 +4120,7 @@ Local E2E runs twice saw keyboard Unarchive leave focus nowhere (once in the ful
 **Acceptance Criteria — mobile navigation:**
 - [ ] Below the desktop breakpoint a fixed bottom tab bar shows Home, Journals, Tasks, Contacts and More; each is one tap from any page and the current section is marked.
 - [ ] More holds the secondary destinations (journal tags, outdoor logbook, favourites, contact tags, integrations, settings, theme); each is at most two taps from its section.
-- [ ] Journal and contact tags are reachable from their own tab through a Tags control that opens the tag tree, including create, rename, move and delete.
+- [x] Journal and contact tags are reachable from their own tab through a Tags control that opens the tag tree, including create, rename, move and delete. (Phases 7 and 8.)
 - [ ] Search stays reachable from every page.
 - [ ] The tab bar never covers a page's primary action or an open on-screen keyboard, and respects device safe areas.
 - [ ] The hamburger sheet is gone on phones; the desktop sidebar is unchanged apart from the Tasks section.
@@ -4275,18 +4275,39 @@ Local E2E runs twice saw keyboard Unarchive leave focus nowhere (once in the ful
 - **`TagTreeSheet` is design-system chrome** and joins the design sync (51 primaries), not yet published. `JournalTagsSheet` is a feature binding and is left out.
 - **The Edit Tag dialog scrolled 9px sideways at 390px**: the Merge row's min-content widened the dialog's grid column. `min-w-0` on the dialog's grid children fixes it for journal and contact tags alike, and its action buttons are 44px below `md` (`max-md:min-h-11`) for both. The contact `TagContextMenu`'s item is left to Phase 8.
 
-**Note for Phase 8:** bind `TagTreeSheet` to contact tags as `JournalTagsSheet` does: `contactTagView`, `basePath: '/contacts'`, a distinct `testIdPrefix`, the contact create dialog, and `TagContextMenu` as `wrapItem`, giving its Edit Tag item `max-md:min-h-11` as `JournalTagContextMenu` does.
+**Note for Phase 8 (delivered):** bind `TagTreeSheet` to contact tags as `JournalTagsSheet` does: `contactTagView`, `basePath: '/contacts'`, a distinct `testIdPrefix`, the contact create dialog, and `TagContextMenu` as `wrapItem`, giving its Edit Tag item `max-md:min-h-11` as `JournalTagContextMenu` does.
 
-**Note for Phase 10:** the phone helpers to move the hamburger-sheet specs onto are in `tests/e2e/utils/journal-tags-sheet.ts` (`openJournalTagsSheet`, `sheetTagLink`, `sheetTagToggle`, `longPress`, `openSheetEditDialog`) and `utils/phone-layout.ts` (`emulateSafeAreaInsets`).
+**Note for Phase 10:** the phone helpers to move the hamburger-sheet specs onto are in `tests/e2e/utils/tags-sheet.ts` (`openTagsSheet`, `sheetTagLink`, `sheetTagToggle`, `longPress`, `openSheetEditDialog`), renamed in Phase 8, and `utils/phone-layout.ts` (`emulateSafeAreaInsets`). Each takes a `TagsSheetSection`, so a spec moved off the hamburger sheet covers journal and contact tags at once. That should bring Phase 10 in under its ~900 estimate.
 
-#### Phase 8: Tags on the Contacts tab
+#### Phase 8: Tags on the Contacts tab ✅ DONE
 
+**Status:** ✅ Complete. Shipped as a stack of two PRs: first the phone Tags-sheet E2E reworked to run once per section, then the contacts sheet.
 **Prerequisites:** Phase 7.
 **Estimated diff:** ~110 production → **~550 tracked**
+**Actual diff:** ~1,220 tracked:
+- Layer 1 (E2E per section): ~835 (~410 ignoring whitespace). Git counts the helper file as removed and added rather than renamed, and the specs are re-indented inside the section loop. The user chose to keep it as one PR.
+- Layer 2 (the contacts sheet): ~380, about 75 of it production.
+
+**Departures from the delivery rules:**
+- **One phase, two PRs.** Rule 2's one PR per phase would have been ~1,220 lines; each layer is safe to merge alone. Layer 1 changes only tests.
+- **The touch tests run on Mobile Chrome only**, as in Phase 7; the desktop test asserts that both Tags controls are hidden on Firefox.
 
 **Acceptance Criteria:**
 
-- [ ] The same control over contact tags.
+- [x] The same control over contact tags.
+  - Below `md`, the `/contacts` search card's button row (Tags, Filters, Favourites, Clear) carries a **Tags** control that opens *Contact tags*, a bottom sheet. `ContactTagsSheet` (`components/contacts/`) binds `TagTreeSheet` to `useTags` and `contactTagView`, linking each tag to `/contacts?tag=<id>`. The row wraps at 390px rather than scrolling sideways.
+  - **New tag** opens the contact `CreateTagDialog`, which creates a root tag as the desktop sidebar does. Pressing and holding a tag opens `TagContextMenu`, whose Edit Tag item is now 44px below `md`, and its Edit Tag dialog renames, moves (Parent Tag) and deletes.
+  - Tests: `ContactTagsSheet.test.tsx`, a `page.test.tsx` case (its API mock now spreads the real module, as the journals page test does), and in `mobile-navigation.spec.ts` the per-section phone tests (filter, phone fit, rename, move, delete) plus *Contact tags sheet — New tag*.
+
+**Decisions:**
+
+- **The phone sheet E2E runs once per section.** Phase 7's helpers became `tests/e2e/utils/tags-sheet.ts`. Each takes a `TagsSheetSection` (`JOURNAL_TAGS_SECTION`, `CONTACT_TAGS_SECTION`), and the phone and touch describes loop over `TAGS_SHEET_SECTIONS`. Sonar analyses spec files, so a copy of the journal tests would have failed its duplication gate. Shared tag names fit the contact rules: no spaces (`ck_tags_name_format`) and at most 50 characters.
+- **The delete test opens the page filtered by a second, kept tag**, so the tagged item is on screen whatever the list holds (`/contacts` is ordered by first name and paginated). It checks that the deleted tag's badge goes and the kept tag's badge stays.
+- **Tag writes are matched on their exact path.** Contact tag ids are integers, so a substring match on `/api/tags/1` would also catch `/api/tags/12`.
+- **The trigger's test id is `contacts-tags-trigger`.** `contacts.spec.ts` counts contact cards with `[data-testid^="contact-"]`, and the trigger is in the DOM, though hidden, at every width.
+- **`ContactTagsSheet` stays out of the design sync**, like `JournalTagsSheet`: it is a feature binding of the synced `TagTreeSheet`.
+
+**Note for Phase 9:** this phase's overrun came from the one-off E2E rework, not the binding (Layer 2 came in at ~380 against ~550), so Phase 9's estimate stands.
 
 #### Phase 9: More page
 

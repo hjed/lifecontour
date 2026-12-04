@@ -21,15 +21,15 @@ export interface CreatedRecord {
 /** What differs between the sections whose page has a Tags control. */
 export interface TagsSheetSection {
   /** Names the section in test titles. */
-  readonly label: 'Journal';
-  readonly path: '/journals';
-  readonly triggerTestId: 'journal-tags-trigger';
+  readonly label: 'Journal' | 'Contact';
+  readonly path: '/journals' | '/contacts';
+  readonly triggerTestId: 'journal-tags-trigger' | 'contacts-tags-trigger';
   /** The sheet's title, which also names its tag list. */
-  readonly sheetTitle: 'Journal tags';
-  readonly testIdPrefix: 'sheet-journal-';
-  readonly tagsApiPath: '/api/journals/tags';
+  readonly sheetTitle: 'Journal tags' | 'Contact tags';
+  readonly testIdPrefix: 'sheet-journal-' | 'sheet-contact-';
+  readonly tagsApiPath: '/api/journals/tags' | '/api/tags';
   /** Follows the tag's name in the filtered page's heading. */
-  readonly headingSuffix: 'Journals';
+  readonly headingSuffix: 'Journals' | 'Contacts';
   /** Resolves once a tap on the page's controls is safe. */
   readonly waitUntilReady: (page: Page) => Promise<void>;
   readonly createTag: (
@@ -75,8 +75,37 @@ export const JOURNAL_TAGS_SECTION: TagsSheetSection = {
   itemCard: (page, itemId) => page.getByTestId(`journal-${itemId}`),
 };
 
+export const CONTACT_TAGS_SECTION: TagsSheetSection = {
+  label: 'Contact',
+  path: '/contacts',
+  triggerTestId: 'contacts-tags-trigger',
+  sheetTitle: 'Contact tags',
+  testIdPrefix: 'sheet-contact-',
+  tagsApiPath: '/api/tags',
+  headingSuffix: 'Contacts',
+  // The page renders once the client has signed in, and does not scroll
+  // itself.
+  waitUntilReady: page =>
+    expect(page.getByTestId('contacts-tags-trigger')).toBeVisible(),
+  createTag: (dataManager, { name, parentId }) =>
+    dataManager.createTag({
+      name,
+      ...(parentId === undefined ? {} : { parent_id: Number(parentId) }),
+    }),
+  createItem: async (dataManager, name, tagIds) => {
+    const contact = await dataManager.createContact({
+      firstName: name,
+      lastName: 'TagsSheet',
+    });
+    await dataManager.assignTagsToContact(contact.id, [...tagIds]);
+    return { id: contact.id, name };
+  },
+  itemCard: (page, itemId) => page.getByTestId(`contact-${itemId}`),
+};
+
 export const TAGS_SHEET_SECTIONS: readonly TagsSheetSection[] = [
   JOURNAL_TAGS_SECTION,
+  CONTACT_TAGS_SECTION,
 ];
 
 /**
