@@ -3692,15 +3692,69 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 - *E2E:* read sidebar entries link by link (`getAttribute('href')`), as `sidebarOrderOf` does; one `allTextContents()`/`evaluateAll` over the section's links crashed Firefox's page every time.
 - *Phase 13:* its *Archived lists* link goes after the sortable, outside the `<ul>`.
 
-#### Phase 10: Reorder tasks 🚧 IN PROGRESS
+#### Phase 10: Reorder tasks ✅ DONE
 
-**Status:** 🚧 IN PROGRESS — a native stack of two PRs: (1) the drop→anchor rule, the generic `useDroppedOrder` and the row's sortable prop, (2) the list-page wiring, its E2E and docs.
+**Status:** ✅ DONE — a native stack of two PRs: (1) the drop→anchor rule, the generic `useDroppedOrder` and the row's sortable prop, (2) the list-page wiring, its E2E and docs.
 **Prerequisites:** Phase 4, Phase 9.
-**Estimated diff:** ~120 production → **~600 tracked**
+**Estimated diff:** ~120 production → **~600 tracked** · re-estimated in planning at ~1,070 tracked with a 10% buffer (layers ~320 and ~750) · **Actual:** layer 1 509 tracked, layer 2 ~790 including this document; about 1,300 in all, about 260 of them production. That is ×2.2 on the original estimate and ×1.2 on the planning re-estimate. The rise is the implementation review's fixes (the page's own drop announcements, the kept handle space, the guarded release), which went into layer 1 with the other building blocks.
 
 **Acceptance Criteria:**
 
-- [ ] Drag and keyboard on the list page.
+- [x] Drag and keyboard on the list page.
+
+**What landed:**
+- **No backend or MCP change.** The reorder endpoint, `reorder_list_tasks` and `useReorderListTask` (optimistic, re-sorting by the answer's ids) shipped in ITER21-001.
+- **`planTaskDrop`** (`lib/list-task-order.ts`, over `reorderAnchor` / `currentAnchor`): a drop index becomes the open task the moved one now follows, or `null` for the top, and the order then shown. A row ticked done stays on the page until the refetch, and the server places a task only after an open one (`TaskValidationError` on a closed anchor), so such rows are passed over. A drop that leaves the task after the same open task does not move it and sends nothing.
+- **`taskReorderAnnouncements`** (`components/tasks/`): the page's own drag announcements. The drop message comes from `planTaskDrop`, so it says where the task really lands ("It stays at position N" for a drop that changes nothing).
+- **`useDroppedOrder`** is generic over any rows with ids, and holds the dropped order built with `moveAfter(anchor)`, the same placement as the hook's optimistic patch, so the release shows no jump. `release(order)` lets go only of that order, so an older drop's release keeps a newer drop's hold; the overview calls `release()`.
+- **`TaskRow`'s `sortable` prop** (`{ handle }`): the row's `<li>` becomes a `SortableItem` (`SortableTaskRowItem`) and keeps its list-item role. `handle` shows a `DragHandle` ("Reorder {text}") at the leading edge, before the checkbox; it is hidden while the task has a write in flight. A row without its handle keeps an empty `aria-hidden` space of the handle's size, so a tick does not slide the checkbox from under the pointer. The dragged row draws opaque (`data-dragging:opacity-100`) with a shadow. The card previews and *Completed* pass nothing and are unchanged.
+- **`TaskListOpenTasks`**: `Sortable` (`orientation="vertical"`, the task text as label) around the `<ul>`. Every shown row is registered; a handle shows only on a `not_done` row while there are two or more. An archived list renders plain rows. `useRowFocusHandOff` follows the order shown.
+- **`TASK_LIST_CHANGED`** (another request changed the list mid-drag): an info toast, `INFO_MESSAGES.TASK_LIST_CHANGED_WHILE_MOVING` (a new message group in `lib/constants.ts`); the hook re-reads the list. The reorder settles through `mutateAsync`'s promise, which a newer drop or an unmount cannot drop as they do `mutate`'s callbacks.
+- **E2E support:** `taskReorderHandle` in `tests/e2e/utils/task-lists.ts`.
+- **Docs:** `frontend-design.md` *The List Page* → *Reordering*, and a cross-reference from the reorder hook's 409 note.
+
+**Tests:**
+- **Unit:**
+  - `list-task-order.test.ts` (9): top; below an open task; ticked rows above the drop passed over; only ticked rows above; `currentAnchor` for the first open row and past a ticked row; `planTaskDrop` moving down, under a ticked row, and passing only ticked rows.
+  - `task-reorder-announcements.test.ts` (8): pick-up with the keys; the place over; nothing repeated for the same place; where a drop lands; under a ticked row; staying put; dropped outside; cancelled.
+  - `useDroppedOrder.test.ts`: a case with task rows; an older drop's release keeps a newer hold.
+  - `TaskRow.test.tsx`, *reordering* (4): the handle before the checkbox with the `<li>` plain; `handle: false` keeps an empty hidden space; hidden while written; none when not sortable.
+- **Frontend integration** (`TaskListPage.reordering.test.tsx`, 11 cases, real `QueryClient`, rows laid out by DOM place as in Phase 9):
+  - a handle per open task; none for one task, on an archived list, or on a ticked row;
+  - keyboard down: the exact `POST /api/tasks/1/reorder` body (`after_task_id: 2`), the order shown before the answer, the drop announced, focus on the handle through the answer;
+  - to the top dropped with Tab: `after_task_id: null`;
+  - Escape: announced, order kept, nothing sent;
+  - dropped under a ticked row: placed after the open task above it, and announced at that place;
+  - a drop passing only a ticked row: announced as staying put, nothing sent, order unchanged;
+  - a 500: the moved order until the answer, then put back, reported as an error, no info toast;
+  - a 409 `TASK_LIST_CHANGED`: the info toast, no error toast, and the list re-read.
+- **E2E** (`task-lists.spec.ts`, *Reordering tasks*, Firefox and Mobile Chrome):
+  - desktop 1280×800: a mouse drag of the first task's handle onto the third, 200, kept after a reload;
+  - phone 390×844: a keyboard move up with each announcement, 200, focus on the handle, kept after a reload; Escape sends nothing and the order survives a reload; the handle is a 44px target with no sideways scroll, with long unbroken text.
+- **Gates run locally:**
+  - `pnpm quality:check` (0 errors; warnings at the 131 already there), the full Jest suite (317 suites, 4,367 tests on layer 2; 4,356 on layer 1 alone) and pre-commit on each layer;
+  - *Reordering tasks* and the keyboard-tick test with `--repeat-each 3` on both projects: 31 of 31;
+  - the full Playwright suite: 963 passed, 40 skipped, none failed. An earlier full run, cut short, had five failures in specs this phase does not touch (calendar views, global search, the dashboard's AI summary, journal lapse); all five passed when their specs were re-run, and in the full run above;
+  - no Python or `core_shared` changed, so no backend gate applies.
+
+**Decisions:**
+- **Registering a row and showing its handle are separate,** as Phase 9's `SortableTaskListItem` does: a ticked row with no handle stays registered, so dnd-kit's layout and the drop index match the page (plan review).
+- **The anchor is compared before anything is held,** so a drop that changes nothing leaves no stale order on screen (plan review).
+- **Handle before the checkbox,** as on the overview; the canvas draws none. It is a tab stop, so Tab now reaches a row's handle before its checkbox; *Task list page*'s "completes a task from the keyboard and keeps the place" E2E steps through it (the full run caught this).
+- **Accepted:** a row un-ticked in another tab, or still settling, can be named as an anchor the server then refuses; the hook reports it and puts the order back.
+- **Layer 2 kept whole at ~750 buffered lines** (User Decision, plan review): E2E ships with the UI it covers.
+- **No backend test:** nothing in Python or `core_shared` changed.
+- **Independent review after implementation** (no blocking findings). Applied:
+  - the drop announcement said "Dropped at position N" for a drop that moved nothing, or named the place it was let go rather than where it lands; the page now has its own announcements built on `planTaskDrop`;
+  - ticking a row removed its handle and slid the checkbox sideways under the pointer; the handle's space is kept;
+  - the dragged row was still half transparent from the sortable's `opacity-50`;
+  - `release` and the 409 notice rode on `mutate`'s callbacks, which TanStack drops for all but the newest call and after an unmount; they now ride on `mutateAsync`'s promise, and `release` names its order;
+  - tests: the 409's re-read and the 500's error report asserted; an unused constant dropped; `toPosition` named in the E2E helper.
+  - Not applied: nothing.
+
+**Notes for later phases:**
+- *ITER21-006 (recurring tasks):* a recurrence marker joins `TaskRow`; the leading handle stays first.
+- *ITER21-005 Phase 4 / ITER21-007:* template lists are not actionable; render their rows without `sortable` (or decide there whether a template's order is editable).
 
 #### Phase 11: Completed group ✅ DONE
 

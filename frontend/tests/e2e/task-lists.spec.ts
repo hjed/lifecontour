@@ -61,6 +61,7 @@ import {
   taskCheckbox,
   taskContactSearch,
   taskDetailsTrigger,
+  taskReorderHandle,
   taskHistoryTrigger,
   taskTextButton,
   taskTextEditor,
@@ -318,6 +319,8 @@ test.describe('Task list page', () => {
     await expect(taskTextButton(page, first.text)).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(taskDetailsTrigger(page, first.text)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(taskReorderHandle(page, second.text)).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(taskCheckbox(page, second.text)).toBeFocused();
     await page.keyboard.press('Space');
@@ -2514,6 +2517,166 @@ test.describe('Reordering lists', () => {
       expect((await moved).status()).toBe(200);
       expect(await overviewOrderOf(page, ids)).toEqual([second.id, first.id]);
       await expectOrderAfterReload(page, [second.id, first.id]);
+    });
+  });
+});
+
+test.describe('Reordering tasks', () => {
+  /**
+   * A list of this test's own holding three tasks, opened once they show, in
+   * the order they were made.
+   */
+  async function openWithThreeTasks(
+    page: Page,
+    testCleanup: (cleanupFn: () => Promise<void>) => void,
+    { longText = false }: { readonly longText?: boolean } = {}
+  ) {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('House'));
+    const gutters = await data.createListTask({
+      taskListId: list.id,
+      text: longText
+        ? unique('Clean-the-gutters-and-downpipes-before-the-storm-season')
+        : unique('Clean the gutters'),
+    });
+    const plumber = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Book the plumber'),
+    });
+    const paint = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Buy paint'),
+    });
+    await gotoTaskList(page, list.id);
+    await expect(openTaskTexts(page)).toHaveText([
+      gutters.text,
+      plumber.text,
+      paint.text,
+    ]);
+    return { list, gutters, plumber, paint };
+  }
+
+  /** The reorder a drop sends, answered. */
+  function reorderResponse(page: Page, taskId: string) {
+    return page.waitForResponse(
+      response =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === `/api/tasks/${taskId}/reorder`
+    );
+  }
+
+  async function expectOrderAfterReload(page: Page, texts: string[]) {
+    await page.reload();
+    await expect(openTasksRegion(page)).toBeVisible();
+    await expect(openTaskTexts(page)).toHaveText(texts);
+  }
+
+  /** Picks `text` up by keyboard and moves it one place up. */
+  async function pickUpAndMoveUp(page: Page, text: string, toPosition: number) {
+    await taskReorderHandle(page, text).focus();
+    await page.keyboard.press('Space');
+    await expect(reorderAnnouncement(page)).toHaveText(
+      new RegExp(`^Grabbed ${text}, position ${toPosition + 1} of 3\\. `)
+    );
+    await stepKeyboardDrag(
+      page,
+      'ArrowUp',
+      `${text}, position ${toPosition} of 3.`
+    );
+  }
+
+  test.describe('on a desktop', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('moves a task by dragging its handle', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const { gutters, plumber, paint } = await openWithThreeTasks(
+        page,
+        testCleanup
+      );
+
+      const reordered = reorderResponse(page, gutters.id);
+      await dragHandleOnto(
+        page,
+        taskReorderHandle(page, gutters.text),
+        openTasksRegion(page).getByTestId(`task-row-${paint.id}`)
+      );
+
+      expect((await reordered).status()).toBe(200);
+      const moved = [plumber.text, paint.text, gutters.text];
+      await expect(openTaskTexts(page)).toHaveText(moved);
+      await expectOrderAfterReload(page, moved);
+    });
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('moves a task up by keyboard, keeping focus on its handle', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const { gutters, plumber, paint } = await openWithThreeTasks(
+        page,
+        testCleanup
+      );
+
+      await pickUpAndMoveUp(page, paint.text, 2);
+      const reordered = reorderResponse(page, paint.id);
+      await page.keyboard.press('Space');
+
+      expect((await reordered).status()).toBe(200);
+      await expect(reorderAnnouncement(page)).toHaveText(
+        `Dropped ${paint.text} at position 2 of 3.`
+      );
+      await expect(taskReorderHandle(page, paint.text)).toBeFocused();
+      const moved = [gutters.text, paint.text, plumber.text];
+      await expect(openTaskTexts(page)).toHaveText(moved);
+      await expectOrderAfterReload(page, moved);
+    });
+
+    test('leaves the order alone when a keyboard move is cancelled', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const reorders: string[] = [];
+      page.on('request', request => {
+        if (new URL(request.url()).pathname.endsWith('/reorder')) {
+          reorders.push(request.url());
+        }
+      });
+      const { gutters, plumber, paint } = await openWithThreeTasks(
+        page,
+        testCleanup
+      );
+
+      await pickUpAndMoveUp(page, paint.text, 2);
+      await page.keyboard.press('Escape');
+
+      await expect(reorderAnnouncement(page)).toHaveText(
+        `Cancelled. ${paint.text} is back at position 3 of 3.`
+      );
+      const unmoved = [gutters.text, plumber.text, paint.text];
+      await expect(openTaskTexts(page)).toHaveText(unmoved);
+      await expectOrderAfterReload(page, unmoved);
+      expect(reorders).toEqual([]);
+    });
+
+    test('gives each task a handle that fits a finger, with no sideways scroll', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const { gutters } = await openWithThreeTasks(page, testCleanup, {
+        longText: true,
+      });
+
+      const handle = taskReorderHandle(page, gutters.text);
+      await expect(handle).toBeVisible();
+      await expectTouchTarget(handle);
+      await expectNoHorizontalScroll(page);
     });
   });
 });
