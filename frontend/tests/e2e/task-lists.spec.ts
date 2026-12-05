@@ -71,7 +71,7 @@ import {
 import { waitForContactSearchIndexing } from './utils/test-helpers';
 import { waitForHistoryEntry } from './utils/history';
 import { chooseDueJournal } from './utils/retarget-dialog';
-import { moreTab } from './utils/tab-bar';
+import { openNavigationSheet } from './utils/navigation-sheet';
 
 /**
  * Task lists in the web app: the Tasks overview, `/tasks`, and the list page,
@@ -1928,8 +1928,7 @@ test.describe('Sidebar Tasks section', () => {
       });
 
       await page.goto('/journals');
-      await moreTab(page).click();
-      const sheet = page.getByRole('dialog', { name: 'Navigation' });
+      const sheet = await openNavigationSheet(page);
       await waitForSidebarSettled(sheet);
       const section = sidebarTasksSection(sheet);
       const entry = sidebarListLink(section, list.name);
@@ -1960,8 +1959,7 @@ test.describe('Sidebar Tasks section', () => {
       const name = unique('Hut trip');
 
       await page.goto('/journals');
-      await moreTab(page).click();
-      const sheet = page.getByRole('dialog', { name: 'Navigation' });
+      const sheet = await openNavigationSheet(page);
       await waitForSidebarSettled(sheet);
       const section = sidebarTasksSection(sheet);
       await expectTouchTarget(
@@ -2401,8 +2399,7 @@ test.describe('Reordering lists', () => {
       expect(await overviewOrderOf(page, ids)).toEqual([second.id, first.id]);
       await expectOrderAfterReload(page, [second.id, first.id]);
 
-      await moreTab(page).click();
-      const sheet = page.getByRole('dialog', { name: 'Navigation' });
+      const sheet = await openNavigationSheet(page);
       await waitForSidebarSettled(sheet);
       await expect
         .poll(() => sidebarOrderOf(sidebarTasksSection(sheet), ids))
