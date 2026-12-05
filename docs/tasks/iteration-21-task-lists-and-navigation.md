@@ -3900,16 +3900,48 @@ Local E2E runs twice saw keyboard Unarchive leave focus nowhere (once in the ful
 - **Phase 14:** its "archive then unarchive" E2E can unarchive from the archived page (`archivedListUnarchive`) or from the list's notice (`archivedNotice`).
 - **Phase 19:** `JournalTaskRow` and the contact rows do not use `TaskRow`, so they need their own read-only change for an archived list's tasks.
 
-#### Phase 14: Archive and delete from the list header
+#### Phase 14: Archive and delete from the list header ✅ DONE
+
+**Status:** ✅ DONE — a native stack of two PRs, each safe alone: (1) the delete hook's refusal handling and *Archive* in the header, (2) the delete confirmation and *Delete…*.
 
 **Prerequisites:** Phase 13.
-**Estimated diff:** ~110 production → **~550 tracked**
+**Estimated diff:** ~110 production → **~550 tracked**. Planned ~980 with a 10% buffer (335 + 645).
+**Actual diff:** PR 1 ~253 (225+/28−); PR 2 ~570.
 
 **Acceptance Criteria:**
 
-- [ ] With confirmation.
-- [ ] E2E: archive then unarchive.
-- [ ] Lands after the page that can undo it.
+- [x] With confirmation. Delete confirms; archive does not (user decision in plan review): it is undone in one press from the notice under the header, and the spec calls only deleting "confirmed".
+- [x] E2E: archive then unarchive.
+- [x] Lands after the page that can undo it (Phase 13).
+
+**What was built:**
+- **PR 1:**
+  - `useDeleteTaskList` answers its refusals: no toast for `TASK_LIST_CHANGED` (the dialog answers it in place), "This list is archived. Unarchive it to delete it." for `TASK_LIST_ARCHIVED`, the server's message for anything else. Any refusal re-reads the list and its listings, the detail once: `settleListWrite` now answers whether the detail is re-read, by this write or by an overlapping one settling last.
+  - *Archive* in *List actions* (`useArchiveTaskList`, no confirmation), focus back on the trigger. Archive and Delete… are offered only on an unarchived list; an archived one keeps History alone.
+- **PR 2:**
+  - `DeleteTaskListDialog`: *Delete “{name}”?*, stating the rule (what goes, what stays on its journals) rather than counts; *Cancel* / *Delete list*, 44px on phones; locked while the delete is out; *Try again* with an inline alert on `TASK_LIST_CHANGED`; closes on any other refusal; `router.replace('/tasks')` on success.
+  - *Delete…* in the menu, the dialog a sibling of it that stays mounted when the list turns read-only.
+
+**Tests:**
+- Jest: the hook's refusals (no toast and a re-read on a concurrent change, the archived wording, another failure's own message, one detail re-read when another write overlaps); the menu's items, Archive's request and focus, Delete…'s Cancel and Escape returning focus; the dialog's wording, delete and navigation, lock while pending, Try again, and closing on the other refusals.
+- Playwright on Firefox and Mobile Chrome, each new test 3× per project: archive from the header, the notice and a History-only menu, gone from the sidebar and `/tasks`, unarchive from the notice and back in the sidebar; delete with Cancel first, landing on `/tasks` with the list gone, with no `GET` of the deleted list and no *List not found* shown on the way; phone fits of the menu and the dialog with 44px targets.
+
+**Decisions:**
+- No archive confirmation (user decision, above).
+- The confirmation states the rule, not counts: completed tasks load in pages, and survival depends on each task's journals.
+- `replace`, not `push`, so Back does not return to a deleted list.
+- `TASK_LIST_ARCHIVED` closes the dialog: the re-read shows the archived notice, whose Unarchive is the offer Phase 29 asked for, so the dialog carries no second one.
+
+**Review (independent subagent against the plan and the spec):** no bug or unmet AC. Applied:
+- after a concurrent-change refusal, focus returns to *Try again*: disabling the pressed button had dropped it to the page;
+- success leaves the dialog open and locked until the route change removes it, so the deleted list's page cannot be used in between;
+- the archived refusal says "This list is archived", not "archived elsewhere": an Archive pressed on this page can land while the confirmation is open;
+- the refused delete's single detail re-read is tested in both orderings against an overlapping write.
+
+PR review (Greptile, auggie): the confirmation's title now wraps a long unbroken name. The phone E2E checks the dialog's own scroll width: the page's cannot show a fixed dialog's overflow.
+
+**Notes for later phases:**
+- **ITER21-005 Phase 4:** *Link to a journal* joins the same menu; nothing here constrains its place.
 
 #### Phase 15: Task details: due, flag, icon ✅ DONE
 
