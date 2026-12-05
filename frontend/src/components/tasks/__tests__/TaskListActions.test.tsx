@@ -4,8 +4,9 @@
 
 /**
  * The list page header's actions menu: Rename and Change icon open the one
- * list form, each with focus where its action starts; History opens the list's
- * own history. An archived list is read-only, so its menu offers History alone.
+ * list form, each with focus where its action starts; Archive archives the
+ * list at once; History opens the list's own history. An archived list is
+ * read-only, so its menu offers History alone.
  */
 
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -73,7 +74,7 @@ async function choose(
 }
 
 describe('TaskListActions', () => {
-  it('offers Rename, Change icon and History from a menu named List actions', async () => {
+  it('offers Rename, Change icon, Archive and History from a menu named List actions', async () => {
     const { user } = renderActions();
 
     expect(trigger()).toHaveAttribute('aria-haspopup', 'menu');
@@ -81,7 +82,24 @@ describe('TaskListActions', () => {
 
     expect(
       screen.getAllByRole('menuitem').map(item => item.textContent?.trim())
-    ).toEqual(['Rename', 'Change icon', 'History']);
+    ).toEqual(['Rename', 'Change icon', 'Archive', 'History']);
+  });
+
+  it('archives the list at once, with focus back on List actions', async () => {
+    const { user, fetchMock } = renderActions();
+
+    await user.click(trigger());
+    await user.click(await screen.findByRole('menuitem', { name: 'Archive' }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/task-lists/7/archive',
+        expect.objectContaining({ method: 'POST' })
+      )
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(trigger()).toHaveFocus());
   });
 
   it('offers an archived list its History alone', async () => {

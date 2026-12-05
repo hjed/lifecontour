@@ -697,11 +697,10 @@ describe('useDeleteTaskList', () => {
     expect(toast.success).toHaveBeenCalledWith('List deleted');
   });
 
-  it('carries a concurrent-change refusal on the error', async () => {
-    const { wrapper } = setup();
-    mockFetch.mockResolvedValue(
-      apiError(409, TASK_LIST_CHANGED, 'The list changed; try again')
-    );
+  async function refusedDelete(answer: Response) {
+    const { queryClient, wrapper } = setup();
+    const spy = jest.spyOn(queryClient, 'invalidateQueries');
+    mockFetch.mockResolvedValue(answer);
 
     const { result } = renderHook(() => useDeleteTaskList(), { wrapper });
     let error: unknown;
@@ -710,9 +709,109 @@ describe('useDeleteTaskList', () => {
         .mutateAsync('3')
         .catch((caught: unknown) => caught);
     });
+    return { error, spy };
+  }
+
+  it('carries a concurrent-change refusal on the error, without a toast, and re-reads the list', async () => {
+    const { error, spy } = await refusedDelete(
+      apiError(409, TASK_LIST_CHANGED, 'The list changed; try again')
+    );
 
     expect((error as TaskApiError).code).toBe(TASK_LIST_CHANGED);
     expect(mockFetch).toHaveBeenCalledTimes(1);
+    // The caller answers this refusal in place.
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(invalidatedKeys(spy)).toEqual(
+      expect.arrayContaining([
+        taskListKeys.detail('3'),
+        taskListKeys.listings(),
+        taskKeys.all,
+      ])
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('says in plain words that an archived list must be unarchived first', async () => {
+    const { error, spy } = await refusedDelete(
+      apiError(409, TASK_LIST_ARCHIVED, 'Task list 3 is archived')
+    );
+
+    expect((error as TaskApiError).code).toBe(TASK_LIST_ARCHIVED);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(
+      'This list is archived. Unarchive it to delete it.'
+    );
+    // The re-read is what shows the page as archived, with its Unarchive.
+    expect(invalidatedKeys(spy)).toEqual(
+      expect.arrayContaining([
+        taskListKeys.detail('3'),
+        taskListKeys.listings(),
+      ])
+    );
+  });
+
+  it("toasts any other failure's own message", async () => {
+    await refusedDelete(apiError(500, 'INTERNAL_ERROR', 'Something broke'));
+
+    expect(toast.error).toHaveBeenCalledWith('Something broke');
+  });
+
+  it('a refusal settling after an overlapping write re-reads the list once', async () => {
+    const { queryClient, wrapper } = setup();
+    const spy = jest.spyOn(queryClient, 'invalidateQueries');
+    const releaseDelete = heldRequest(() =>
+      apiError(409, TASK_LIST_CHANGED, 'The list changed; try again')
+    );
+    mockFetch.mockResolvedValueOnce(mockApiResponse(one(list('3', 'Trip'))));
+
+    const rename = renderHook(() => useUpdateTaskList(), { wrapper });
+    const remove = renderHook(() => useDeleteTaskList(), { wrapper });
+    act(() => remove.result.current.mutate('3'));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    await act(() =>
+      rename.result.current.mutateAsync({ listId: '3', name: 'Trip' })
+    );
+    act(() => releaseDelete());
+    await waitFor(() => expect(remove.result.current.isError).toBe(true));
+
+    await waitFor(() =>
+      expect(invalidatedKeys(spy)).toContainEqual(taskListKeys.detail('3'))
+    );
+    expect(
+      invalidatedKeys(spy).filter(
+        key => JSON.stringify(key) === JSON.stringify(taskListKeys.detail('3'))
+      )
+    ).toHaveLength(1);
+  });
+
+  it('a refusal settling before an overlapping write re-reads the list once', async () => {
+    const { queryClient, wrapper } = setup();
+    const spy = jest.spyOn(queryClient, 'invalidateQueries');
+    const releaseRename = heldRequest(() =>
+      mockApiResponse(one(list('3', 'Trip')))
+    );
+    mockFetch.mockResolvedValueOnce(
+      apiError(409, TASK_LIST_CHANGED, 'The list changed; try again')
+    );
+
+    const rename = renderHook(() => useUpdateTaskList(), { wrapper });
+    const remove = renderHook(() => useDeleteTaskList(), { wrapper });
+    act(() => rename.result.current.mutate({ listId: '3', name: 'Trip' }));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await remove.result.current.mutateAsync('3').catch(() => undefined);
+    });
+    act(() => releaseRename());
+    await waitFor(() => expect(rename.result.current.isSuccess).toBe(true));
+
+    await waitFor(() =>
+      expect(invalidatedKeys(spy)).toContainEqual(taskListKeys.detail('3'))
+    );
+    expect(
+      invalidatedKeys(spy).filter(
+        key => JSON.stringify(key) === JSON.stringify(taskListKeys.detail('3'))
+      )
+    ).toHaveLength(1);
   });
 });
 

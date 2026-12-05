@@ -60,6 +60,7 @@ import {
   readJson,
   reportFailure,
   retryReadUnlessRefused,
+  TaskApiError,
   taskHistoryKeys,
   taskKeys,
 } from './tasks';
@@ -342,7 +343,9 @@ function listWriteCallbacks<TVariables>(
       _answer: TaskListResponse | undefined,
       _error: Error | null,
       variables: TVariables
-    ) => settleListWrite(queryClient, listIdOf(variables)),
+    ) => {
+      settleListWrite(queryClient, listIdOf(variables));
+    },
   };
 }
 
@@ -350,15 +353,32 @@ function listWriteCallbacks<TVariables>(
  * A list write settling: once it is the last one on the list, re-read the
  * list if writes overlapped. A deleted list's detail has been removed, so the
  * re-read finds nothing to refetch.
+ *
+ * Answers whether the list's detail is re-read: now, or by the last write
+ * still out, which will find the writes overlapped.
  */
-function settleListWrite(queryClient: QueryClient, listId: string): void {
+function settleListWrite(queryClient: QueryClient, listId: string): boolean {
   const scope = listWriteScope(listId);
-  if (!settleMove(queryClient, scope)) return;
-  if (takeRereadNeeded(queryClient, scope)) {
-    void invalidateAfterMutation(queryClient, {
-      queryKey: taskListKeys.detail(listId),
-    });
+  if (!settleMove(queryClient, scope)) return true;
+  if (!takeRereadNeeded(queryClient, scope)) return false;
+  void invalidateAfterMutation(queryClient, {
+    queryKey: taskListKeys.detail(listId),
+  });
+  return true;
+}
+
+/**
+ * A refused delete's toast. A concurrent change gets none: the caller answers
+ * it in place and offers to try again.
+ */
+function reportDeleteFailure(error: Error): void {
+  const code = error instanceof TaskApiError ? error.code : undefined;
+  if (code === TASK_LIST_CHANGED) return;
+  if (code === TASK_LIST_ARCHIVED) {
+    toast.error(ERROR_MESSAGES.TASK_LIST_DELETE_ARCHIVED);
+    return;
   }
+  reportFailure(error);
 }
 
 // Hooks
@@ -520,8 +540,9 @@ function useSetArchived(archived: boolean, wording: string) {
  * retirement. Its tasks go with it, except those holding both a creating and a
  * due journal, which stay as journal-only tasks.
  *
- * A 409 `TASK_LIST_ARCHIVED` (unarchive first) or `TASK_LIST_CHANGED` (re-read
- * and retry) arrives on the error's `code` for the caller to answer.
+ * A 409 `TASK_LIST_ARCHIVED` (unarchive first) or `TASK_LIST_CHANGED` (retry)
+ * arrives on the error's `code` for the caller to answer. Any refusal re-reads
+ * the list, which may since have been archived, changed or deleted.
  */
 export function useDeleteTaskList() {
   const queryClient = useQueryClient();
@@ -550,9 +571,15 @@ export function useDeleteTaskList() {
       );
       toast.success(SUCCESS_MESSAGES.TASK_LIST_DELETED);
     },
-    onError: reportFailure,
-    onSettled: (_answer, _error, listId) => {
-      settleListWrite(queryClient, listId);
+    onError: reportDeleteFailure,
+    onSettled: (_answer, error, listId) => {
+      const detailReread = settleListWrite(queryClient, listId);
+      if (!error) return;
+      void invalidateAfterMutation(
+        queryClient,
+        ...listChangeFilters(listId),
+        ...(detailReread ? [] : [{ queryKey: taskListKeys.detail(listId) }])
+      );
     },
   });
 }
