@@ -1,5 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
-import { createMockTaskListSummary } from '@/test-utils/tasks';
+import {
+  createMockListTaskRead,
+  createMockTaskListSummary,
+} from '@/test-utils/tasks';
 import type { TaskListSummaryResource } from '@/types/task-lists';
 import { useDroppedOrder } from '../useDroppedOrder';
 
@@ -58,5 +61,27 @@ describe('useDroppedOrder', () => {
     rerender({ listing: [HOUSE, GROCERIES] });
 
     expect(idsOf(result.current.shown)).toEqual(['7', '8']);
+  });
+
+  it('holds the order of any rows with ids, such as a list’s tasks', () => {
+    const tasks = ['1', '2', '3'].map(id => createMockListTaskRead({ id }));
+    const { result } = renderHook(() => useDroppedOrder(tasks));
+
+    act(() => result.current.hold(['2', '3', '1']));
+
+    expect(result.current.shown.map(task => task.id)).toEqual(['2', '3', '1']);
+    expect(result.current.shown[2]).toBe(tasks[0]);
+  });
+
+  it('keeps a newer drop when an older drop is released', () => {
+    const { result } = renderOrder([HOUSE, GROCERIES, ERRANDS]);
+    const older = ['8', '7', '9'];
+    const newer = ['8', '9', '7'];
+    act(() => result.current.hold(older));
+    act(() => result.current.hold(newer));
+
+    act(() => result.current.release(older));
+
+    expect(idsOf(result.current.shown)).toEqual(newer);
   });
 });

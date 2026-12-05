@@ -224,6 +224,12 @@ export const ERROR_MESSAGES = {
     'This list is archived. Unarchive it to delete it.',
 } as const;
 
+// Info Messages: nothing failed, but the user's action did not take effect
+export const INFO_MESSAGES = {
+  TASK_LIST_CHANGED_WHILE_MOVING:
+    'This list changed while you were moving a task. Try again.',
+} as const;
+
 // Success Messages
 export const SUCCESS_MESSAGES = {
   SIGNED_OUT: 'Signed out successfully',

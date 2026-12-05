@@ -12,6 +12,8 @@ import {
   type ListTaskReadResource,
   type TaskJournalRef,
 } from '@/types/tasks';
+import { DragHandle } from './DragHandle';
+import { SortableTaskRowItem } from './SortableTaskRowItem';
 import { TaskDetailsSheet } from './TaskDetailsSheet';
 import { TaskFlagMarker } from './TaskFlagMarker';
 import { TaskIconMarker } from './TaskIconMarker';
@@ -24,6 +26,12 @@ interface TaskRowProps {
   readonly task: ListTaskReadResource;
   /** Shown but not actionable: the task's list is archived. */
   readonly readOnly?: boolean;
+  /**
+   * The row is one of the list page's sortable rows. `handle` says whether it
+   * may be moved now; it is still registered when it may not, so the rows
+   * dnd-kit lays out are the rows on the page.
+   */
+  readonly sortable?: { readonly handle: boolean };
 }
 
 function DueJournalLink({ journal }: { readonly journal: TaskJournalRef }) {
@@ -48,7 +56,7 @@ function DueJournalLink({ journal }: { readonly journal: TaskJournalRef }) {
   );
 }
 
-export function TaskRow({ task, readOnly = false }: TaskRowProps) {
+export function TaskRow({ task, readOnly = false, sortable }: TaskRowProps) {
   const { status, icon, flagged, due_date, due_journal, overdue, contacts } =
     task.attributes;
   const cancelledId = useId();
@@ -60,12 +68,22 @@ export function TaskRow({ task, readOnly = false }: TaskRowProps) {
       : null;
   const dueDate = overdueMarker ? null : due_date;
 
-  return (
+  const row = (
     <li
       data-testid={`task-row-${task.id}`}
       data-task-id={task.id}
-      className='border-border flex min-h-14 items-center gap-3 border-b py-2'
+      className='border-border data-dragging:bg-background flex min-h-14 items-center gap-3 border-b py-2 data-dragging:relative data-dragging:z-10 data-dragging:opacity-100 data-dragging:shadow-lg'
     >
+      {sortable &&
+        (sortable.handle && !writing ? (
+          <DragHandle label={`Reorder ${task.attributes.text}`} />
+        ) : (
+          <span
+            aria-hidden='true'
+            data-testid='task-row-handle-space'
+            className='size-8 shrink-0 max-sm:size-11'
+          />
+        ))}
       <span className='flex size-11 shrink-0 items-center justify-center'>
         <TaskStatusCheckbox
           task={task}
@@ -118,5 +136,11 @@ export function TaskRow({ task, readOnly = false }: TaskRowProps) {
       />
       {!readOnly && <TaskDetailsSheet task={task} disabled={writing} />}
     </li>
+  );
+
+  return sortable ? (
+    <SortableTaskRowItem taskId={task.id}>{row}</SortableTaskRowItem>
+  ) : (
+    row
   );
 }
