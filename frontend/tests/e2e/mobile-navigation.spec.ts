@@ -23,6 +23,7 @@ import {
 import { journalSection } from './utils/sidebar-tags';
 import {
   CONTACT_TAGS_SECTION,
+  createTagFromSheet,
   JOURNAL_TAGS_SECTION,
   TAGS_SHEET_SECTIONS,
   openSheetEditDialog,
@@ -281,7 +282,7 @@ test.describe('Tab bar — while typing on a phone', () => {
   });
 });
 
-test.describe('Journal tags sheet — New tag', () => {
+test.describe('Tags sheet — New tag', () => {
   test.skip(
     ({ isMobile }) => !isMobile,
     'The Tags control is the phone layout'
@@ -301,37 +302,21 @@ test.describe('Journal tags sheet — New tag', () => {
     const name = uniqueName('SheetNew');
 
     const sheet = await openTagsSheet(page, section);
-    await sheet.getByRole('button', { name: 'New tag' }).click();
-
-    const dialog = page.getByRole('dialog', { name: 'Create Tag' });
-    await dialog.getByLabel('Name', { exact: true }).pressSequentially(name);
-    await dialog.getByLabel('Parent Tag').click();
-    await page.getByRole('option', { name: parent.name }).click();
-    const [created] = await Promise.all([
-      page.waitForResponse(
-        response =>
-          response.url().includes(section.tagsApiPath) &&
-          response.request().method() === 'POST'
-      ),
-      dialog.getByRole('button', { name: 'Create Tag' }).click(),
-    ]);
-    expect(created.ok()).toBe(true);
-    const createdId = (await created.json()).data.id as string;
+    const createdId = await createTagFromSheet(
+      page,
+      section,
+      name,
+      async dialog => {
+        await dialog.getByLabel('Parent Tag').click();
+        await page.getByRole('option', { name: parent.name }).click();
+      }
+    );
     dataManager.trackJournalTag(createdId);
-    await expect(dialog).toBeHidden();
 
     await expect(sheet).toBeVisible();
     await sheetTagToggle(page, section, parent.id).click();
     await expect(sheetTagLink(page, section, createdId)).toHaveText(name);
   });
-});
-
-test.describe('Contact tags sheet — New tag', () => {
-  test.skip(
-    ({ isMobile }) => !isMobile,
-    'The Tags control is the phone layout'
-  );
-  test.use({ viewport: { width: 390, height: 844 } });
 
   test('creates a contact tag from New tag', async ({
     authenticatedPage: page,
@@ -343,22 +328,8 @@ test.describe('Contact tags sheet — New tag', () => {
     const name = uniqueName('SheetNewContact');
 
     const sheet = await openTagsSheet(page, section);
-    await sheet.getByRole('button', { name: 'New tag' }).click();
-
-    const dialog = page.getByRole('dialog', { name: 'Create Tag' });
-    await dialog.getByLabel('Name', { exact: true }).pressSequentially(name);
-    const [created] = await Promise.all([
-      page.waitForResponse(
-        response =>
-          new URL(response.url()).pathname === section.tagsApiPath &&
-          response.request().method() === 'POST'
-      ),
-      dialog.getByRole('button', { name: 'Create Tag' }).click(),
-    ]);
-    expect(created.ok()).toBe(true);
-    const createdId = String((await created.json()).data.id);
+    const createdId = await createTagFromSheet(page, section, name);
     dataManager.trackTag(createdId);
-    await expect(dialog).toBeHidden();
 
     await expect(sheet).toBeVisible();
     await expect(sheetTagLink(page, section, createdId)).toHaveText(name);

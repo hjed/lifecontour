@@ -191,6 +191,37 @@ export async function openTagsSheet(
 }
 
 /**
+ * Create a tag from the open sheet's New tag: type its name, let
+ * `fillOtherFields` set anything else on the dialog, and submit. Returns the
+ * created tag's id once the dialog has closed.
+ */
+export async function createTagFromSheet(
+  page: Page,
+  section: TagsSheetSection,
+  name: string,
+  fillOtherFields: (dialog: Locator) => Promise<void> = async () => {}
+): Promise<string> {
+  await tagsSheet(page, section)
+    .getByRole('button', { name: 'New tag' })
+    .click();
+
+  const dialog = page.getByRole('dialog', { name: 'Create Tag' });
+  await dialog.getByLabel('Name', { exact: true }).pressSequentially(name);
+  await fillOtherFields(dialog);
+  const [created] = await Promise.all([
+    page.waitForResponse(
+      response =>
+        new URL(response.url()).pathname === section.tagsApiPath &&
+        response.request().method() === 'POST'
+    ),
+    dialog.getByRole('button', { name: 'Create Tag' }).click(),
+  ]);
+  expect(created.ok()).toBe(true);
+  await expect(dialog).toBeHidden();
+  return String((await created.json()).data.id);
+}
+
+/**
  * Press and hold on a target with a real touch, through Chromium's input
  * domain: Playwright's `tap()` lifts at once. Radix opens a context menu after
  * 700ms of touch and cancels it on any movement, so the touch starts and ends
