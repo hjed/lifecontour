@@ -1697,12 +1697,37 @@ reordering to it.
     appeared, unless focus has already gone somewhere else.
 - **Header actions.** `TaskListActions` is a ghost `…` button named *List
   actions* (44px on phones, as are its items) opening a menu of *Rename*,
-  *Change icon*, *Archive* and *History*. Rename and Change icon open the list
+  *Change icon*, *Archive*, *Delete…* and *History*. Rename and Change icon open the list
   form (below), on the name or on the chosen icon. *Archive* archives at once
   (`useArchiveTaskList`), with no confirmation: it is undone in one press from
   the notice that appears under the header, and focus goes back to the
   trigger, which stays for History. Archiving an archived list answers it
   unchanged, so a second press before the first answer needs no guard.
+- **Delete confirmation.** *Delete…* opens `DeleteTaskListDialog`, an
+  `AlertDialog` titled *Delete “{name}”?*: "This can’t be undone. Its tasks,
+  open and completed, are deleted with it — except any task that also has a
+  creating and a due journal, which stays on those journals. To put the list
+  away instead, archive it." It states the rule, not counts: which tasks
+  survive depends on each one's journals, and completed tasks load in pages.
+  - The title wraps anywhere (`min-w-0 wrap-anywhere`, as `HistoryDialog`'s
+    does): the dialog is fixed, so a long unbroken name would otherwise widen
+    its content past the panel with no page scroll to show it.
+  - *Cancel* and *Delete list* (destructive) are 44px on phones. The confirm
+    is a plain `Button`, not `AlertDialogAction`, which would close the dialog
+    as it is pressed. While the delete is out both are disabled and every
+    close (Escape included) is refused, as in `DeleteJournalDialog`.
+  - A 204 replaces the page with `/tasks` (`router.replace`), so Back does not
+    return to a list that no longer exists; the hook has already removed the
+    list's queries, so the page never re-reads it or shows *List not found*.
+  - A 409 `TASK_LIST_CHANGED` keeps the dialog open with a `role="alert"`
+    ("Someone else was changing this list, so nothing was deleted. Try
+    again.") and the confirm reads *Try again*. Any other refusal closes it,
+    the hook having toasted it; after `TASK_LIST_ARCHIVED` the re-read shows
+    the archived notice, whose **Unarchive** is the way on.
+  - Like the form and the history, the dialog is a sibling of the menu and
+    gives focus back to the trigger. It stays mounted when the list turns
+    read-only, so a re-read that archives the list mid-request cannot unmount
+    it.
 - **The list's history** (ITER21-002 Phase 17). *History* opens
   `TaskListHistoryDialog`: the shared `ActivityFeed` over `useTaskListHistory`
   with `entity='task_list'`, headerless, inside `HistoryDialog`

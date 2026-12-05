@@ -777,6 +777,7 @@ describe('TaskListPage', () => {
         'Rename',
         'Change icon',
         'Archive',
+        'Delete…',
         'History',
       ]);
       await userEvent.keyboard('{Escape}');
