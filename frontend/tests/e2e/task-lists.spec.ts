@@ -2044,8 +2044,64 @@ test.describe('Archived lists', () => {
       await expect(openTaskTexts(page)).toHaveText([added]);
     });
 
+    test.describe('on a desktop', () => {
+      test.use({ viewport: { width: 1280, height: 800 } });
+
+      test('archives from the header, then unarchives from the notice', async ({
+        authenticatedPage: page,
+        testCleanup,
+      }) => {
+        const data = new TestDataManager(page);
+        testCleanup(async () => await data.cleanup());
+        const list = await data.createTaskList(unique('Garage'));
+        // Keeps the overview's lists showing once Garage has left them.
+        const kept = await data.createTaskList(unique('Pantry'));
+        const section = sidebarTasksSection(desktopSidebar(page));
+
+        await gotoTaskList(page, list.id);
+        await expect(sidebarListLink(section, list.name)).toBeVisible();
+        const menu = await openListActions(page);
+        await menu.getByRole('menuitem', { name: 'Archive' }).click();
+        await expect(page.locator('[role="menu"]')).toHaveCount(0);
+
+        await expect(archivedNotice(page)).toBeVisible();
+        await expect(addTaskRow(page)).toHaveCount(0);
+        await expect(
+          (await openListActions(page)).getByRole('menuitem')
+        ).toHaveText(['History']);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('[role="menu"]')).toHaveCount(0);
+        await expect(sidebarListLink(section, list.name)).toHaveCount(0);
+
+        await gotoTasksOverview(page);
+        await expect(listCard(page, kept.id)).toBeVisible();
+        await expect(listCard(page, list.id)).toHaveCount(0);
+
+        await gotoTaskList(page, list.id);
+        await unarchiveFromNotice(page);
+        await expect(sidebarListLink(section, list.name)).toBeVisible();
+      });
+    });
+
     test.describe('on a phone', () => {
       test.use({ viewport: { width: 390, height: 844 } });
+
+      test('fits the header menu with Archive in it', async ({
+        authenticatedPage: page,
+        testCleanup,
+      }) => {
+        const data = new TestDataManager(page);
+        testCleanup(async () => await data.cleanup());
+        const list = await data.createTaskList(unique('Attic'));
+
+        await gotoTaskList(page, list.id);
+        const menu = await openListActions(page);
+        const archive = menu.getByRole('menuitem', { name: 'Archive' });
+        await expect(archive).toBeVisible();
+
+        await expectNoHorizontalScroll(page);
+        await expectTouchTarget(archive, { retry: true });
+      });
 
       test('fits the read-only page and keeps Unarchive a 44px target', async ({
         authenticatedPage: page,

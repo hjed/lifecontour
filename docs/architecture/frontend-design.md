@@ -367,6 +367,15 @@ send no `If-Match` and share no write scope. A new edit hook:
     store `archived: false` over it. A delete takes part in the same sequence,
     so a write still out when the list is deleted is no longer the newest and
     its late answer cannot recreate the deleted detail.
+  - A **refused** delete re-reads the list and its listings, since the refusal
+    means it was archived, changed or deleted elsewhere: the detail once,
+    whether by the refusal or by the overlapping write that settles last
+    (`settleListWrite` answers whether the detail is re-read). It toasts no
+    `TASK_LIST_CHANGED` (the caller answers that in place), words
+    `TASK_LIST_ARCHIVED` as "This list is archived. Unarchive it to delete
+    it." rather than the server's id-naming detail (not "elsewhere": an archive
+    from this page can answer while the confirmation is open), and toasts any
+    other failure's own message.
 - **A list move is optimistic and answered by the new order.**
   `useMoveTaskList` moves the list in the cached active listing at once, then
   takes the answer's order and each list's new `position` — and nothing else,
@@ -1688,9 +1697,12 @@ reordering to it.
     appeared, unless focus has already gone somewhere else.
 - **Header actions.** `TaskListActions` is a ghost `…` button named *List
   actions* (44px on phones, as are its items) opening a menu of *Rename*,
-  *Change icon* and *History*; archive and delete join it in their own phases.
-  Rename and Change icon open the list form (below), on the name or on the
-  chosen icon. The trigger is not named for actions that do not exist yet.
+  *Change icon*, *Archive* and *History*. Rename and Change icon open the list
+  form (below), on the name or on the chosen icon. *Archive* archives at once
+  (`useArchiveTaskList`), with no confirmation: it is undone in one press from
+  the notice that appears under the header, and focus goes back to the
+  trigger, which stays for History. Archiving an archived list answers it
+  unchanged, so a second press before the first answer needs no guard.
 - **The list's history** (ITER21-002 Phase 17). *History* opens
   `TaskListHistoryDialog`: the shared `ActivityFeed` over `useTaskListHistory`
   with `entity='task_list'`, headerless, inside `HistoryDialog`
@@ -1702,7 +1714,8 @@ reordering to it.
 - **An archived list keeps its menu, with History alone** (`readOnly`): its
   history stays readable while nothing else about it can change. This
   replaces Phase 13's "no *List actions* on an archived list" (user decision in
-  Phase 17's plan review). Archive and delete must respect `readOnly` too.
+  Phase 17's plan review). Archive and delete are offered only when the list
+  is not read-only.
 - **Open tasks.** A section named by a visually hidden `h2`, holding a `<ul>`
   of `TaskRow`s in the list's own order. An empty list reads *No open tasks on
   this list* and offers *Add the first task*, a button that puts the cursor in
