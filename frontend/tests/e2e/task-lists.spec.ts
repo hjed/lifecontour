@@ -1978,6 +1978,131 @@ test.describe('Sidebar Tasks section', () => {
   });
 });
 
+test.describe('Deleting a list from its header', () => {
+  function deleteDialog(page: Page, name: string): Locator {
+    return page.getByRole('alertdialog', { name: `Delete “${name}”?` });
+  }
+
+  async function openDelete(page: Page, name: string): Promise<Locator> {
+    const menu = await openListActions(page);
+    await menu.getByRole('menuitem', { name: 'Delete…' }).click();
+    await expect(page.locator('[role="menu"]')).toHaveCount(0);
+    const dialog = deleteDialog(page, name);
+    await expect(dialog).toBeVisible();
+    return dialog;
+  }
+
+  /** A fresh list named `name`, cleaned up after the test, and its manager. */
+  async function seedList(
+    page: Page,
+    testCleanup: (cleanupFn: () => Promise<void>) => void,
+    name: string
+  ) {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    return { data, list: await data.createTaskList(unique(name)) };
+  }
+
+  test.describe('on a desktop', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('asks first, and leaves for the overview once the list is gone', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const { data, list } = await seedList(page, testCleanup, 'Shoebox');
+      // Keeps the overview's lists showing once Shoebox has gone.
+      const kept = await data.createTaskList(unique('Drawer'));
+      const section = sidebarTasksSection(desktopSidebar(page));
+
+      await gotoTaskList(page, list.id);
+      const cancelled = await openDelete(page, list.name);
+      await cancelled.getByRole('button', { name: 'Cancel' }).click();
+      await expect(cancelled).toHaveCount(0);
+      await expect(listActionsTrigger(page)).toBeFocused();
+      await expect(sidebarListLink(section, list.name)).toBeVisible();
+
+      const dialog = await openDelete(page, list.name);
+      // The page left must never re-read the list or say it is not found.
+      const listReads: string[] = [];
+      page.on('request', request => {
+        const { pathname } = new URL(request.url());
+        if (
+          request.method() === 'GET' &&
+          pathname === `/api/task-lists/${list.id}`
+        ) {
+          listReads.push(pathname);
+        }
+      });
+      await page.evaluate(() => {
+        const seen = { notFound: false };
+        (window as unknown as { __notFound: typeof seen }).__notFound = seen;
+        new MutationObserver(() => {
+          if (document.body.textContent?.includes('List not found')) {
+            seen.notFound = true;
+          }
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      const deleted = page.waitForResponse(
+        response =>
+          response.request().method() === 'DELETE' &&
+          new URL(response.url()).pathname === `/api/task-lists/${list.id}`
+      );
+      await dialog.getByRole('button', { name: 'Delete list' }).click();
+
+      expect((await deleted).status()).toBe(204);
+      await expect(page).toHaveURL(/\/tasks$/);
+      await expect(listCard(page, kept.id)).toBeVisible();
+      await expect(listCard(page, list.id)).toHaveCount(0);
+      await expect(sidebarListLink(section, list.name)).toHaveCount(0);
+      expect(
+        await page.evaluate(
+          () =>
+            (window as unknown as { __notFound: { notFound: boolean } })
+              .__notFound.notFound
+        )
+      ).toBe(false);
+      expect(listReads).toEqual([]);
+    });
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('fits the confirmation, with 44px buttons', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const { list } = await seedList(
+        page,
+        testCleanup,
+        'Supercalifragilisticexpialidocious'.repeat(3)
+      );
+
+      await gotoTaskList(page, list.id);
+      const dialog = await openDelete(page, list.name);
+      const heading = dialog.getByRole('heading');
+      await expect(heading).toHaveText(`Delete “${list.name}”?`);
+
+      await expectNoHorizontalScroll(page);
+      // The dialog is fixed, so the page cannot show its overflow: its
+      // content must wrap the long name rather than outgrow it.
+      await expect
+        .poll(() =>
+          dialog.evaluate(element => element.scrollWidth <= element.clientWidth)
+        )
+        .toBe(true);
+      await expectTouchTarget(dialog.getByRole('button', { name: 'Cancel' }), {
+        retry: true,
+      });
+      await expectTouchTarget(
+        dialog.getByRole('button', { name: 'Delete list' }),
+        { retry: true }
+      );
+    });
+  });
+});
+
 test.describe('Archived lists', () => {
   /** A list with one open and one done task, archived through the API. */
   async function seedArchivedList(data: TestDataManager, name: string) {

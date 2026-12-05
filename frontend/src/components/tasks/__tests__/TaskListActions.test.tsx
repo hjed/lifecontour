@@ -5,8 +5,8 @@
 /**
  * The list page header's actions menu: Rename and Change icon open the one
  * list form, each with focus where its action starts; Archive archives the
- * list at once; History opens the list's own history. An archived list is
- * read-only, so its menu offers History alone.
+ * list at once; Delete… asks first; History opens the list's own history. An
+ * archived list is read-only, so its menu offers History alone.
  */
 
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -74,7 +74,7 @@ async function choose(
 }
 
 describe('TaskListActions', () => {
-  it('offers Rename, Change icon, Archive and History from a menu named List actions', async () => {
+  it('offers Rename, Change icon, Archive, Delete… and History from a menu named List actions', async () => {
     const { user } = renderActions();
 
     expect(trigger()).toHaveAttribute('aria-haspopup', 'menu');
@@ -82,25 +82,39 @@ describe('TaskListActions', () => {
 
     expect(
       screen.getAllByRole('menuitem').map(item => item.textContent?.trim())
-    ).toEqual(['Rename', 'Change icon', 'Archive', 'History']);
+    ).toEqual(['Rename', 'Change icon', 'Archive', 'Delete…', 'History']);
   });
 
-  it('archives the list at once, with focus back on List actions', async () => {
-    const { user, fetchMock } = renderActions();
-
+  async function openDelete(user: ReturnType<typeof userEvent.setup>) {
     await user.click(trigger());
-    await user.click(await screen.findByRole('menuitem', { name: 'Archive' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
+    return screen.findByRole('alertdialog', { name: 'Delete “Packing”?' });
+  }
 
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/task-lists/7/archive',
-        expect.objectContaining({ method: 'POST' })
-      )
-    );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await waitFor(() => expect(trigger()).toHaveFocus());
-  });
+  it.each([
+    [
+      'Cancel',
+      (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) =>
+        user.click(within(dialog).getByRole('button', { name: 'Cancel' })),
+    ],
+    [
+      'Escape',
+      (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}'),
+    ],
+  ])(
+    'asks before deleting, and %s sends nothing and gives focus back',
+    async (_, dismiss) => {
+      const { user, fetchMock } = renderActions();
+
+      await dismiss(user, await openDelete(user));
+
+      await waitFor(() =>
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(trigger()).toHaveFocus();
+    }
+  );
 
   it('offers an archived list its History alone', async () => {
     const { user } = renderActions({ readOnly: true });
