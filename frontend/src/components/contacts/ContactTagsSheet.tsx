@@ -11,6 +11,7 @@ import { useTags } from '@/lib/api/contacts';
 import { contactTagView } from '@/lib/tags/buildTagTree';
 import {
   TagTreeSheet,
+  TagsSheetButton,
   type TagTreeOptions,
   type TagTreeSheetCreateDialogProps,
   useTagTreeState,
@@ -33,13 +34,19 @@ function renderCreateDialog(
   return <CreateTagDialog {...props} />;
 }
 
-export function ContactTagsSheet() {
+interface ContactTagsSheetProps {
+  /** Opens the sheet; defaults to the section page's Tags button. */
+  readonly trigger?: ReactElement;
+}
+
+export function ContactTagsSheet({
+  trigger = <TagsSheetButton testId='contacts-tags-trigger' />,
+}: ContactTagsSheetProps) {
   const state = useTagTreeState(useTags(), contactTagView);
 
   return (
     <TagTreeSheet
-      triggerLabel='Tags'
-      triggerTestId='contacts-tags-trigger'
+      trigger={trigger}
       title='Contact tags'
       description='Tap a tag to filter contacts. Press and hold to rename, move or delete it.'
       emptyLabel='No contact tags yet.'

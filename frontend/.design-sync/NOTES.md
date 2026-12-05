@@ -364,6 +364,8 @@ moved, which is why `canary` is `null` and no `[SPOT_CHECK]` sheets appear.
 - `TagTreeSheet` is a section's Tags control on a phone: a trigger that opens
   the tag tree in a bottom sheet. Its open state is private, so its
   phone-width card clicks the real trigger on mount, as `MobileSidebar`'s does.
+  It takes its trigger as an element: `TagsSheetButton` (exported beside it)
+  on the section pages, a row on the More page.
   The tree inside it (`TagTree`) is not carded on its own: it shows in this
   card and in the `Sidebar` cards. Moving it out of `Sidebar.tsx` changed the
   source hash behind the `Sidebar`, `DesktopSidebar` and `MobileSidebar` cards,
