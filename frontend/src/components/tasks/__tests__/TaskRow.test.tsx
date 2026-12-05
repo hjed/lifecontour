@@ -9,6 +9,7 @@ import {
   createMockTaskJournalRef,
   createTestQueryClient,
 } from '@/components/journals/test-helpers';
+import { Sortable, SortableContent } from '@/components/ui/sortable';
 import { mockApiResponse } from '@/test-utils';
 import { createMockListTaskRead } from '@/test-utils/tasks';
 import { TaskStatus, type ListTaskReadResource } from '@/types/tasks';
@@ -25,6 +26,28 @@ function renderRow(
       <ul>
         <TaskRow task={task} readOnly={readOnly} />
       </ul>
+    </QueryClientProvider>
+  );
+  return screen.getByTestId(`task-row-${task.id}`);
+}
+
+function renderSortableRow(
+  task: ListTaskReadResource,
+  { handle }: { readonly handle: boolean }
+) {
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <Sortable
+        value={[task]}
+        getItemValue={row => row.id}
+        orientation='vertical'
+      >
+        <SortableContent asChild>
+          <ul>
+            <TaskRow task={task} sortable={{ handle }} />
+          </ul>
+        </SortableContent>
+      </Sortable>
     </QueryClientProvider>
   );
   return screen.getByTestId(`task-row-${task.id}`);
@@ -348,6 +371,83 @@ describe('TaskRow', () => {
         'href',
         '/journals/31'
       );
+    });
+  });
+
+  describe('reordering', () => {
+    it('leads with a handle named for the task, before its checkbox, when sortable', () => {
+      const row = renderSortableRow(
+        createMockListTaskRead({ text: 'Fix the door' }),
+        { handle: true }
+      );
+
+      const handle = within(row).getByRole('button', {
+        name: 'Reorder Fix the door',
+      });
+      const checkbox = within(row).getByRole('checkbox', {
+        name: 'Done: Fix the door',
+      });
+      expect(
+        handle.compareDocumentPosition(checkbox) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(row.tagName).toBe('LI');
+      expect(row).not.toHaveAttribute('role');
+      expect(row).not.toHaveAttribute('tabindex');
+    });
+
+    it('keeps the handle’s place, empty, on a sortable row that may not move', () => {
+      const row = renderSortableRow(
+        createMockListTaskRead({ text: 'Fix the door' }),
+        { handle: false }
+      );
+
+      expect(
+        within(row).queryByRole('button', { name: /^Reorder / })
+      ).not.toBeInTheDocument();
+      expect(within(row).getByTestId('task-row-handle-space')).toHaveAttribute(
+        'aria-hidden',
+        'true'
+      );
+    });
+
+    it('hides the handle while the task is being written', async () => {
+      let release: () => void = () => undefined;
+      globalThis.fetch = jest.fn(
+        () =>
+          new Promise<Response>(resolve => {
+            release = () =>
+              resolve(mockApiResponse({ data: createMockListTaskRead() }));
+          })
+      );
+      const row = renderSortableRow(
+        createMockListTaskRead({ text: 'Fix the door' }),
+        { handle: true }
+      );
+
+      await userEvent.click(
+        within(row).getByRole('checkbox', { name: 'Done: Fix the door' })
+      );
+
+      await waitFor(() =>
+        expect(
+          within(row).queryByRole('button', { name: 'Reorder Fix the door' })
+        ).not.toBeInTheDocument()
+      );
+      release();
+      await waitFor(() =>
+        expect(
+          within(row).getByRole('button', { name: 'Reorder Fix the door' })
+        ).toBeInTheDocument()
+      );
+    });
+
+    it('has no handle when not sortable, as on a card or in Completed', () => {
+      const row = renderRow(createMockListTaskRead({ text: 'Fix the door' }));
+
+      expect(
+        within(row).queryByRole('button', { name: /^Reorder / })
+      ).not.toBeInTheDocument();
     });
   });
 });

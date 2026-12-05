@@ -74,7 +74,7 @@ function TaskListGrid({
   }) => {
     const listId = String(active.id);
     hold(moveToIndex(shown, listId, overIndex).map(list => list.id));
-    move.mutate({ listId, index: overIndex }, { onSettled: release });
+    move.mutate({ listId, index: overIndex }, { onSettled: () => release() });
   };
 
   return (

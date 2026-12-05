@@ -3692,8 +3692,9 @@ Re-estimate the later list-page phases (5, 10, 11, 15) with their focus and phon
 - *E2E:* read sidebar entries link by link (`getAttribute('href')`), as `sidebarOrderOf` does; one `allTextContents()`/`evaluateAll` over the section's links crashed Firefox's page every time.
 - *Phase 13:* its *Archived lists* link goes after the sortable, outside the `<ul>`.
 
-#### Phase 10: Reorder tasks
+#### Phase 10: Reorder tasks 🚧 IN PROGRESS
 
+**Status:** 🚧 IN PROGRESS — a native stack of two PRs: (1) the drop→anchor rule, the generic `useDroppedOrder` and the row's sortable prop, (2) the list-page wiring, its E2E and docs.
 **Prerequisites:** Phase 4, Phase 9.
 **Estimated diff:** ~120 production → **~600 tracked**
 
