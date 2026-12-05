@@ -609,6 +609,14 @@ export function reorderHandle(page: Page, name: string): Locator {
     .getByRole('button', { name: `Reorder ${name}`, exact: true });
 }
 
+/** A task's reorder handle on the list page, named by the task's text. */
+export function taskReorderHandle(page: Page, text: string): Locator {
+  return openTasksRegion(page).getByRole('button', {
+    name: `Reorder ${text}`,
+    exact: true,
+  });
+}
+
 /**
  * dnd-kit's live region: what a screen reader last heard of a drag. Each
  * keyboard step waits on it, since the next step starts from where the

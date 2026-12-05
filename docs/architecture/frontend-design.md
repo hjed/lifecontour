@@ -425,7 +425,8 @@ send no `If-Match` and share no write scope. A new edit hook:
   anything else re-reads; a lone failure first puts back only
   the order. A read of the list started mid-drag and still running as the
   reorder settles is cancelled before the answer is applied, then re-read. A 409 `TASK_LIST_CHANGED` re-reads the list without a toast and
-  leaves the retry to the caller.
+  leaves the retry to the caller; the list page answers it with an info toast
+  (see *The List Page* → *Reordering*).
   Accepted: a task write's refetch landing mid-reorder shows the server's
   previous order until the reorder's answer re-sorts it. Moving a task onto or
   between lists and taking it off one (`useMoveTaskToList`,
@@ -1645,8 +1646,8 @@ journal row's action group mount the same component.
 
 `/tasks/[id]` is one list: a breadcrumb, a header and its open tasks
 (ITER21-002 Phase 4), an inline add row and inline text edit (Phase 5), and
-the *Completed* group (Phase 11). Later phases add the header's actions and
-reordering to it.
+the *Completed* group (Phase 11), and reordering (Phase 10). Later phases add
+the rest of the header's actions to it.
 
 - **Server route, client view.** `app/tasks/[id]/page.tsx` is a server
   component holding the `metadata` and the `AuthGuard`. It hands the raw
@@ -1790,7 +1791,49 @@ reordering to it.
   on blank space: a blur from a row still on the page forgets the row, while
   the blur of a row being removed (already detached) does not.
   The hand-off is `useRowFocusHandOff` (`hooks/`), shared with the
-  *Completed* group.
+  *Completed* group. It follows the rows in the order shown, so after a drop
+  "the row after" is the one on screen.
+- **Reordering** (ITER21-002 Phase 10). The open tasks use the same sortable
+  as the overview (see *The Tasks Overview* → *Reordering*), with
+  `orientation="vertical"` and the task's text as each item's label:
+  - **Every row is registered, not every row has a handle.** `TaskRow`'s
+    `sortable` prop makes its `<li>` a `SortableItem` (`SortableTaskRowItem`);
+    its `handle` flag shows the `DragHandle` ("Reorder {text}") at the row's
+    leading edge, before the checkbox. The page passes `handle` only to a
+    `not_done` row while the list has two or more of them, and `TaskRow` hides
+    it while the task has a write in flight. A row without its handle keeps an
+    empty, `aria-hidden` space of the handle's size, so ticking a row does not
+    slide its checkbox from under the pointer. Keeping every shown row
+    registered keeps dnd-kit's layout and the drop index in step with the
+    page. The dragged row is opaque (`data-dragging:opacity-100` over the
+    sortable's own `opacity-50`) with a shadow. An archived list renders plain
+    rows with no sortable.
+  - **A drop names the open task it now follows.** `planTaskDrop`
+    (`lib/list-task-order.ts`) turns the drop index into `after_task_id` for
+    `useReorderListTask`: the nearest `not_done` row above, or `null` for the
+    top. A ticked row waits on the page until the refetch, and the server
+    places a task only after an open one, so such rows are passed over. A drop
+    whose anchor is the task's current one (it passed only ticked rows) does
+    not move it and sends nothing.
+  - **What a screen reader hears matches what happens.**
+    `taskReorderAnnouncements` replaces the sortable's announcements on this
+    page: the drop message comes from the same `planTaskDrop`, so a drop that
+    passes only ticked rows says "Dropped {text}. It stays at position N",
+    and one under a ticked row names the place the task is shown in, above
+    that row.
+  - **No spring-back.** `useDroppedOrder` holds the order the drop shows,
+    built with `moveAfter(anchor)` exactly as the hook's optimistic patch is,
+    until the cache shows it or the reorder settles. The reorder is settled
+    through `mutateAsync`'s promise, since `mutate`'s callbacks are dropped
+    for all but the newest call and after an unmount, and its release names
+    its own order, so an older drop's release leaves a newer drop's hold.
+  - **A changed list.** A 409 `TASK_LIST_CHANGED` shows
+    `INFO_MESSAGES.TASK_LIST_CHANGED_WHILE_MOVING` ("This list changed while
+    you were moving a task. Try again.") as an info toast; the hook re-reads
+    the list. Other failures are the hook's: reported, with the order put
+    back.
+  - **Phones.** The handle is 44px with `touch-manipulation`, beside the 44px
+    checkbox; the row fits a 390px screen with long unbroken text.
 - **Completed group.** `TaskListCompletedTasks` sits under the open tasks: a
   Radix `Collapsible`, after `TomorrowDisclosure`. Its trigger is a button in
   an `h2` reading *Completed · 12*, with one accessible name built in code
