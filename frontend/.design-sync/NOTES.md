@@ -358,9 +358,17 @@ moved, which is why `canary` is `null` and no `[SPOT_CHECK]` sheets appear.
   (`820x1100`). If that form grows, its footer is the first thing to clip.
 - `BottomTabBar` is `fixed` to the viewport and `md:hidden`, so its card is
   phone-width (420px) and wraps it in a transformed frame, which becomes the
-  containing block for the fixed bar. `NavigationSheet` (More's and the
-  hamburger's sheet) is exported from `Sidebar` but composed into those two
-  cards rather than carded.
+  containing block for the fixed bar. Every tab, More included, is a link.
+  `NavigationSheet` (the hamburger's sheet) is exported from `Sidebar` but
+  composed into the `MobileSidebar` card rather than carded.
+- `MoreMenu` is the phone's More page. It takes its groups as a prop because
+  the app's groups bind the feature tag sheets (`JournalTagsSheet`,
+  `ContactTagsSheet`), which the kit leaves out; its card passes a stand-in
+  sheet. The card leaves out the tab bar: the harness presents every card on
+  `/journals`, so the bar would mark Journals rather than More.
+  Its Dark theme switch writes the `.dark` class on the preview's <html>, so
+  clicking it repaints the whole preview page. Not yet published: run
+  `/design-sync`.
 - `TagTreeSheet` is a section's Tags control on a phone: a trigger that opens
   the tag tree in a bottom sheet. Its open state is private, so its
   phone-width card clicks the real trigger on mount, as `MobileSidebar`'s does.

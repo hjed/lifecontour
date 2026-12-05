@@ -11,22 +11,14 @@ describe('BOTTOM_TABS', () => {
     ]);
   });
 
-  it('links each section tab to its section root', () => {
-    const hrefs = BOTTOM_TABS.flatMap(tab =>
-      tab.kind === 'link' ? [[tab.id, tab.href]] : []
-    );
-    expect(hrefs).toEqual([
+  it('links each tab to its page: a section root, or the More page', () => {
+    expect(BOTTOM_TABS.map(tab => [tab.id, tab.href])).toEqual([
       ['home', '/'],
       ['journals', '/journals'],
       ['tasks', '/tasks'],
       ['contacts', '/contacts'],
+      ['more', '/more'],
     ]);
-  });
-
-  it('makes More the one tab that is not a link', () => {
-    expect(
-      BOTTOM_TABS.filter(tab => tab.kind !== 'link').map(tab => tab.id)
-    ).toEqual(['more']);
   });
 });
 
@@ -41,12 +33,17 @@ describe('activeTabId', () => {
     ['/tasks/abc', 'tasks'],
     ['/contacts', 'contacts'],
     ['/contacts/favourites', 'contacts'],
+    ['/more', 'more'],
+    ['/settings', 'more'],
+    ['/settings/appearance', 'more'],
+    ['/integrations', 'more'],
+    ['/integrations/google', 'more'],
   ])('marks %s as %s', (pathname, expected) => {
     expect(activeTabId(pathname)).toBe(expected);
   });
 
-  it.each(['/settings', '/integrations', '/journalsx', '/taskslist'])(
-    'marks no section on %s',
+  it.each(['/journalsx', '/taskslist', '/moreover', '/settingsx', '/search'])(
+    'marks no tab on %s',
     pathname => {
       expect(activeTabId(pathname)).toBeNull();
     }
