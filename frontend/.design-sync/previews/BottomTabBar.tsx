@@ -13,8 +13,8 @@ const frame = {
 };
 
 /**
- * On a journal page: Journals is the current section. More opens the
- * navigation sheet; the bar steps aside while the user types into the page.
+ * On a journal page: Journals is the current section. More links to the More
+ * page; the bar steps aside while the user types into the page.
  */
 export function Default() {
   return (

@@ -8,6 +8,8 @@ import { usePathname } from 'next/navigation';
 
 import { useAuth } from '@/lib/auth/AuthProvider';
 
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+
 import { BottomTabBar } from '../BottomTabBar';
 
 jest.mock('next/navigation', () => ({
@@ -17,25 +19,6 @@ jest.mock('next/navigation', () => ({
 }));
 
 jest.mock('@/lib/auth/AuthProvider', () => ({ useAuth: jest.fn() }));
-
-const idleMutation = () => ({ mutateAsync: jest.fn(), isPending: false });
-const noTags = () => ({ data: { data: [] }, isLoading: false, error: null });
-
-jest.mock('@/lib/api/contacts', () => ({
-  useTags: jest.fn(() => noTags()),
-  useUpdateTag: jest.fn(() => idleMutation()),
-  useDeleteTag: jest.fn(() => idleMutation()),
-  useCreateTag: jest.fn(() => idleMutation()),
-  useMergeTag: jest.fn(() => idleMutation()),
-}));
-
-jest.mock('@/lib/api/journals', () => ({
-  useJournalTags: jest.fn(() => noTags()),
-  useCreateJournalTag: jest.fn(() => idleMutation()),
-  useUpdateJournalTag: jest.fn(() => idleMutation()),
-}));
-
-jest.mock('@/lib/api/task-lists');
 
 const mockUsePathname = usePathname as jest.MockedFunction<typeof usePathname>;
 const mockUseAuth = useAuth as jest.MockedFunction<typeof useAuth>;
@@ -66,7 +49,7 @@ describe('BottomTabBar', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('offers the four sections as links, then More, in order', () => {
+  it('offers the four sections, then More, as links in order', () => {
     render(<BottomTabBar />);
 
     const items = within(tabBar()).getAllByRole('listitem');
@@ -81,10 +64,8 @@ describe('BottomTabBar', () => {
       within(tabBar())
         .getAllByRole('link')
         .map(link => link.getAttribute('href'))
-    ).toEqual(['/', '/journals', '/tasks', '/contacts']);
-    expect(
-      within(tabBar()).getByRole('button', { name: 'More' })
-    ).toBeInTheDocument();
+    ).toEqual(['/', '/journals', '/tasks', '/contacts', '/more']);
+    expect(within(tabBar()).queryByRole('button')).toBeNull();
   });
 
   it.each([
@@ -93,7 +74,10 @@ describe('BottomTabBar', () => {
     ['/journals/abc', 'Journals', 'true'],
     ['/tasks/abc', 'Tasks', 'true'],
     ['/contacts/favourites', 'Contacts', 'true'],
-  ])('marks only the current section on %s', (pathname, current, mark) => {
+    ['/more', 'More', 'page'],
+    ['/settings', 'More', 'true'],
+    ['/integrations', 'More', 'true'],
+  ])('marks only the current tab on %s', (pathname, current, mark) => {
     mockUsePathname.mockReturnValue(pathname);
     render(<BottomTabBar />);
 
@@ -104,47 +88,13 @@ describe('BottomTabBar', () => {
     expect(marked[0]).toHaveAttribute('aria-current', mark);
   });
 
-  it('marks no section on a page outside the four', () => {
-    mockUsePathname.mockReturnValue('/settings');
+  it('marks no tab on a page none of them leads to', () => {
+    mockUsePathname.mockReturnValue('/search');
     render(<BottomTabBar />);
 
     for (const link of within(tabBar()).getAllByRole('link')) {
       expect(link).not.toHaveAttribute('aria-current');
     }
-  });
-
-  it('opens the existing navigation sheet from More', async () => {
-    const user = userEvent.setup();
-    render(<BottomTabBar />);
-
-    const more = within(tabBar()).getByRole('button', { name: 'More' });
-    expect(more).toHaveAttribute('aria-haspopup', 'dialog');
-    expect(more).toHaveAttribute('aria-expanded', 'false');
-
-    await user.click(more);
-
-    const sheet = screen.getByRole('dialog', { name: 'Navigation' });
-    expect(
-      within(sheet).getByRole('link', { name: 'Favourites' })
-    ).toBeInTheDocument();
-    expect(more).toHaveAttribute('aria-expanded', 'true');
-  });
-
-  it('closes the sheet when a destination in it is chosen', async () => {
-    const user = userEvent.setup();
-    render(<BottomTabBar />);
-
-    await user.click(within(tabBar()).getByRole('button', { name: 'More' }));
-    await user.click(
-      within(screen.getByRole('dialog', { name: 'Navigation' })).getByRole(
-        'link',
-        { name: 'Favourites' }
-      )
-    );
-
-    expect(
-      screen.queryByRole('dialog', { name: 'Navigation' })
-    ).not.toBeInTheDocument();
   });
 
   describe('while the on-screen keyboard is open', () => {
@@ -279,26 +229,20 @@ describe('BottomTabBar', () => {
       ).toBeVisible();
     });
 
-    it('stays, with More able to take focus back, while typing in the More sheet', async () => {
-      const user = userEvent.setup();
-      render(<Page />);
-      const more = within(tabBar()).getByRole('button', { name: 'More' });
-      await user.click(more);
-      const sheet = screen.getByRole('dialog', { name: 'Navigation' });
+    it('stays while typing in a dialog, which covers it', () => {
+      render(
+        <Page>
+          <Dialog open>
+            <DialogContent>
+              <DialogTitle>Create Tag</DialogTitle>
+              <input aria-label='Tag name' />
+            </DialogContent>
+          </Dialog>
+        </Page>
+      );
 
-      const field = document.createElement('input');
-      field.setAttribute('aria-label', 'Tag name');
-      sheet.appendChild(field);
-      act(() => field.focus());
-
+      act(() => screen.getByRole('textbox', { name: 'Tag name' }).focus());
       expect(hiddenBar()).toBeVisible();
-      expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeVisible();
-
-      await user.keyboard('{Escape}');
-      expect(
-        screen.queryByRole('dialog', { name: 'Navigation' })
-      ).not.toBeInTheDocument();
-      expect(more).toHaveFocus();
     });
   });
 });
