@@ -2,11 +2,12 @@
  * @jest-environment jsdom
  */
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
 import { Header } from '@/components/layout';
 import { AuthProvider } from '@/lib/auth/AuthProvider';
+import { STORAGE_KEYS } from '@/lib/constants';
 
 // Mock next/link
 jest.mock('next/link', () => {
@@ -104,6 +105,25 @@ describe('Header with Theme Toggle', () => {
     // Theme toggle should be present
     const themeToggle = screen.getByTestId('theme-toggle');
     expect(themeToggle).toBeInTheDocument();
+  });
+
+  it('switches dark mode on and off and saves the choice', async () => {
+    document.documentElement.classList.remove('dark');
+    render(
+      <TestWrapper>
+        <Header />
+      </TestWrapper>
+    );
+    await screen.findByText('Sign In');
+    const themeToggle = screen.getByTestId('theme-toggle');
+
+    fireEvent.click(themeToggle);
+    expect(document.documentElement).toHaveClass('dark');
+    expect(localStorage.getItem(STORAGE_KEYS.THEME)).toBe('dark');
+
+    fireEvent.click(themeToggle);
+    expect(document.documentElement).not.toHaveClass('dark');
+    expect(localStorage.getItem(STORAGE_KEYS.THEME)).toBe('light');
   });
 
   it('positions theme toggle correctly in the header layout', async () => {

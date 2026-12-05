@@ -11,7 +11,11 @@ import {
   type TagTreeNode,
 } from '@/lib/tags/buildTagTree';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { TagTreeSheet, type TagTreeState } from '../TagTreeSheet';
+import {
+  TagTreeSheet,
+  TagsSheetButton,
+  type TagTreeState,
+} from '../TagTreeSheet';
 import type { TagTreeOptions } from '../TagTree';
 
 jest.mock('next/navigation', () => ({
@@ -67,8 +71,7 @@ function CreateDialog({
 function renderSheet(state: TagTreeState<FakeTag>) {
   return render(
     <TagTreeSheet
-      triggerLabel='Tags'
-      triggerTestId='test-tags-trigger'
+      trigger={<TagsSheetButton testId='test-tags-trigger' />}
       title='Test tags'
       description='Tap a tag to filter.'
       emptyLabel='No test tags yet.'

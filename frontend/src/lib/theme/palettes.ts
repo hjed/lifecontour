@@ -1,7 +1,7 @@
 /**
  * Colour palettes the app ships. A palette is a set of theme-token values in
  * `globals.css`, selected by `data-palette` on <html>; light/dark mode is a
- * separate, per-device choice owned by next-themes (the `.dark` class). The
+ * separate, per-device choice (the `.dark` class, set by `colour-mode.ts`). The
  * user's palette is saved to their account, mirroring the backend's
  * `ThemePalette` enum, and mirrored to localStorage so the blocking <head>
  * script can paint it before React — and before the settings read — lands.

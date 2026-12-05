@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { UserMenu } from '@/components/auth/UserMenu';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { GlobalSearch } from '@/components/search/GlobalSearch';
+import { toggleDarkMode } from '@/lib/theme/colour-mode';
 import { MobileSidebar } from './Sidebar';
 import { NewDialog } from './new-dialog';
 
@@ -51,16 +52,7 @@ export function Header() {
           {state.isAuthenticated && <NewDialog />}
           <button
             className='border-input bg-background hover:bg-accent hover:text-accent-foreground inline-flex h-8 w-8 items-center justify-center rounded-md border px-0'
-            onClick={() => {
-              const html = document.documentElement;
-              if (html.classList.contains('dark')) {
-                html.classList.remove('dark');
-                localStorage.setItem('theme', 'light');
-              } else {
-                html.classList.add('dark');
-                localStorage.setItem('theme', 'dark');
-              }
-            }}
+            onClick={toggleDarkMode}
             aria-label='Toggle theme'
             data-testid='theme-toggle'
           >

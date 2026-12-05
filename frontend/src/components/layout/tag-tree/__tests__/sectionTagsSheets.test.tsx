@@ -9,7 +9,7 @@
  * router, which has no jsdom implementation).
  */
 
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactElement } from 'react';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ContactTagsSheet } from '@/components/contacts/ContactTagsSheet';
@@ -35,7 +35,7 @@ jest.mock('next/navigation', () => ({
 /** A section's sheet and the listing that feeds it: a parent with a child. */
 interface SectionCase {
   readonly section: string;
-  readonly Sheet: ComponentType;
+  readonly Sheet: ComponentType<{ readonly trigger?: ReactElement }>;
   readonly sheetTitle: string;
   readonly description: string;
   readonly errorLabel: string;
@@ -138,6 +138,23 @@ describe.each(SECTIONS)('$section Tags sheet', testCase => {
       within(sheet).getByRole('link', { name: child.name })
     ).toHaveAttribute('href', child.href);
     expect(sheet).toHaveAccessibleDescription(testCase.description);
+  });
+
+  it('opens from a trigger the caller supplies', async () => {
+    mockFetch.mockResolvedValue(mockApiResponse(testCase.tagsBody));
+    renderWithQueryClient(
+      <Sheet trigger={<button type='button'>Browse {sheetTitle}</button>} />
+    );
+    expect(screen.queryByRole('button', { name: 'Tags' })).toBeNull();
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: `Browse ${sheetTitle}` }));
+
+    const sheet = await screen.findByRole('dialog', { name: sheetTitle });
+    expect(
+      await within(sheet).findByRole('link', { name: parent.name })
+    ).toHaveAttribute('href', parent.href);
   });
 
   it('retries a failed listing', async () => {

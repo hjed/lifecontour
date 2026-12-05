@@ -179,6 +179,9 @@ jest.mock('@/lib/constants', () => ({
   PROJECT_LINKS:
     jest.requireActual<typeof import('@/lib/constants')>('@/lib/constants')
       .PROJECT_LINKS,
+  STORAGE_KEYS:
+    jest.requireActual<typeof import('@/lib/constants')>('@/lib/constants')
+      .STORAGE_KEYS,
 }));
 
 // Export mock functions for test access

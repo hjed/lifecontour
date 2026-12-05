@@ -21,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useAuth } from '@/lib/auth/AuthProvider';
+import { userInitials } from '@/lib/auth/user-initials';
 import {
   PROJECT_LINKS,
   SOURCE_CODE_URL,
@@ -53,14 +54,7 @@ export function UserMenu() {
   }
 
   const user = state.user;
-  const initials = user.name
-    ? user.name
-        .split(' ')
-        .map(n => n[0])
-        .join('')
-        .toUpperCase()
-        .slice(0, 2)
-    : user.email?.slice(0, 2).toUpperCase() || 'U';
+  const initials = userInitials(user);
 
   return (
     <DropdownMenu>

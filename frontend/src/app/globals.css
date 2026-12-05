@@ -10,7 +10,7 @@
 @import 'shadcn/tailwind.css';
 @plugin '@tailwindcss/typography';
 
-/* `dark:` follows the `.dark` class next-themes toggles on <html>, as shadcn
+/* `dark:` follows the `.dark` class on <html> (lib/theme/colour-mode.ts), as shadcn
    generates it. Without this, Tailwind v4 keys `dark:` off
    prefers-color-scheme, so the in-app Light/Dark toggle would be ignored
    wherever the OS setting differs. */

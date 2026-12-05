@@ -34,8 +34,8 @@ export function Providers({ children }: ProvidersProps) {
         disableTransitionOnChange
       >
         <AuthProvider>
-          {/* The account's colour palette (data-palette on <html>); mode stays
-              with next-themes above. */}
+          {/* The account's colour palette (data-palette on <html>); light/dark
+              is the .dark class, see lib/theme/colour-mode.ts. */}
           <PaletteProvider>{children}</PaletteProvider>
 
           {/* Toast notifications */}

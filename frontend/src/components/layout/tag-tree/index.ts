@@ -1,6 +1,7 @@
 export { TagTree, type TagTreeOptions } from './TagTree';
 export {
   TagTreeSheet,
+  TagsSheetButton,
   type TagTreeSheetCreateDialogProps,
   type TagTreeSheetProps,
   type TagTreeState,
