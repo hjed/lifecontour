@@ -2,6 +2,7 @@
  * Driving a phone section's Tags sheet: the section's tag tree as a bottom
  * sheet, opened from the Tags control on the section's page. Each helper takes
  * the {@link TagsSheetSection} it drives, so one spec covers every section.
+ * The More page's tag rows open the same sheets.
  */
 
 import {
@@ -177,8 +178,33 @@ export async function openTagsSheet(
       : `${section.path}?tag=${filterTagId}`
   );
   await section.waitUntilReady(page);
+  return openSheetFrom(page, section, tagsTrigger(page, section));
+}
 
-  const trigger = tagsTrigger(page, section);
+/**
+ * The section's row on the More page, which opens the same sheet. By its
+ * text, as the open sheet hides the page from the accessibility tree.
+ */
+export function moreTagsRow(page: Page, section: TagsSheetSection): Locator {
+  return page
+    .locator('main button')
+    .filter({ hasText: new RegExp(`^${section.sheetTitle}$`) });
+}
+
+/** Open the More page and, from the section's row, its Tags sheet. */
+export async function openTagsSheetFromMore(
+  page: Page,
+  section: TagsSheetSection
+): Promise<Locator> {
+  await page.goto('/more');
+  return openSheetFrom(page, section, moreTagsRow(page, section));
+}
+
+async function openSheetFrom(
+  page: Page,
+  section: TagsSheetSection,
+  trigger: Locator
+): Promise<Locator> {
   await trigger.click();
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
