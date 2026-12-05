@@ -29,6 +29,7 @@ import {
   openSheetEditDialog,
   openSheetTagMenu,
   openTagsSheet,
+  openTagsSheetFromMore,
   sheetTagLink,
   sheetTagToggle,
   tagWrite,
@@ -563,6 +564,123 @@ for (const section of TAGS_SHEET_SECTIONS) {
     });
   });
 }
+
+test.describe('More page', () => {
+  test.use({ colorScheme: 'light' });
+
+  test('reaches each destination from its row', async ({
+    authenticatedPage: page,
+  }) => {
+    const destinations: ReadonlyArray<[RegExp | string, RegExp]> = [
+      [/Account and settings/, /\/settings$/],
+      ['Outdoor logbook', /\/journals\/outdoor-logbook$/],
+      ['Favourites', /\/contacts\/favourites$/],
+      ['Integrations', /\/integrations$/],
+    ];
+    for (const [name, url] of destinations) {
+      await page.goto('/more');
+      await page.getByRole('main').getByRole('link', { name }).click();
+      await expect(page).toHaveURL(url);
+    }
+  });
+
+  test('switches to the dark theme and keeps it after a reload', async ({
+    authenticatedPage: page,
+  }) => {
+    await page.goto('/more');
+    const darkTheme = page.getByRole('switch', { name: 'Dark theme' });
+    await expect(darkTheme).not.toBeChecked();
+
+    await darkTheme.click();
+    await expect(darkTheme).toBeChecked();
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+
+    await page.reload();
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    await expect(darkTheme).toBeChecked();
+
+    await darkTheme.click();
+    await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+  });
+});
+
+test.describe('More page — phone', () => {
+  test.skip(({ isMobile }) => !isMobile, 'More is the phone layout');
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('fits the phone, with 44px rows clear of the tab bar', async ({
+    authenticatedPage: page,
+  }) => {
+    await page.goto('/more');
+    const main = page.getByRole('main');
+    await expect(
+      main.getByRole('switch', { name: 'Dark theme' })
+    ).toBeVisible();
+    await expectNoHorizontalScroll(page);
+
+    const rows = main.getByRole('region').getByRole('listitem');
+    await expect(rows).toHaveCount(5);
+    for (const row of await rows.all()) {
+      await expectTouchTarget(row.locator('a, button'));
+    }
+    await expectTouchTarget(
+      main.getByRole('link', { name: /Account and settings/ })
+    );
+    await expectClearOfTabBarAtPageEnd(
+      page,
+      main.getByRole('switch', { name: 'Dark theme' })
+    );
+  });
+
+  for (const section of TAGS_SHEET_SECTIONS) {
+    test(`filters ${section.headingSuffix} by a tag from ${section.sheetTitle}`, async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const dataManager = new TestDataManager(page);
+      testCleanup(() => dataManager.cleanup());
+      const tag = await section.createTag(dataManager, {
+        name: uniqueName('MoreTag'),
+      });
+
+      const sheet = await openTagsSheetFromMore(page, section);
+      await sheetTagLink(page, section, tag.id).click();
+
+      await expect(page).toHaveURL(
+        new RegExp(`${section.path}\\?tag=${tag.id}$`)
+      );
+      await expect(sheet).toBeHidden();
+      await expect(
+        page.getByRole('heading', {
+          level: 1,
+          name: `${tag.name} ${section.headingSuffix}`,
+        })
+      ).toBeVisible();
+    });
+  }
+
+  test('stays put while typing in a tag dialog opened from More', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const section = JOURNAL_TAGS_SECTION;
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+
+    await openTagsSheetFromMore(page, section);
+    const createdId = await createTagFromSheet(
+      page,
+      section,
+      uniqueName('MoreNew'),
+      async () => {
+        // The modal covers the bar; hiding it would strand the row's focus
+        // return.
+        await expect(page.getByTestId('bottom-tab-bar')).toBeVisible();
+      }
+    );
+    dataManager.trackJournalTag(createdId);
+  });
+});
 
 test.describe('Tab bar — desktop', () => {
   test.skip(({ isMobile }) => isMobile, 'The desktop layout has no tab bar');
