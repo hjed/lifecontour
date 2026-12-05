@@ -364,7 +364,8 @@ moved, which is why `canary` is `null` and no `[SPOT_CHECK]` sheets appear.
 - `MoreMenu` is the phone's More page. It takes its groups as a prop because
   the app's groups bind the feature tag sheets (`JournalTagsSheet`,
   `ContactTagsSheet`), which the kit leaves out; its card passes a stand-in
-  sheet and shows the page above the tab bar in the same transformed frame.
+  sheet. The card leaves out the tab bar: the harness presents every card on
+  `/journals`, so the bar would mark Journals rather than More.
   Its Dark theme switch writes the `.dark` class on the preview's <html>, so
   clicking it repaints the whole preview page. Not yet published: run
   `/design-sync`.
