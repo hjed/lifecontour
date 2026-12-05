@@ -776,6 +776,7 @@ describe('TaskListPage', () => {
       expect(await listActionItems()).toEqual([
         'Rename',
         'Change icon',
+        'Archive',
         'History',
       ]);
       await userEvent.keyboard('{Escape}');

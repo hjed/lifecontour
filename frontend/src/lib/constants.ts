@@ -220,6 +220,8 @@ export const ERROR_MESSAGES = {
   UPDATE_FAILED: 'Failed to update item. Please try again.',
   DELETE_FAILED: 'Failed to delete item. Please try again.',
   SEARCH_FAILED: 'Search failed. Please try again.',
+  TASK_LIST_DELETE_ARCHIVED:
+    'This list is archived. Unarchive it to delete it.',
 } as const;
 
 // Success Messages
