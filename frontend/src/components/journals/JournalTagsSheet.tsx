@@ -6,14 +6,14 @@
  * sidebar's management menu, which a touch opens by pressing and holding.
  */
 
-import { useMemo, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { useJournalTags } from '@/lib/api/journals';
-import { buildTagTree, journalTagView } from '@/lib/tags/buildTagTree';
+import { journalTagView } from '@/lib/tags/buildTagTree';
 import {
   TagTreeSheet,
   type TagTreeOptions,
   type TagTreeSheetCreateDialogProps,
-  type TagTreeState,
+  useTagTreeState,
 } from '@/components/layout/tag-tree';
 import type { JournalTag } from '@/types/journals';
 import { JournalCreateTagDialog } from './JournalCreateTagDialog';
@@ -36,17 +36,7 @@ function renderCreateDialog(
 }
 
 export function JournalTagsSheet() {
-  const { data, isError, refetch } = useJournalTags();
-
-  const state = useMemo<TagTreeState<JournalTag>>(() => {
-    if (data) {
-      return { status: 'ready', tree: buildTagTree(data.data, journalTagView) };
-    }
-    if (isError) {
-      return { status: 'error', retry: () => void refetch() };
-    }
-    return { status: 'loading' };
-  }, [data, isError, refetch]);
+  const state = useTagTreeState(useJournalTags(), journalTagView);
 
   return (
     <TagTreeSheet

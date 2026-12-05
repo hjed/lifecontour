@@ -6,14 +6,14 @@
  * sidebar's management menu, which a touch opens by pressing and holding.
  */
 
-import { useMemo, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { useTags } from '@/lib/api/contacts';
-import { buildTagTree, contactTagView } from '@/lib/tags/buildTagTree';
+import { contactTagView } from '@/lib/tags/buildTagTree';
 import {
   TagTreeSheet,
   type TagTreeOptions,
   type TagTreeSheetCreateDialogProps,
-  type TagTreeState,
+  useTagTreeState,
 } from '@/components/layout/tag-tree';
 import type { TagResource } from '@/types/contacts';
 import { CreateTagDialog } from './CreateTagDialog';
@@ -34,17 +34,7 @@ function renderCreateDialog(
 }
 
 export function ContactTagsSheet() {
-  const { data, isError, refetch } = useTags();
-
-  const state = useMemo<TagTreeState<TagResource>>(() => {
-    if (data) {
-      return { status: 'ready', tree: buildTagTree(data.data, contactTagView) };
-    }
-    if (isError) {
-      return { status: 'error', retry: () => void refetch() };
-    }
-    return { status: 'loading' };
-  }, [data, isError, refetch]);
+  const state = useTagTreeState(useTags(), contactTagView);
 
   return (
     <TagTreeSheet
