@@ -3,7 +3,7 @@
  *
  * Picking a palette saves it straight away — there is nothing to validate —
  * and repaints the app before the save lands. Light/dark mode is a separate,
- * per-device choice in the header's theme toggle.
+ * per-device choice in the header's theme toggle and the More page's switch.
  */
 
 'use client';

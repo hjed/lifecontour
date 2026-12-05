@@ -1,15 +1,21 @@
 'use client';
 
 /**
- * A section's tag tree on a phone: a Tags control that opens the tree in a
- * bottom sheet, with a New tag button beneath it.
+ * A section's tag tree on a phone: a trigger (the section page's Tags button,
+ * or a More page row) that opens the tree in a bottom sheet, with a New tag
+ * button beneath it.
  *
  * Generic over the tag namespace, so each section (journals, contacts) binds
  * its own tags, links, labels and create dialog. Choosing a tag closes the
  * sheet; the create dialog opens over it and leaves it open when it closes.
  */
 
-import { useState, type ReactNode } from 'react';
+import {
+  useState,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { Plus, Tag, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -38,9 +44,8 @@ export interface TagTreeSheetCreateDialogProps {
 }
 
 export interface TagTreeSheetProps<T> {
-  readonly triggerLabel: string;
-  /** Test id of the trigger, which the open sheet hides from the a11y tree. */
-  readonly triggerTestId: string;
+  /** Opens the sheet; it receives the trigger's props, so it must spread them. */
+  readonly trigger: ReactElement;
   readonly title: string;
   readonly description: string;
   readonly emptyLabel: string;
@@ -54,8 +59,7 @@ export interface TagTreeSheetProps<T> {
 }
 
 export function TagTreeSheet<T>({
-  triggerLabel,
-  triggerTestId,
+  trigger,
   title,
   description,
   emptyLabel,
@@ -70,16 +74,7 @@ export function TagTreeSheet<T>({
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        <Button
-          variant='outline'
-          className='min-h-11 gap-2'
-          data-testid={triggerTestId}
-        >
-          <Tag className='h-4 w-4' aria-hidden='true' />
-          {triggerLabel}
-        </Button>
-      </SheetTrigger>
+      <SheetTrigger asChild>{trigger}</SheetTrigger>
       <SheetContent
         side='bottom'
         showCloseButton={false}
@@ -119,6 +114,26 @@ export function TagTreeSheet<T>({
         {renderCreateDialog({ open: isCreating, onOpenChange: setIsCreating })}
       </SheetContent>
     </Sheet>
+  );
+}
+
+interface TagsSheetButtonProps extends ComponentProps<typeof Button> {
+  /** Test id of the button, which the open sheet hides from the a11y tree. */
+  readonly testId: string;
+}
+
+/** A section page's Tags control, the sheet's usual trigger. */
+export function TagsSheetButton({ testId, ...props }: TagsSheetButtonProps) {
+  return (
+    <Button
+      variant='outline'
+      className='min-h-11 gap-2'
+      data-testid={testId}
+      {...props}
+    >
+      <Tag className='h-4 w-4' aria-hidden='true' />
+      Tags
+    </Button>
   );
 }
 

@@ -11,6 +11,7 @@ import { useJournalTags } from '@/lib/api/journals';
 import { journalTagView } from '@/lib/tags/buildTagTree';
 import {
   TagTreeSheet,
+  TagsSheetButton,
   type TagTreeOptions,
   type TagTreeSheetCreateDialogProps,
   useTagTreeState,
@@ -35,13 +36,19 @@ function renderCreateDialog(
   return <JournalCreateTagDialog {...props} />;
 }
 
-export function JournalTagsSheet() {
+interface JournalTagsSheetProps {
+  /** Opens the sheet; defaults to the section page's Tags button. */
+  readonly trigger?: ReactElement;
+}
+
+export function JournalTagsSheet({
+  trigger = <TagsSheetButton testId='journal-tags-trigger' />,
+}: JournalTagsSheetProps) {
   const state = useTagTreeState(useJournalTags(), journalTagView);
 
   return (
     <TagTreeSheet
-      triggerLabel='Tags'
-      triggerTestId='journal-tags-trigger'
+      trigger={trigger}
       title='Journal tags'
       description='Tap a tag to filter journals. Press and hold to rename, move or delete it.'
       emptyLabel='No journal tags yet.'

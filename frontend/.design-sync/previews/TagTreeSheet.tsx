@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { TagTreeSheet } from 'lifecontour-frontend';
+import { TagTreeSheet, TagsSheetButton } from 'lifecontour-frontend';
 
 interface PreviewTag {
   readonly id: string;
@@ -45,8 +45,7 @@ export function Default() {
   return (
     <div ref={ref} className='p-4'>
       <TagTreeSheet<PreviewTag>
-        triggerLabel='Tags'
-        triggerTestId='preview-tags-trigger'
+        trigger={<TagsSheetButton testId='preview-tags-trigger' />}
         title='Journal tags'
         description='Tap a tag to filter journals. Press and hold to rename, move or delete it.'
         emptyLabel='No journal tags yet.'
