@@ -4199,7 +4199,7 @@ PR review (Greptile, auggie): the confirmation's title now wraps a long unbroken
 
 **Acceptance Criteria — mobile navigation:**
 - [ ] Below the desktop breakpoint a fixed bottom tab bar shows Home, Journals, Tasks, Contacts and More; each is one tap from any page and the current section is marked.
-- [ ] More holds the secondary destinations (journal tags, outdoor logbook, favourites, contact tags, integrations, settings, theme); each is at most two taps from its section.
+- [x] More holds the secondary destinations (journal tags, outdoor logbook, favourites, contact tags, integrations, settings, theme); each is at most two taps from its section. (Phase 9.)
 - [x] Journal and contact tags are reachable from their own tab through a Tags control that opens the tag tree, including create, rename, move and delete. (Phases 7 and 8.)
 - [ ] Search stays reachable from every page.
 - [ ] The tab bar never covers a page's primary action or an open on-screen keyboard, and respects device safe areas.
@@ -4390,14 +4390,39 @@ PR review (Greptile, auggie): the confirmation's title now wraps a long unbroken
 
 **Note for Phase 9:** this phase's overrun came from the one-off E2E rework, not the binding (Layer 2's sheet came in at ~380 against ~550 before the shared-code refactor), so Phase 9's estimate stands.
 
-#### Phase 9: More page
+#### Phase 9: More page ✅ DONE
 
+**Status:** ✅ Complete. Shipped as a stack of three PRs: shared groundwork (colour mode, user initials, the tag sheet's trigger), the `/more` page, then the tab bar's More pointed at it.
 **Prerequisites:** Phase 7, Phase 8.
-**Estimated diff:** ~170 production → **~850 tracked**
+**Estimated diff:** ~170 production → **~850 tracked**, re-estimated at planning to **~1,260 tracked** (Rule 10)
+**Actual diff:** ~1,420 tracked:
+- Layer 1 (groundwork, no behaviour change): ~315.
+- Layer 2 (the More page, with RTL and E2E): ~575.
+- Layer 3 (More links to the page, moved specs, design sync, docs): ~530.
+
+**Departures from the delivery rules:**
+- **One phase, three PRs.** Rule 2's one PR per phase would have been ~1,420 lines. Each layer is safe to merge alone: Layer 1 changes no behaviour, and Layer 2 adds a page nothing links to yet.
+- **The phone checks run on Mobile Chrome only**, as in Phases 6 to 8: 390px fit, 44px rows, the tab bar and the tag sheets by touch. Firefox runs the More page's link rows, account card and dark theme switch at its desktop viewport, where `/more` also renders.
 
 **Acceptance Criteria:**
 
-- [ ] Secondary destinations and theme; More stops opening the sheet.
+- [x] Secondary destinations and theme; More stops opening the sheet.
+  - `/more` (`app/more/`) shows `MoreMenu` (`components/layout/more/`), after the canvas's *Mobile: More*: an account card (initials, name, *Account and settings*) linking to `/settings`; **Journals** (Journal tags, Outdoor logbook), **Contacts** (Favourites, Contact tags) and **App** (Integrations), as 52px rows; and a **Dark theme** switch.
+  - Journal tags and Contact tags open `JournalTagsSheet` and `ContactTagsSheet` in place, so a tag is two taps from More. `TagTreeSheet` takes its trigger as an element; the section pages keep their Tags button (`TagsSheetButton`).
+  - The tab bar's More is a link to `/more`. `BottomTab` is one interface with an `href` on every tab, and `activeTabId` marks More on `/more`, `/settings` and `/integrations` (its `alsoCovers`).
+  - `lib/theme/colour-mode.ts` owns light and dark: the header's toggle and More's switch both go through it, and `useDarkMode` follows the `.dark` class, so the two stay in step.
+  - Tests: `colour-mode.test.ts`, `user-initials.test.ts`, `MoreMenu.test.tsx`, a custom-trigger case in `sectionTagsSheets.test.tsx`, `tabs.test.ts` and `BottomTabBar.test.tsx` (More as a link and current mark; the modal-typing case now uses a `Dialog`), a toggle case in `header-theme.test.tsx`; in `mobile-navigation.spec.ts` *More page* (both projects: each row's destination, dark theme across a reload), *More page — phone* (fit, 44px rows, clear of the bar, each tag sheet filtering its section, typing in *Create Tag* from More), and More one tap away with a destination in two.
+
+**Decisions:**
+
+- **More is a page, not a sheet with new content**, as the canvas draws it and the Phase 6 note planned.
+- **`MoreMenu` takes its groups as a prop.** The app's groups (`app/more/more-groups.tsx`, a client module because icons and sheet components cannot cross from a server page) bind the feature sheets, so `MoreMenu` joins the design sync without them; its preview passes a stand-in sheet.
+- **Task lists are not on More.** The canvas has no Tasks group, and each list is two taps away through the Tasks tab (the `/tasks` overview).
+- **Not next-themes for the switch.** The header's toggle writes the class directly (it bypasses next-themes on purpose), so a next-themes switch would disagree with it on the More page, where both show. The kit's unmounted `ThemeToggle` (a next-themes dropdown) is left as it was.
+- **The specs that opened the navigation sheet through More now open it from the hamburger** (`tests/e2e/utils/navigation-sheet.ts`): the safe-area check in `mobile-navigation.spec.ts` and three `task-lists.spec.ts` tests.
+- **`/more` renders at every width**, though nothing links to it on a desktop.
+
+**Note for Phase 10:** `NavigationSheet` is now used only by the hamburger (`MobileSidebar`). `openNavigationSheet` (`tests/e2e/utils/navigation-sheet.ts`) and its four callers — the safe-area check in `mobile-navigation.spec.ts` and the three navigation-sheet tests in `task-lists.spec.ts` (a list in one more tap, creating a list, the sidebar order after a reorder) — go with it; on a phone, task lists are reached through the Tasks tab.
 
 #### Phase 10: Remove the hamburger sheet on phones
 

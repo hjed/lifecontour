@@ -1,10 +1,11 @@
 /**
- * The phone tab bar: one tap to each section, More for the rest, and never in
- * the way of a page's own controls. Desktop keeps the sidebar instead.
+ * The phone tab bar: one tap to each section and to the More page for the
+ * rest, and never in the way of a page's own controls. Desktop keeps the sidebar instead.
  */
 
 import { test, expect } from './fixtures';
 import { TestDataManager } from './data-management';
+import { openNavigationSheet } from './utils/navigation-sheet';
 import { newButton, openNewDialog } from './utils/new-dialog';
 import {
   emulateSafeAreaInsets,
@@ -12,7 +13,6 @@ import {
   expectTouchTarget,
 } from './utils/phone-layout';
 import {
-  currentTabs,
   expectClearOfTabBarAtPageEnd,
   expectCurrentSection,
   moreTab,
@@ -20,7 +20,6 @@ import {
   tabBar,
   type SectionTabName,
 } from './utils/tab-bar';
-import { journalSection } from './utils/sidebar-tags';
 import {
   CONTACT_TAGS_SECTION,
   createTagFromSheet,
@@ -106,20 +105,23 @@ test.describe('Tab bar — phone', () => {
     await expect(search).toBeFocused();
   });
 
-  test('opens the navigation sheet from More', async ({
+  test('reaches More in one tap, and a destination on it in two', async ({
     authenticatedPage: page,
   }) => {
     await page.goto('/journals');
-    await expect(currentTabs(page)).toHaveCount(1);
+    await expectCurrentSection(page, 'Journals');
+
     await moreTab(page).click();
+    await expect(page).toHaveURL(/\/more$/);
+    await expectCurrentSection(page, 'More');
+    await expect(moreTab(page)).toHaveAttribute('aria-current', 'page');
 
-    const sheet = page.getByRole('dialog', { name: 'Navigation' });
-    await expect(sheet).toBeVisible();
-
-    await sheet.getByRole('link', { name: 'Favourites' }).click();
-    await expect(page).toHaveURL(/\/contacts\/favourites$/);
-    await expect(sheet).toBeHidden();
-    await expectCurrentSection(page, 'Contacts');
+    await page
+      .getByRole('main')
+      .getByRole('link', { name: 'Integrations' })
+      .click();
+    await expect(page).toHaveURL(/\/integrations$/);
+    await expectCurrentSection(page, 'More');
   });
 
   test('pads for the device safe areas', async ({
@@ -140,8 +142,7 @@ test.describe('Tab bar — phone', () => {
     await expectClearOfTabBarAtPageEnd(page, page.getByRole('main'));
 
     // The sheets that reach the screen's edges scroll clear of the insets.
-    await moreTab(page).click();
-    const sheet = page.getByRole('dialog', { name: 'Navigation' });
+    const sheet = await openNavigationSheet(page);
     await expect(sheet).toHaveCSS('padding-bottom', '34px');
     await expect(sheet).toHaveCSS('padding-left', '47px');
     await page.keyboard.press('Escape');
@@ -246,40 +247,6 @@ test.describe('Tab bar — while typing on a phone', () => {
     await page.keyboard.press('Escape');
     await expect(editor).toBeHidden();
     await expect(tabBar(page)).toBeVisible();
-  });
-
-  test('stays put while typing in a dialog opened from More', async ({
-    authenticatedPage: page,
-    testCleanup,
-  }) => {
-    const dataManager = new TestDataManager(page);
-    testCleanup(() => dataManager.cleanup());
-    const name = uniqueName('Moretag');
-
-    await page.goto('/journals');
-    await moreTab(page).click();
-    const sheet = page.getByRole('dialog', { name: 'Navigation' });
-    const journals = sheet.getByRole('button', { name: 'Journals' });
-    await journals.click();
-    await expect(journals).toHaveAttribute('aria-expanded', 'true');
-    await journalSection(page).getByTestId('journal-create-tag-button').click();
-
-    const dialog = page.getByRole('dialog', { name: 'Create Tag' });
-    await dialog.getByLabel('Name', { exact: true }).pressSequentially(name);
-    // The modal covers the bar; hiding it would strand More's focus return.
-    await expect(page.getByTestId('bottom-tab-bar')).toBeVisible();
-
-    const [created] = await Promise.all([
-      page.waitForResponse(
-        response =>
-          response.url().includes('/api/journals/tags') &&
-          response.request().method() === 'POST'
-      ),
-      dialog.getByRole('button', { name: 'Create Tag' }).click(),
-    ]);
-    expect(created.ok()).toBe(true);
-    dataManager.trackJournalTag((await created.json()).data.id as string);
-    await expect(dialog).toBeHidden();
   });
 });
 

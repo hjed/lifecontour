@@ -60,6 +60,8 @@ export * from '../src/components/layout/Sidebar';
 export * from '../src/components/layout/new-dialog/NewDialog';
 export * from '../src/components/layout/bottom-tab-bar/BottomTabBar';
 export * from '../src/components/layout/tag-tree/TagTreeSheet';
+export * from '../src/components/layout/more/MoreMenu';
+export * from '../src/components/layout/more/types';
 export * from '../src/components/navigation/Breadcrumb';
 export * from '../src/components/auth/UserMenu';
 export * from '../src/components/history/ActivityFeed';

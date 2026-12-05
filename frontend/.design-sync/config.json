@@ -34,6 +34,7 @@
     "NewDialog": { "cardMode": "single", "viewport": "820x1100" },
     "BottomTabBar": { "cardMode": "single", "viewport": "420x760" },
     "TagTreeSheet": { "cardMode": "single", "viewport": "420x760" },
+    "MoreMenu": { "cardMode": "single", "viewport": "420x844" },
     "ActivityFeed": { "cardMode": "column" },
     "Calendar": { "cardMode": "column" }
   },
@@ -85,6 +86,7 @@
     "NewDialog": "src/components/layout/new-dialog/NewDialog.tsx",
     "BottomTabBar": "src/components/layout/bottom-tab-bar/BottomTabBar.tsx",
     "TagTreeSheet": "src/components/layout/tag-tree/TagTreeSheet.tsx",
+    "MoreMenu": "src/components/layout/more/MoreMenu.tsx",
     "Breadcrumb": "src/components/navigation/Breadcrumb.tsx",
     "UserMenu": "src/components/auth/UserMenu.tsx",
     "ActivityFeed": "src/components/history/ActivityFeed.tsx",
@@ -140,6 +142,7 @@
     "NewDialog": ".design-sync/docs/NewDialog.md",
     "BottomTabBar": ".design-sync/docs/BottomTabBar.md",
     "TagTreeSheet": ".design-sync/docs/TagTreeSheet.md",
+    "MoreMenu": ".design-sync/docs/MoreMenu.md",
     "Breadcrumb": ".design-sync/docs/Breadcrumb.md",
     "UserMenu": ".design-sync/docs/UserMenu.md",
     "ActivityFeed": ".design-sync/docs/ActivityFeed.md",

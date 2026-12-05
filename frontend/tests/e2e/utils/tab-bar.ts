@@ -5,25 +5,26 @@ export function tabBar(page: Page): Locator {
   return page.getByRole('navigation', { name: 'Main sections' });
 }
 
-export type SectionTabName = 'Home' | 'Journals' | 'Tasks' | 'Contacts';
+export type SectionTabName =
+  'Home' | 'Journals' | 'Tasks' | 'Contacts' | 'More';
 
 export function sectionTab(page: Page, name: SectionTabName): Locator {
   return tabBar(page).getByRole('link', { name, exact: true });
 }
 
 export function moreTab(page: Page): Locator {
-  return tabBar(page).getByRole('button', { name: 'More', exact: true });
+  return sectionTab(page, 'More');
 }
 
 /**
- * The sections the bar marks as the current one: `aria-current="page"` on a
- * section's root, `"true"` on a page inside it.
+ * The tabs the bar marks as the current one: `aria-current="page"` on a
+ * tab's own page, `"true"` on a page inside it.
  */
 export function currentTabs(page: Page): Locator {
   return tabBar(page).locator('[aria-current]');
 }
 
-/** Assert `name` is the one section the bar marks as current. */
+/** Assert `name` is the one tab the bar marks as current. */
 export async function expectCurrentSection(
   page: Page,
   name: SectionTabName

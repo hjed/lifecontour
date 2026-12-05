@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * The phone tab bar: one tap to each top-level section, and More for the
- * rest. Below `md` only; the desktop keeps the sidebar.
+ * The phone tab bar: one tap to each top-level section, and to the More page
+ * for the rest. Below `md` only; the desktop keeps the sidebar.
  *
  * The bar is fixed to the bottom edge, so it renders an in-flow spacer of the
  * same height: the end of every page can scroll clear of it, which keeps it
@@ -20,36 +20,21 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { cn } from '@/lib/utils';
 
-import { NavigationSheet } from '../Sidebar';
 import {
   BOTTOM_TABS,
   activeTabId,
   type BottomTab,
-  type SectionTab,
-  type SectionTabId,
+  type BottomTabId,
 } from './tabs';
 import { useTypingOnPage } from './useTypingOnPage';
 
-const TAB_CLASSES =
-  'relative flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-xs font-medium transition-colors focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset';
-
-function TabContent({ tab }: { readonly tab: BottomTab }) {
-  const Icon = tab.icon;
-  return (
-    <>
-      <Icon className='size-5' aria-hidden='true' />
-      {tab.label}
-    </>
-  );
-}
-
 /**
- * `page` on the section's own root, `true` anywhere under it: on a journal's
+ * `page` on the tab's own page, `true` anywhere else it leads: on a journal's
  * page the Journals tab marks the current section, not the current page.
  */
 function currentMark(
-  tab: SectionTab,
-  current: SectionTabId | null,
+  tab: BottomTab,
+  current: BottomTabId | null,
   pathname: string | null
 ): 'page' | 'true' | undefined {
   if (current !== tab.id) return undefined;
@@ -80,35 +65,20 @@ export function BottomTabBar() {
         <ul className='grid grid-cols-5'>
           {BOTTOM_TABS.map(tab => (
             <li key={tab.id} className='flex'>
-              {tab.kind === 'link' ? (
-                <Link
-                  href={tab.href}
-                  aria-current={currentMark(tab, current, pathname)}
-                  data-current={current === tab.id || undefined}
-                  className={cn(
-                    TAB_CLASSES,
-                    'text-muted-foreground hover:text-foreground',
-                    'data-current:text-primary data-current:font-semibold',
-                    'data-current:before:bg-primary data-current:before:absolute data-current:before:inset-x-4 data-current:before:top-0 data-current:before:h-0.5 data-current:before:rounded-full'
-                  )}
-                >
-                  <TabContent tab={tab} />
-                </Link>
-              ) : (
-                <NavigationSheet
-                  trigger={
-                    <button
-                      type='button'
-                      className={cn(
-                        TAB_CLASSES,
-                        'text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      <TabContent tab={tab} />
-                    </button>
-                  }
-                />
-              )}
+              <Link
+                href={tab.href}
+                aria-current={currentMark(tab, current, pathname)}
+                data-current={current === tab.id || undefined}
+                className={cn(
+                  'focus-visible:ring-ring relative flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset',
+                  'text-muted-foreground hover:text-foreground',
+                  'data-current:text-primary data-current:font-semibold',
+                  'data-current:before:bg-primary data-current:before:absolute data-current:before:inset-x-4 data-current:before:top-0 data-current:before:h-0.5 data-current:before:rounded-full'
+                )}
+              >
+                <tab.icon className='size-5' aria-hidden='true' />
+                {tab.label}
+              </Link>
             </li>
           ))}
         </ul>
