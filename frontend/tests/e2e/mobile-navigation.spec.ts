@@ -5,7 +5,6 @@
 
 import { test, expect } from './fixtures';
 import { TestDataManager } from './data-management';
-import { openNavigationSheet } from './utils/navigation-sheet';
 import { newButton, openNewDialog } from './utils/new-dialog';
 import {
   emulateSafeAreaInsets,
@@ -34,12 +33,16 @@ import {
   tagWrite,
   tagsTrigger,
 } from './utils/tags-sheet';
+import { selectRadixOption } from './utils/radix-select';
 import { expectTextNotClipped } from './utils/task-row-layout';
 import {
   addTaskRow,
   gotoTaskList,
+  listLinkCard,
+  openTasksRegion,
   taskTextButton,
   taskTextEditor,
+  waitForCardsReady,
 } from './utils/task-lists';
 
 function uniqueName(prefix: string): string {
@@ -124,6 +127,32 @@ test.describe('Tab bar — phone', () => {
     await expectCurrentSection(page, 'More');
   });
 
+  test('reaches a task list in two taps from another section', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const list = await dataManager.createTaskList(uniqueName('Packing '), {
+      icon: 'tent',
+    });
+
+    await page.goto('/journals');
+    await expectCurrentSection(page, 'Journals');
+
+    await sectionTab(page, 'Tasks').click();
+    await expect(page).toHaveURL(/\/tasks$/);
+    const row = listLinkCard(page, list.id);
+    await waitForCardsReady(page, row);
+    await expectNoHorizontalScroll(page);
+    await expectTouchTarget(row);
+
+    await row.click();
+    await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
+    await expect(openTasksRegion(page)).toBeVisible();
+    await expectCurrentSection(page, 'Tasks');
+  });
+
   test('pads for the device safe areas', async ({
     authenticatedPage: page,
   }) => {
@@ -141,13 +170,8 @@ test.describe('Tab bar — phone', () => {
     expect(Math.round(box!.y + box!.height)).toBe(844);
     await expectClearOfTabBarAtPageEnd(page, page.getByRole('main'));
 
-    // The sheets that reach the screen's edges scroll clear of the insets.
-    const sheet = await openNavigationSheet(page);
-    await expect(sheet).toHaveCSS('padding-bottom', '34px');
-    await expect(sheet).toHaveCSS('padding-left', '47px');
-    await page.keyboard.press('Escape');
-    await expect(sheet).toBeHidden();
-
+    // The New sheet reaches the screen's edges and scrolls clear of the
+    // insets; the Tags sheets are checked with their own phone fit.
     const newSheet = await openNewDialog(page);
     await expect(newSheet).toHaveCSS('padding-bottom', '34px');
     await expect(newSheet).toHaveCSS('padding-left', '47px');
@@ -399,6 +423,11 @@ for (const section of TAGS_SHEET_SECTIONS) {
     });
   });
 
+  /**
+   * The phone half of tag management; the desktop half is
+   * sidebar-tag-management.spec.ts. Keep the two in step (see "Tag management
+   * E2E has two homes" in docs/architecture/testing-strategy.md).
+   */
   test.describe(`${section.label} tags sheet — managing tags by touch`, () => {
     test.skip(({ isMobile }) => !isMobile, 'Press and hold is a touch gesture');
     test.use({ viewport: { width: 390, height: 844 } });
@@ -528,6 +557,65 @@ for (const section of TAGS_SHEET_SECTIONS) {
       await expect(card).toBeVisible();
       await expect(card.getByTestId(`tag-${tag.name}`)).toHaveCount(0);
       await expect(card.getByTestId(`tag-${kept.name}`)).toBeVisible();
+    });
+
+    test('merges a tag into another by pressing and holding it', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const dataManager = new TestDataManager(page);
+      // The merge consumes the source tag; cleanup tolerates the 404.
+      testCleanup(() => dataManager.cleanup());
+      const source = await section.createTag(dataManager, {
+        name: uniqueName('SheetMergeSource'),
+      });
+      const target = await section.createTag(dataManager, {
+        name: uniqueName('SheetMergeTarget'),
+      });
+      const kept = await section.createTag(dataManager, {
+        name: uniqueName('SheetMergeKept'),
+      });
+      const item = await section.createItem(
+        dataManager,
+        uniqueName('Sheet merge subject '),
+        [source.id, kept.id]
+      );
+      const card = section.itemCard(page, item.id);
+
+      // Filtered by the kept tag, so the item stays on the page once the
+      // source is merged away.
+      const sheet = await openTagsSheet(page, section, kept.id);
+      await expect(card.getByTestId(`tag-${source.name}`)).toBeVisible();
+      const dialog = await openSheetEditDialog(page, section, source.id);
+      await selectRadixOption(
+        page,
+        dialog.getByLabel('Merge into'),
+        target.name
+      );
+      const merge = dialog.getByRole('button', { name: 'Merge', exact: true });
+      await expectTouchTarget(merge, { retry: true });
+      await merge.click();
+
+      const confirmation = page.getByRole('alertdialog');
+      await expect(confirmation).toContainText(source.name);
+      const confirm = confirmation.getByRole('button', {
+        name: 'Confirm Merge',
+      });
+      await expectTouchTarget(confirm, { retry: true });
+      const [merged] = await Promise.all([
+        tagWrite(page, section, source.id, 'MERGE'),
+        confirm.click(),
+      ]);
+      expect(merged.ok()).toBe(true);
+      await expect(dialog).toBeHidden();
+
+      await expect(sheet).toBeVisible();
+      await expect(sheetTagLink(page, section, source.id)).toHaveCount(0);
+      await expect(sheetTagLink(page, section, target.id)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(sheet).toBeHidden();
+      await expect(card.getByTestId(`tag-${source.name}`)).toHaveCount(0);
+      await expect(card.getByTestId(`tag-${target.name}`)).toBeVisible();
     });
   });
 }

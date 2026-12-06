@@ -4480,6 +4480,7 @@ PR review (Greptile, auggie): the confirmation's title now wraps a long unbroken
 
 #### Phase 10: Remove the hamburger sheet on phones
 
+**Status:** 🚧 In progress, as a stack of two PRs: the phone specs move off the sheet first, then the sheet and its trigger are removed.
 **Prerequisites:** Phase 9.
 **Estimated diff:** ~80 production → **~900 tracked**
 

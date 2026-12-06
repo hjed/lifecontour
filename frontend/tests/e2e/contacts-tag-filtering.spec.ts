@@ -274,7 +274,11 @@ test.describe('Tag Filtering via Main Contacts List', () => {
 
   test('should maintain consistent navigation with other contact pages', async ({
     authenticatedPage,
+    isMobile,
   }) => {
+    // A phone reaches All contacts from the tab bar and Favourites from More,
+    // both covered in mobile-navigation.spec.ts.
+    test.skip(isMobile, 'A phone has no sidebar');
     await authenticatedPage.goto('/contacts?tag=1');
     await expect(authenticatedPage).toHaveTitle(APP_TITLE_PATTERN);
 

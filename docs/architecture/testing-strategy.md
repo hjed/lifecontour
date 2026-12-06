@@ -459,6 +459,29 @@ drives the list page through `tests/e2e/utils/task-lists.ts`
 (`createTaskList(name, { icon })`, `createListTask`, `reorderListTask`,
 `deleteTaskList`).
 
+### Tag management E2E has two homes
+
+A phone has no sidebar, so tag management is tested in two places. The
+desktop flows are in `sidebar-tag-management.spec.ts`, which skips Mobile
+Chrome. The phone flows are in `mobile-navigation.spec.ts`, through each
+section's Tags sheet, looped over `TAGS_SHEET_SECTIONS` and skipping Firefox.
+A flow added to or changed in one spec gets its counterpart in the other in
+the same change, unless the counterpart is width-independent and already
+covered elsewhere. Record that reason beside the test.
+
+| Flow | Desktop (`sidebar-tag-management.spec.ts`) | Phone (`mobile-navigation.spec.ts`) |
+|---|---|---|
+| Create | *can create a new tag from the sidebar*; *can create a journal tag from the sidebar…* | *Tags sheet — New tag* |
+| Rename | *can open context menu and edit a tag*; *renaming a journal tag…* | *renames a tag by pressing and holding it* |
+| Move (Parent Tag) | *can re-parent a journal tag…* | *moves a tag under another by pressing and holding it* |
+| Delete | *can delete a tag…*; *can delete a journal tag…* | *deletes a tag by pressing and holding it* |
+| Merge | *can merge a contact tag…*; *can merge a journal tag…* | *merges a tag into another by pressing and holding it* |
+| Dialog validation | *create / edit dialog validates required fields* | not repeated: the same dialogs at every width, unit-tested in `CreateTagDialog.test.tsx` and the `TagManagementDialog` tests |
+
+`journal-history.spec.ts` renames and deletes a tag through the sidebar to
+check the activity feed. It is desktop-only too, because the feed does not
+depend on the width.
+
 ### The AI Daily Summary in E2E
 
 The e2e stack has no Gemini key. It sets `ENABLE_TEST_DAILY_SUMMARY_STUB=true` (`.env.test`,
