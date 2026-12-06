@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LogbookExportDialog } from '../LogbookExportDialog';
 import { useExportOutdoorLogbook } from '@/lib/api/journals';
@@ -161,5 +162,29 @@ describe('LogbookExportDialog', () => {
       name: /Activity type filters/i,
     });
     expect(filterGroup).toBeInTheDocument();
+  });
+
+  it('returns focus to Export Logbook when it closes', async () => {
+    const user = userEvent.setup();
+    function JournalsToolbar() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type='button' onClick={() => setOpen(true)}>
+            Export Logbook
+          </button>
+          <LogbookExportDialog open={open} onOpenChange={setOpen} />
+        </>
+      );
+    }
+    render(<JournalsToolbar />);
+    const opener = screen.getByRole('button', { name: 'Export Logbook' });
+
+    await user.click(opener);
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 });

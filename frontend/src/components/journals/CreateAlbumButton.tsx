@@ -13,7 +13,7 @@
 
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ImagePlus, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -28,13 +28,18 @@ import { CreateAlbumDialog } from './CreateAlbumDialog';
 
 interface CreateAlbumButtonProps {
   readonly journal: Journal;
+  readonly returnFocusTo?: (() => HTMLElement | null) | undefined;
 }
 
-export function CreateAlbumButton({ journal }: CreateAlbumButtonProps) {
+export function CreateAlbumButton({
+  journal,
+  returnFocusTo,
+}: CreateAlbumButtonProps) {
   const { data: integrationsResponse } = useIntegrations();
   const photoSearch = useImmichPhotoSearch();
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const [photos, setPhotos] = useState<ImmichPhoto[]>([]);
 
   const immichConnected =
@@ -51,6 +56,11 @@ export function CreateAlbumButton({ journal }: CreateAlbumButtonProps) {
   if (!immichConnected || !hasDateRange || alreadyLinked) {
     return null;
   }
+
+  const focusAfterDialog = () =>
+    buttonRef.current?.isConnected
+      ? buttonRef.current
+      : (returnFocusTo?.() ?? null);
 
   const handleClick = () => {
     photoSearch.mutate(journal.id, {
@@ -70,6 +80,7 @@ export function CreateAlbumButton({ journal }: CreateAlbumButtonProps) {
   return (
     <>
       <Button
+        ref={buttonRef}
         variant='outline'
         size='sm'
         onClick={handleClick}
@@ -92,6 +103,7 @@ export function CreateAlbumButton({ journal }: CreateAlbumButtonProps) {
           onOpenChange={setDialogOpen}
           journalId={journal.id}
           photos={photos}
+          returnFocusTo={focusAfterDialog}
         />
       )}
     </>

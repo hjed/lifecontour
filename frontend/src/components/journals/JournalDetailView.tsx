@@ -8,7 +8,7 @@
 
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
@@ -137,6 +137,7 @@ export function JournalDetailView({
   journal,
   className,
 }: JournalDetailViewProps) {
+  const mergeTriggerRef = useRef<HTMLButtonElement>(null);
   // Mutations
   const updateJournal = useUpdateJournal(journal.id);
   const adoptChild = useAdoptChildJournal(journal.id);
@@ -488,6 +489,7 @@ export function JournalDetailView({
         <ReviewSuggestions
           journalId={journal.id}
           suggestions={journal.review_items}
+          returnFocusTo={() => mergeTriggerRef.current}
         />
       )}
 
@@ -528,8 +530,14 @@ export function JournalDetailView({
 
             {/* Action Buttons */}
             <div className='flex items-center gap-2'>
-              <CreateAlbumButton journal={journal} />
-              <MergeJournalDialog targetJournalId={journal.id} />
+              <CreateAlbumButton
+                journal={journal}
+                returnFocusTo={() => mergeTriggerRef.current}
+              />
+              <MergeJournalDialog
+                targetJournalId={journal.id}
+                triggerRef={mergeTriggerRef}
+              />
               <DeleteJournalDialog journal={journal} />
             </div>
           </div>

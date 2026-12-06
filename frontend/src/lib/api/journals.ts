@@ -1699,10 +1699,12 @@ export function useMergeJournal() {
       fitnessMergeMode?: FitnessMergeMode;
     }) => mergeJournal(targetId, sourceId, overrides, fitnessMergeMode),
     onSuccess: (_, { targetId, sourceId }) => {
-      void invalidateAfterMutation(
+      toast.success('Journals merged successfully');
+      return invalidateAfterMutation(
         queryClient,
         { queryKey: journalKeys.detail(targetId) },
-        { queryKey: journalKeys.detail(sourceId) },
+        // The merge deleted the source, so a refetch could only fail.
+        { queryKey: journalKeys.detail(sourceId), refetchType: 'none' },
         { queryKey: journalKeys.lists() },
         { queryKey: reviewItemKeys.all },
         // A merge re-points the absorbed journal's task links at the survivor,
@@ -1710,7 +1712,6 @@ export function useMergeJournal() {
         { queryKey: taskKeys.all },
         REFRESH_HOME_DASHBOARD
       );
-      toast.success('Journals merged successfully');
     },
     onError: (error: Error) => {
       toast.error(error.message);

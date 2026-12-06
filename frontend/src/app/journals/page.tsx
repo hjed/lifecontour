@@ -141,6 +141,7 @@ function JournalsPageContent() {
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [anchorDate, setAnchorDate] = useState<string | undefined>();
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const exportButtonRef = useRef<HTMLButtonElement>(null);
   const [viewMode, setViewModeState] = useState<CalendarViewMode>('list');
 
   // Load saved view mode on first client render to avoid hydration mismatch
@@ -516,6 +517,7 @@ function JournalsPageContent() {
                   <JournalTagsSheet />
                 </div>
                 <Button
+                  ref={exportButtonRef}
                   variant='outline'
                   size='sm'
                   onClick={() => setExportDialogOpen(true)}
@@ -744,6 +746,11 @@ function JournalsPageContent() {
             open={quickCreateOpen}
             onOpenChange={setQuickCreateOpen}
             initialDate={quickCreateDate}
+            returnFocusTo={() =>
+              document.querySelector<HTMLElement>(
+                `[data-date-key="${quickCreateDate}"]`
+              )
+            }
             onSuccess={() => {
               // Optionally do something on success if needed
             }}
@@ -751,7 +758,11 @@ function JournalsPageContent() {
         </main>
       </div>
 
-      <ReviewQueueSidebar open={queueOpen} onOpenChange={setQueueOpen} />
+      <ReviewQueueSidebar
+        open={queueOpen}
+        onOpenChange={setQueueOpen}
+        returnFocusTo={() => exportButtonRef.current}
+      />
       <LogbookExportDialog
         open={exportDialogOpen}
         onOpenChange={setExportDialogOpen}

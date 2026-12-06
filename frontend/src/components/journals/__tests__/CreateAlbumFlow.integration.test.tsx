@@ -9,7 +9,11 @@
  * links refresh.
  */
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -163,5 +167,60 @@ describe('Album creation flow (integration)', () => {
         queryKey: ['journals', '42', 'external-links'],
       });
     });
+  });
+
+  it('gives focus to the host fallback once the new album hides the button', async () => {
+    setupFetch();
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+    const user = userEvent.setup();
+    let albumCreated = false;
+    function Host() {
+      const { data: journal } = useQuery({
+        queryKey: ['journals', 'detail', '42'],
+        queryFn: async () => ({
+          ...JOURNAL,
+          types: albumCreated
+            ? [JournalType.NOTE, JournalType.PHOTO_ALBUM]
+            : JOURNAL.types,
+        }),
+      });
+      return (
+        <>
+          <button type='button' id='merge-journal'>
+            Merge journal
+          </button>
+          {journal && (
+            <CreateAlbumButton
+              journal={journal}
+              returnFocusTo={() => document.getElementById('merge-journal')}
+            />
+          )}
+        </>
+      );
+    }
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Host />
+      </QueryClientProvider>
+    );
+
+    await user.click(await screen.findByTestId('create-album-button'));
+    await screen.findByTestId('create-album-dialog');
+    albumCreated = true;
+    await user.click(screen.getByTestId('create-album-confirm'));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('create-album-dialog')).toBeNull()
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Merge journal' })
+      ).toHaveFocus()
+    );
   });
 });

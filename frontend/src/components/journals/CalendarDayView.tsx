@@ -134,6 +134,7 @@ export function CalendarDayView({
             role='gridcell'
             aria-label={`${dayLabel}, ${dayEvents.length} events`}
             data-testid={`day-view-container`}
+            data-date-key={dateKey}
           >
             {/* Add Event Button overlay (visible on hover/focus inside the empty area) */}
             {onSlotClick && (

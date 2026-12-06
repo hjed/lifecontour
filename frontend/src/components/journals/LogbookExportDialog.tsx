@@ -23,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import {
   Popover,
   PopoverContent,
@@ -61,6 +62,7 @@ export function LogbookExportDialog({
   open,
   onOpenChange,
 }: LogbookExportDialogProps) {
+  const returnFocus = useReturnFocus(open);
   const [dateRange, setDateRange] = useState<DateRange | undefined>();
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
 
@@ -125,6 +127,7 @@ export function LogbookExportDialog({
       <DialogContent
         className='sm:max-w-[480px]'
         data-testid='logbook-export-dialog'
+        onCloseAutoFocus={returnFocus}
       >
         <DialogHeader>
           <DialogTitle>Export Outdoor Logbook</DialogTitle>

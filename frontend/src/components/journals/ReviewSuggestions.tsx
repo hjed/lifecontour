@@ -12,11 +12,14 @@ import { useDismissReviewItem } from '@/lib/api/journals';
 interface ReviewSuggestionsProps {
   readonly journalId: string;
   readonly suggestions: ReviewSuggestion[];
+  /** Where focus goes after a merge has removed its suggestion. */
+  readonly returnFocusTo?: (() => HTMLElement | null) | undefined;
 }
 
 export function ReviewSuggestions({
   journalId,
   suggestions,
+  returnFocusTo,
 }: ReviewSuggestionsProps) {
   const [mergeDialogOpen, setMergeDialogOpen] = useState<boolean>(false);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(
@@ -100,6 +103,7 @@ export function ReviewSuggestions({
           // A suggested match is a possible duplicate, not two parts of one
           // outing — accepting it should not sum the two activities.
           defaultFitnessMergeMode='replace'
+          returnFocusTo={returnFocusTo}
           open={mergeDialogOpen}
           onOpenChange={open => {
             setMergeDialogOpen(open);

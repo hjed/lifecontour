@@ -149,6 +149,7 @@ export function CalendarMonthView({
                     key={dateKey}
                     role='gridcell'
                     data-testid={`day-cell-${dateKey}`}
+                    data-date-key={dateKey}
                     data-today={isTodayDate || undefined}
                     className={cn(
                       'border-border group focus-visible:bg-muted/30 ring-offset-background focus-visible:ring-ring relative min-h-24 border-r border-b p-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2',

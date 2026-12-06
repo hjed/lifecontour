@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import {
@@ -9,6 +9,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { AlertCircle, GitMerge, Loader2, Zap } from 'lucide-react';
 import {
   useReviewItems,
@@ -22,6 +23,8 @@ import { format } from 'date-fns';
 interface ReviewQueueSidebarProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** Where focus goes when the queue closes and its opener has gone. */
+  readonly returnFocusTo?: (() => HTMLElement | null) | undefined;
 }
 
 function EmptyQueueState() {
@@ -37,7 +40,10 @@ function EmptyQueueState() {
 export function ReviewQueueSidebar({
   open,
   onOpenChange,
+  returnFocusTo,
 }: ReviewQueueSidebarProps) {
+  const returnFocus = useReturnFocus(open, returnFocusTo);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [mergeDialogOpen, setMergeDialogOpen] = useState(false);
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(
@@ -59,9 +65,16 @@ export function ReviewQueueSidebar({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className='w-full overflow-y-auto sm:max-w-md'>
+      <SheetContent
+        className='w-full overflow-y-auto sm:max-w-md'
+        onCloseAutoFocus={returnFocus}
+      >
         <SheetHeader className='mb-6'>
-          <SheetTitle className='flex items-center gap-2'>
+          <SheetTitle
+            ref={headingRef}
+            tabIndex={-1}
+            className='flex items-center gap-2'
+          >
             Review Queue
             {totalCount > 0 && (
               <Badge variant='destructive' className='ml-2 font-mono'>
@@ -200,6 +213,7 @@ export function ReviewQueueSidebar({
             // (external_link_match, duplicate_journal, needs_review), so
             // confirming a match must not add the two activities together.
             defaultFitnessMergeMode='replace'
+            returnFocusTo={() => headingRef.current}
             open={mergeDialogOpen}
             onOpenChange={open => {
               setMergeDialogOpen(open);

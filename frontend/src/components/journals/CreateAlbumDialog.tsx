@@ -23,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
@@ -35,6 +36,11 @@ interface CreateAlbumDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly journalId: string;
   readonly photos: readonly ImmichPhoto[];
+  /**
+   * Where focus goes on close when the opener has none: Create Album is
+   * disabled, so loses focus, while the photo search that opens this runs.
+   */
+  readonly returnFocusTo?: (() => HTMLElement | null) | undefined;
 }
 
 export function CreateAlbumDialog({
@@ -42,7 +48,9 @@ export function CreateAlbumDialog({
   onOpenChange,
   journalId,
   photos,
+  returnFocusTo,
 }: CreateAlbumDialogProps) {
+  const returnFocus = useReturnFocus(open, returnFocusTo);
   // All photos selected by default — the user deselects what they don't want.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(photos.map(photo => photo.id))
@@ -85,6 +93,7 @@ export function CreateAlbumDialog({
       <DialogContent
         className='sm:max-w-[640px]'
         data-testid='create-album-dialog'
+        onCloseAutoFocus={returnFocus}
       >
         <DialogHeader>
           <DialogTitle>Create Photo Album</DialogTitle>

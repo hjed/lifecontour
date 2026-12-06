@@ -2,7 +2,8 @@
  * @jest-environment jsdom
  */
 
-import { render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { CreateAlbumDialog } from '../CreateAlbumDialog';
@@ -131,5 +132,65 @@ describe('CreateAlbumDialog', () => {
     }
 
     expect(screen.getByTestId('create-album-confirm')).toBeDisabled();
+  });
+
+  describe('focus on close', () => {
+    function Journal({ withOpener }: { readonly withOpener: boolean }) {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          {withOpener && (
+            <button type='button' onClick={() => setOpen(true)}>
+              Create Album
+            </button>
+          )}
+          <button type='button'>Album fallback</button>
+          {open && (
+            <CreateAlbumDialog
+              open={open}
+              onOpenChange={setOpen}
+              journalId='42'
+              photos={PHOTOS}
+              returnFocusTo={() =>
+                screen.getByRole('button', {
+                  name: 'Album fallback',
+                  hidden: true,
+                })
+              }
+            />
+          )}
+        </>
+      );
+    }
+
+    it('returns focus to the control that opened it', async () => {
+      const user = userEvent.setup();
+      render(<Journal withOpener />);
+      const opener = screen.getByRole('button', { name: 'Create Album' });
+
+      await user.click(opener);
+      await screen.findByRole('dialog');
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(opener).toHaveFocus());
+    });
+
+    it('gives focus to the fallback when the opener has gone', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<Journal withOpener />);
+
+      await user.click(screen.getByRole('button', { name: 'Create Album' }));
+      await screen.findByRole('dialog');
+      rerender(<Journal withOpener={false} />);
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Album fallback' })
+        ).toHaveFocus()
+      );
+    });
   });
 });

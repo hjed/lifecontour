@@ -57,6 +57,7 @@ describe('MergeResolutionDialog', () => {
         isPending={false}
         onOpenChange={mockOnOpenChange}
         onResolve={mockOnResolve}
+        onCloseAutoFocus={jest.fn()}
       />
     );
 
@@ -92,6 +93,7 @@ describe('MergeResolutionDialog', () => {
         isPending={false}
         onOpenChange={mockOnOpenChange}
         onResolve={mockOnResolve}
+        onCloseAutoFocus={jest.fn()}
       />
     );
 
@@ -125,6 +127,7 @@ describe('MergeResolutionDialog', () => {
         isPending={false}
         onOpenChange={mockOnOpenChange}
         onResolve={mockOnResolve}
+        onCloseAutoFocus={jest.fn()}
       />
     );
 
@@ -151,6 +154,7 @@ describe('MergeResolutionDialog', () => {
         isPending={false}
         onOpenChange={mockOnOpenChange}
         onResolve={mockOnResolve}
+        onCloseAutoFocus={jest.fn()}
       />
     );
 
@@ -194,6 +198,7 @@ describe('MergeResolutionDialog', () => {
           isPending={false}
           onOpenChange={mockOnOpenChange}
           onResolve={mockOnResolve}
+          onCloseAutoFocus={jest.fn()}
         />
       );
 
@@ -361,6 +366,7 @@ describe('MergeResolutionDialog', () => {
           isPending={false}
           onOpenChange={mockOnOpenChange}
           onResolve={mockOnResolve}
+          onCloseAutoFocus={jest.fn()}
         />
       );
 
@@ -614,6 +620,7 @@ describe('MergeResolutionDialog', () => {
           isPending={false}
           onOpenChange={mockOnOpenChange}
           onResolve={mockOnResolve}
+          onCloseAutoFocus={jest.fn()}
         />
       );
 
@@ -736,6 +743,7 @@ describe('MergeResolutionDialog', () => {
           defaultFitnessMergeMode='replace'
           onOpenChange={mockOnOpenChange}
           onResolve={mockOnResolve}
+          onCloseAutoFocus={jest.fn()}
         />
       );
 

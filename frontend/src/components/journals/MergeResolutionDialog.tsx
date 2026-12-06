@@ -33,6 +33,8 @@ interface MergeResolutionDialogProps {
     overrides: MergeOverrides,
     fitnessMergeMode: FitnessMergeMode
   ) => void;
+  /** The merge flow's focus return, shared by both of its dialogs. */
+  readonly onCloseAutoFocus: (event: Event) => void;
 }
 
 /**
@@ -415,6 +417,7 @@ export function MergeResolutionDialog({
   onOpenChange,
   defaultFitnessMergeMode = 'additive',
   onResolve,
+  onCloseAutoFocus,
 }: MergeResolutionDialogProps) {
   const [conflicts, setConflicts] = useState<Conflict[] | null>(null);
   const [resolutions, setResolutions] = useState<
@@ -653,7 +656,10 @@ export function MergeResolutionDialog({
   if (conflicts === null) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className='sm:max-w-md'>
+        <DialogContent
+          className='sm:max-w-md'
+          onCloseAutoFocus={onCloseAutoFocus}
+        >
           <DialogHeader>
             <DialogTitle>Loading Conflicts</DialogTitle>
             <DialogDescription>
@@ -668,7 +674,10 @@ export function MergeResolutionDialog({
   if (visibleConflicts.length === 0 && !canCombineFitness) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className='sm:max-w-md'>
+        <DialogContent
+          className='sm:max-w-md'
+          onCloseAutoFocus={onCloseAutoFocus}
+        >
           <DialogHeader>
             <DialogTitle>Confirm Merge</DialogTitle>
             <DialogDescription>
@@ -698,7 +707,10 @@ export function MergeResolutionDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className='flex max-h-[80vh] flex-col sm:max-w-xl'>
+      <DialogContent
+        className='flex max-h-[80vh] flex-col sm:max-w-xl'
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader>
           <DialogTitle>Resolve Merge Conflicts</DialogTitle>
           <DialogDescription>

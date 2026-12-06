@@ -7,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { JournalCreateForm } from '@/components/journals/JournalCreateForm';
 import { JournalType } from '@/types/journals';
 import { parseISO } from 'date-fns';
@@ -16,6 +17,8 @@ interface CalendarQuickCreateDialogProps {
   onOpenChange: (open: boolean) => void;
   initialDate?: string; // YYYY-MM-DD
   onSuccess?: (journalId: string) => void;
+  /** Where focus goes on close when the Add button that opened it is gone. */
+  readonly returnFocusTo?: (() => HTMLElement | null) | undefined;
 }
 
 export function CalendarQuickCreateDialog({
@@ -23,7 +26,9 @@ export function CalendarQuickCreateDialog({
   onOpenChange,
   initialDate,
   onSuccess,
+  returnFocusTo,
 }: CalendarQuickCreateDialogProps) {
+  const returnFocus = useReturnFocus(open, returnFocusTo);
   // When dialog opens, we want to update formKey only if it just opened
   // but we can just simplify it to forcing the key on render or using onOpenChange
   // If we just use quickCreateDate as key, that would update it but it changes string.
@@ -35,7 +40,10 @@ export function CalendarQuickCreateDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-xl'>
+      <DialogContent
+        className='max-h-[90vh] overflow-y-auto sm:max-w-xl'
+        onCloseAutoFocus={returnFocus}
+      >
         <DialogHeader>
           <DialogTitle>Quick Create Event</DialogTitle>
           <DialogDescription>
