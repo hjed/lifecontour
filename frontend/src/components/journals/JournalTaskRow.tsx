@@ -23,6 +23,7 @@ import { ContactAvatar } from '@/components/contacts/ContactAvatar';
 import { TaskActivityFeed } from '@/components/tasks/TaskActivityFeed';
 import { TaskFlagMarker } from '@/components/tasks/TaskFlagMarker';
 import { TaskIconMarker } from '@/components/tasks/TaskIconMarker';
+import { TaskListLabel } from '@/components/tasks/TaskListLabel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { nameParts } from '@/lib/contact-names';
@@ -82,6 +83,7 @@ export function JournalTaskRow({ task, journalId, role }: JournalTaskRowProps) {
     lapse_reason,
     overdue,
     due_journal,
+    task_list,
     contacts,
   } = task.attributes;
   // The actions are named the same on every row, so they are described by the
@@ -176,14 +178,22 @@ export function JournalTaskRow({ task, journalId, role }: JournalTaskRowProps) {
             )}
           </div>
 
-          <JournalTaskActions
-            task={task}
-            journalId={journalId}
-            role={role}
-            describedById={textId}
-          />
+          {/* Every write is refused while the task's list is archived, so
+              the actions are withheld rather than offered disabled. */}
+          {!task_list?.archived && (
+            <JournalTaskActions
+              task={task}
+              journalId={journalId}
+              role={role}
+              describedById={textId}
+            />
+          )}
         </div>
       </div>
+
+      {task_list && (
+        <TaskListLabel list={task_list} testId='journal-task-list' />
+      )}
 
       {elsewhereDueJournal && (
         <p className='text-muted-foreground mt-1 text-sm'>
@@ -233,7 +243,7 @@ export function JournalTaskRow({ task, journalId, role }: JournalTaskRowProps) {
           type='button'
           variant='ghost'
           size='sm'
-          className='text-muted-foreground h-7 px-1.5 text-xs'
+          className='text-muted-foreground h-7 px-1.5 text-xs max-sm:min-h-11'
           onClick={() => setHistoryOpen(open => !open)}
           id={triggerId}
           aria-expanded={historyOpen}

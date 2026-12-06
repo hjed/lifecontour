@@ -22,7 +22,12 @@ import type { Locator, Page } from '@playwright/test';
 
 import type { JournalDeletePreviewResponse } from '../../src/types/journals';
 import type { TaskReadResponse } from '../../src/types/tasks';
-import { TestDataManager, utcDayOffset } from './data-management';
+import {
+  TestDataManager,
+  utcDayOffset,
+  type TestListTask,
+  type TestTaskList,
+} from './data-management';
 import { test, expect, type TestJournal } from './fixtures';
 import { chooseDueJournal, submitRetarget } from './utils/retarget-dialog';
 import {
@@ -33,6 +38,7 @@ import {
   submitTaskDetails,
   taskDetailsTrigger,
 } from './utils/task-lists';
+import { expectTouchTarget } from './utils/phone-layout';
 import { expectInsideRow, expectTextNotClipped } from './utils/task-row-layout';
 
 /** A task's text, made unique so a leftover row can never satisfy an assertion. */
@@ -79,6 +85,52 @@ async function expectFitsPhoneWithoutErrors(
  * combobox: this one searches every journal rather than only future ones, and
  * reports its choice by writing the title into its own input.
  */
+interface ListTaskDueHere {
+  readonly journal: TestJournal;
+  readonly list: TestTaskList;
+  readonly listTask: TestListTask;
+  readonly text: string;
+  readonly row: Locator;
+  readonly pageErrors: Error[];
+}
+
+/**
+ * A task on a list of its own, due in a journal two UTC days out (so in the
+ * future whatever the clock says), opened on that journal's page. Archives the
+ * list first when asked.
+ */
+async function openListTaskDueHere(
+  page: Page,
+  dataManager: TestDataManager,
+  names: { journal: string; list: string; task: string; archived: boolean }
+): Promise<ListTaskDueHere> {
+  const journal = await dataManager.createFutureJournal({
+    title: names.journal,
+    daysAhead: 2,
+  });
+  const list = await dataManager.createTaskList(taskText(names.list));
+  const text = taskText(names.task);
+  const listTask = await dataManager.createListTask({
+    taskListId: list.id,
+    text,
+    dueJournalId: journal.id,
+  });
+  expect(listTask.dueJournalId).toBe(journal.id);
+  if (names.archived) {
+    await dataManager.archiveTaskList(list.id);
+  }
+
+  const pageErrors: Error[] = [];
+  page.on('pageerror', error => pageErrors.push(error));
+  await openJournal(page, journal);
+
+  const row = page
+    .getByTestId('journal-tasks-group-due')
+    .getByTestId(`journal-task-${listTask.id}`);
+  await expect(row.getByTestId('journal-task-text')).toHaveText(text);
+  return { journal, list, listTask, text, row, pageErrors };
+}
+
 async function chooseSourceJournal(
   dialog: Locator,
   journal: TestJournal
@@ -680,31 +732,20 @@ test.describe('Journal Task Surface — a task on a list due here', () => {
       await dataManager.cleanup();
     });
 
-    // Two UTC days out, so it is in the future whatever the clock says.
-    const journal = await dataManager.createFutureJournal({
-      title: 'Beach weekend',
-      daysAhead: 2,
-    });
-    const list = await dataManager.createTaskList(taskText('Beach packing'));
-    const text = taskText('Pack the tent');
-    const listTask = await dataManager.createListTask({
-      taskListId: list.id,
-      text,
-      dueJournalId: journal.id,
-    });
-    expect(listTask.dueJournalId).toBe(journal.id);
-
-    const pageErrors: Error[] = [];
-    page.on('pageerror', error => pageErrors.push(error));
-
-    await openJournal(page, journal);
-
-    const row = page
-      .getByTestId('journal-tasks-group-due')
-      .getByTestId(`journal-task-${listTask.id}`);
-    await expect(row.getByTestId('journal-task-text')).toHaveText(text);
+    const { journal, list, listTask, row, pageErrors } =
+      await openListTaskDueHere(page, dataManager, {
+        journal: 'Beach weekend',
+        list: 'Beach packing',
+        task: 'Pack the tent',
+        archived: false,
+      });
     await expect(row.getByText('Not done', { exact: true })).toBeVisible();
     await expect(row.getByTestId('journal-task-lapsed')).toHaveCount(0);
+    await expect(
+      row.getByTestId('journal-task-list').getByRole('link', {
+        name: list.name,
+      })
+    ).toHaveAttribute('href', `/tasks/${list.id}`);
 
     const actions = row.getByRole('group', { name: 'Task actions' });
     await expect(
@@ -732,6 +773,61 @@ test.describe('Journal Task Surface — a task on a list due here', () => {
     ).toBeVisible();
 
     await expectFitsPhoneWithoutErrors(page, pageErrors);
+  });
+});
+
+/**
+ * "Its tasks still appear, marked archived, on their own due or creating
+ * journal's page (where they cannot be acted on)."
+ */
+test.describe('Journal Task Surface — a task on an archived list', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('marks the task’s list archived, offers no action, and still links the list and its history', async ({
+    authenticatedPage,
+    testCleanup,
+  }) => {
+    const page = authenticatedPage;
+    const dataManager = new TestDataManager(page);
+    testCleanup(async () => {
+      await dataManager.cleanup();
+    });
+
+    const { list, text, row, pageErrors } = await openListTaskDueHere(
+      page,
+      dataManager,
+      {
+        journal: 'Hut trip',
+        list: 'Old trip',
+        task: 'Book the hut',
+        archived: true,
+      }
+    );
+    const label = row.getByTestId('journal-task-list');
+    const listLink = label.getByRole('link', { name: list.name });
+    await expect(label.getByText('Archived', { exact: true })).toBeVisible();
+    await expect(listLink).toHaveAttribute('href', `/tasks/${list.id}`);
+    await expect(row.getByRole('group', { name: 'Task actions' })).toHaveCount(
+      0
+    );
+    await expect(row.getByRole('button', { name: 'Task details' })).toHaveCount(
+      0
+    );
+
+    const history = row.getByRole('button', {
+      name: `Show history for “${text}”`,
+    });
+    await expectTouchTarget(listLink);
+    await expectTouchTarget(history);
+    await expectFitsPhoneWithoutErrors(page, pageErrors);
+
+    await history.click();
+    await expect(
+      row.getByRole('region', { name: `Hide history for “${text}”` })
+    ).toBeVisible();
+
+    await listLink.click();
+    await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
   });
 });
 

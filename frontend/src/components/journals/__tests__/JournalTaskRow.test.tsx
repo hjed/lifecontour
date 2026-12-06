@@ -22,6 +22,7 @@ import {
   createMockTaskJournalRef,
   createTestQueryClient,
 } from '../test-helpers';
+import { PACKING_LIST } from '@/test-utils/tasks';
 import { LapseReason, TaskLinkRole, TaskStatus } from '@/types/tasks';
 import type { JournalTaskResource } from '@/types/tasks';
 
@@ -39,6 +40,15 @@ jest.mock('@/lib/api/tasks', () => ({
 }));
 
 /** Render the row inside the list — and the provider — it always lives in. */
+function mockNoTaskHistory(): void {
+  mockUseTaskHistory.mockReturnValue({
+    data: { data: [], meta: { total_count: 0 } },
+    isLoading: false,
+    error: null,
+    isFetching: false,
+  });
+}
+
 function renderRow(
   task: JournalTaskResource,
   journalId = '1',
@@ -408,7 +418,9 @@ describe('JournalTaskRow', () => {
 
       const row = screen.getByTestId('journal-task-1');
       expect(within(row).queryByText(/Due in/)).not.toBeInTheDocument();
-      expect(within(row).queryByRole('link')).not.toBeInTheDocument();
+      expect(within(row).getAllByRole('link')).toEqual([
+        within(row).getByRole('link', { name: PACKING_LIST.name }),
+      ]);
     });
 
     it('names the due journal of a list task with no creating journal', () => {
@@ -494,6 +506,98 @@ describe('JournalTaskRow', () => {
         ).not.toBeInTheDocument();
       }
     );
+  });
+});
+
+/**
+ * A task on a list names its list, which is where it is acted on. On an
+ * archived list it is read-only: every write the actions group could make is
+ * refused while the list is archived, so the group is not offered at all.
+ */
+describe('a task on a list', () => {
+  const ARCHIVED = { ...PACKING_LIST, archived: true };
+
+  beforeEach(() => {
+    mockNoTaskHistory();
+  });
+
+  it('names its list', () => {
+    renderRow(createMockListTask(), '1', TaskLinkRole.MENTIONED);
+
+    expect(screen.getByTestId('journal-task-list')).toHaveTextContent(
+      `On ${PACKING_LIST.name}`
+    );
+    expect(screen.queryByText('Archived')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('group', { name: 'Task actions' })
+    ).toBeInTheDocument();
+  });
+
+  it('names no list on a journal-only task', () => {
+    renderRow(createMockJournalTask());
+
+    expect(screen.queryByTestId('journal-task-list')).not.toBeInTheDocument();
+  });
+
+  describe('when the list is archived', () => {
+    const archivedTask = () =>
+      createMockListTask({
+        text: 'Print the permit',
+        task_list: ARCHIVED,
+        flagged: true,
+        icon: 'tent',
+        due_journal_id: 1,
+        due_journal: createMockTaskJournalRef({ id: 1 }),
+      });
+
+    it('marks the list archived', () => {
+      renderRow(archivedTask());
+
+      expect(
+        within(screen.getByTestId('journal-task-list')).getByText('Archived')
+      ).toBeVisible();
+    });
+
+    it('offers no action on the task', () => {
+      renderRow(archivedTask(), '1', TaskLinkRole.MENTIONED);
+
+      expect(
+        screen.queryByRole('group', { name: 'Task actions' })
+      ).not.toBeInTheDocument();
+      for (const name of [
+        'Mark done',
+        'Cancel task',
+        /Reschedule/,
+        'Remove mention from this journal',
+        /^Task details: /,
+        'Delete task',
+      ]) {
+        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+      }
+    });
+
+    it('still shows its status, flag and icon', () => {
+      renderRow(archivedTask());
+
+      const row = screen.getByTestId('journal-task-1');
+      expect(within(row).getByText('Not done')).toBeInTheDocument();
+      expect(
+        within(row).getByRole('img', { name: 'Flagged' })
+      ).toBeInTheDocument();
+      expect(within(row).getByText('Tent icon')).toBeInTheDocument();
+    });
+
+    it('still opens its history', async () => {
+      renderRow(archivedTask());
+
+      await userEvent.click(
+        screen.getByRole('button', {
+          name: 'Show history for “Print the permit”',
+        })
+      );
+
+      expect(screen.getByTestId('activity-feed')).toBeInTheDocument();
+    });
   });
 });
 
@@ -657,12 +761,7 @@ describe('the history panel', () => {
 
   beforeEach(() => {
     mockUseTaskHistory.mockClear();
-    mockUseTaskHistory.mockReturnValue({
-      data: { data: [], meta: { total_count: 0 } },
-      isLoading: false,
-      error: null,
-      isFetching: false,
-    });
+    mockNoTaskHistory();
   });
 
   it('adds no heading of its own', async () => {

@@ -511,6 +511,16 @@ journal's tasks are worked with; list tasks are worked with on `/tasks` and
   `data` by id and walks each group's **ordered** id list, so it renders such a
   task under both headings and never re-sorts an order the listing already
   decided server-side.
+- **A task on a list names its list.** `TaskListLabel`
+  (`components/tasks/TaskListLabel.tsx`) draws *"On ‹list›"* linking
+  `/tasks/{id}` (44px tall on phones), the line the dashboard row and the
+  contact Activity feed draw too.
+- **A task on an archived list is shown, marked and read-only.** The label
+  adds an *Archived* badge, and the row does not mount `JournalTaskActions`:
+  status, Reschedule, Remove mention, the details panel and Delete are all
+  refused by the backend (`TASK_LIST_ARCHIVED`) while the list is archived, so
+  none is offered. The flag, icon, status badge and the History disclosure
+  stay; the History trigger is 44px tall on phones, as the row's one control.
 - **Every status is shown, lapsed included.** A lapsed task leaves the dashboard
   silently, and its journals are where the user is meant to meet it again, so
   this listing must never filter one out. Done and cancelled rows are
@@ -2734,8 +2744,8 @@ elements are numbered **W1**–**W33**.
     `days_away`) are all dated by one rule without a clock. `rowTone` picks
     the bar and chip together: destructive when overdue, keyed to the due
     journal when there is one, neutral otherwise — literal classes only. A
-    list task draws *"On ‹list›"* linking `/tasks/{id}` (44px tall on
-    phones), an overdue one a destructive **Overdue** badge whose wording is
+    list task draws *"On ‹list›"* linking `/tasks/{id}` (`TaskListLabel`, 44px
+    tall on phones), an overdue one a destructive **Overdue** badge whose wording is
     `OVERDUE_MARKER` from `lib/task-display`, shared with the list page.
   - **The action arrives as a slot**, mounted by the card rather than by the
     row. It is the one thing here that writes, so keeping it outside is what

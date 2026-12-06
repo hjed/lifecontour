@@ -4225,8 +4225,9 @@ PR review (Greptile, auggie): the confirmation's title now wraps a long unbroken
 - *Phase 19:* withhold the details trigger (Phase 15) with the status actions on archived-list rows; the markers stay.
 - *ITER21-004 Phase 2:* list-task dashboard rows already draw the icon and flag.
 
-#### Phase 19: Archived and list labels on journal and contact pages
+#### Phase 19: Archived and list labels on journal and contact pages 🚧 IN PROGRESS
 
+**Status:** 🚧 IN PROGRESS — a native stack of three PRs: (1) the journal page, (2) the contact page, (3) the sidebar's *All lists* on the archived page and the ITER21-002 close-out.
 **Prerequisites:** Phase 13.
 **Estimated diff:** ~110 production → **~550 tracked**
 
