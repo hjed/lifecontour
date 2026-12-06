@@ -60,4 +60,11 @@ describe('useActiveLinkCheck', () => {
     expect(checkOn('/favourites/1')('/favourites' as Route)).toBe(true);
     expect(checkOn('/tasks/12')('/tasks' as Route)).toBe(false);
   });
+
+  it('marks All lists on the archived lists page, which is reached from it', () => {
+    expect(checkOn('/tasks')('/tasks' as Route)).toBe(true);
+    expect(checkOn('/tasks/archived')('/tasks' as Route)).toBe(true);
+    expect(checkOn('/tasks/archived/')('/tasks' as Route)).toBe(true);
+    expect(checkOn('/tasks/12')('/tasks' as Route)).toBe(false);
+  });
 });
