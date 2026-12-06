@@ -1,6 +1,6 @@
 'use client';
 
-import type { ComponentProps, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { XIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { UI_TEXT } from '@/lib/constants';
 
 interface HistoryDialogProps {
@@ -23,9 +24,8 @@ interface HistoryDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   /** The button that opens the dialog, when it is not opened from a menu. */
   readonly trigger?: ReactNode;
-  readonly onCloseAutoFocus?: ComponentProps<
-    typeof DialogContent
-  >['onCloseAutoFocus'];
+  /** Where focus goes on close, without a `trigger`, once the opener is gone. */
+  readonly returnFocusTo?: () => HTMLElement | null;
   /** A headerless feed: the dialog's title names it. */
   readonly children: ReactNode;
 }
@@ -43,16 +43,17 @@ export function HistoryDialog({
   open,
   onOpenChange,
   trigger,
-  onCloseAutoFocus,
+  returnFocusTo,
   children,
 }: HistoryDialogProps) {
+  const returnFocus = useReturnFocus(open, returnFocusTo);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent
         showCloseButton={false}
         className='max-h-[90dvh] gap-4 overflow-y-auto'
-        {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
+        {...(trigger ? {} : { onCloseAutoFocus: returnFocus })}
       >
         <div className='flex items-start justify-between gap-2'>
           <DialogTitle className='min-w-0 pt-1 wrap-anywhere'>

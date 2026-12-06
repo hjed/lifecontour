@@ -130,6 +130,13 @@ depends on are therefore asserted in
 - Include `aria-label` attributes for screen readers
 - Use `sr-only` class for screen reader only content
 - Implement proper focus management with visible focus rings
+  - A controlled Dialog, Sheet or AlertDialog with no trigger passes
+    `useReturnFocus(open, fallback?)` (`hooks/useReturnFocus.ts`) as its content's
+    `onCloseAutoFocus`. Without a trigger Radix leaves focus on `<body>`. The hook
+    returns focus to whatever had it as the panel opened, or to `fallback` when that
+    opener has left the page (a menu item gone with its menu). If the user clicks or
+    focuses elsewhere while the panel animates out, focus is left where they put it.
+    A dialog with a trigger needs nothing: Radix returns focus to the trigger.
 - Ensure keyboard navigation works for all interactive elements
 - Use semantic HTML elements and ARIA roles
 - Test with screen readers and keyboard-only navigation
@@ -228,7 +235,7 @@ Below the desktop breakpoint a section's tag tree is reached from its own page r
 - **One generic sheet.** `TagTreeSheet` (`components/layout/tag-tree/`) takes the namespace's labels, a `TagTreeState` (`loading`, `error` with a retry, or `ready` with the tree), the `TagTreeOptions` the sidebar uses, and a create dialog. `JournalTagsSheet` (`components/journals/`) binds journal tags to it, and `ContactTagsSheet` (`components/contacts/`) binds contact tags; `useTagTreeState` turns either section's tag listing query into the sheet's state. Contact **New tag** creates a root tag, as the desktop sidebar does; a tag is moved through Edit Tag's Parent Tag.
 - **Tap to filter.** Each tag links to its list filtered by it (`/journals?tag=<id>`, `/contacts?tag=<id>`), marked `aria-current="page"` when it is the tag being viewed, and choosing one closes the sheet. **New tag** opens the namespace's create dialog over the sheet, which stays open beneath it.
 - **Press and hold to manage.** Each row carries the sidebar's own management menu (`JournalTagContextMenu` or the contacts `TagContextMenu`, both bindings of `TagRowContextMenu` in `components/shared/`), so rename, move (Parent Tag) and delete use the same Edit Tag dialog as the desktop. Radix's context-menu trigger opens on a 700ms touch press as well as a right-click or the keyboard's context-menu key; the sheet's description says so.
-- **Focus comes back.** `TagFormDialog` is controlled, with no `DialogTrigger` for Radix to refocus, so it returns focus to whatever opened it (New tag, Create Tag). A dialog opened from a tag's context menu takes `returnFocusTo`, pointing at the tag's row link, because the menu item is gone by the time the dialog closes.
+- **Focus comes back.** `TagFormDialog` is controlled, with no `DialogTrigger` for Radix to refocus, so it returns focus to whatever opened it (New tag, Create Tag) through `useReturnFocus`. A dialog opened from a tag's context menu takes `returnFocusTo`, pointing at the tag's row link, as the fallback: the menu item is gone by the time the dialog closes.
 - **Phone fit.** The trigger, the close button, every chevron and link, New tag, both Edit Tag menu items and the tag dialog's actions are at least 44px. The sheet pads for the bottom and side safe areas and scrolls its tree within 85% of the viewport height. A dialog's grid children carry `min-w-0` so a wide row inside (the Edit Tag dialog's Merge row) cannot widen the dialog past a phone.
 - **Testing.** `tests/e2e/utils/tags-sheet.ts` opens a section's sheet and presses and holds a tag through Chromium's touch input (`Input.dispatchTouchEvent`), since Playwright's `tap()` lifts at once. While the sheet is open Radix hides the page from the accessibility tree, so the trigger is found by its test id. Each helper takes a `TagsSheetSection` (path, labels, test ids, tags API, and how to create its tags and tagged items), and `mobile-navigation.spec.ts` runs the phone sheet tests once per entry in `TAGS_SHEET_SECTIONS`.
 
@@ -1734,7 +1741,7 @@ reordering to it.
   (`components/history/`), titled *History: {name}*. The dialog's content
   mounts only while it is open, so nothing is read until it is asked for.
   The form and the dialog are siblings of the menu, and each gives focus back
-  to the trigger as it closes (`onCloseAutoFocus`), since the item that opened
+  to the trigger as it closes (`returnFocusTo`), since the item that opened
   it has gone with the menu.
 - **An archived list keeps its menu, with History alone** (`readOnly`): its
   history stays readable while nothing else about it can change. This
@@ -1873,12 +1880,12 @@ no adapter as there is for the two tag domains' `TagFormDialog`.
 - **Focus.** `initialFocus` is `'name'` (focused and selected) or `'icon'` (the
   checked radio, *No icon* included). `onOpenAutoFocus` is prevented and the
   target focused directly. The dialog has no `DialogTrigger`, so Radix has
-  nothing to return focus to on close and would leave it on the body: by
-  default it returns focus to the element that was focused as it opened (a
-  `/tasks` or sidebar *New list* button). A host passes `onCloseAutoFocus` to
-  send it elsewhere. `TaskListActions` renders the form as the menu's
-  sibling and passes it an `onCloseAutoFocus` that returns focus to *List
-  actions*: the item that opened it is gone by then. The closing menu does not
+  nothing to return focus to on close and would leave it on the body:
+  `useReturnFocus` returns focus to the element that was focused as it opened
+  (a `/tasks` or sidebar *New list* button). A host passes `returnFocusTo` for
+  when that opener has gone. `TaskListActions` renders the form as the menu's
+  sibling and passes it a `returnFocusTo` naming *List actions*: the item that
+  opened it is gone by then. The closing menu does not
   take focus back from the form — the modal dialog's focus scope sits above
   the menu's, so its hand-back never fires (measured in Firefox and Chrome
   with a focus listener on the trigger) — so the menu needs no guard. The E2E

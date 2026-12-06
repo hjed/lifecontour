@@ -9,7 +9,7 @@
  */
 
 import { useState } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 
@@ -48,6 +48,14 @@ function Host({
       />
     </>
   );
+}
+
+function finishExitAnimation(content: Element | null) {
+  const end = new Event('animationend');
+  Object.defineProperty(end, 'animationName', { value: 'exit' });
+  act(() => {
+    content?.dispatchEvent(end);
+  });
 }
 
 function renderDialog(
@@ -349,18 +357,27 @@ describe('TaskListFormDialog', () => {
         );
         await user.type(nameField(), 'Groceries');
         await user.keyboard('{Escape}');
-        expect(
-          document.querySelector('[data-slot="dialog-content"]')
-        ).toHaveAttribute('data-state', 'closed');
+        const closing = document.querySelector('[data-slot="dialog-content"]');
+        expect(closing).toHaveAttribute('data-state', 'closed');
 
         // The closing dialog still hides the rest of the page from the
         // accessibility tree until it unmounts.
-        await user.click(
-          screen.getByRole('button', { name: 'Open the form', hidden: true })
-        );
+        const opener = screen.getByRole('button', {
+          name: 'Open the form',
+          hidden: true,
+        });
+        await user.click(opener);
 
         await waitFor(() => expect(nameField()).toHaveFocus());
         expect(nameField()).toHaveValue('');
+
+        finishExitAnimation(closing);
+        await waitFor(() => expect(closing).not.toBeInTheDocument());
+        expect(nameField()).toHaveFocus();
+
+        await user.keyboard('{Escape}');
+        finishExitAnimation(dialog());
+        await waitFor(() => expect(opener).toHaveFocus());
       } finally {
         styleSpy.mockRestore();
       }

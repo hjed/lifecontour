@@ -52,7 +52,7 @@ function Harness() {
       list={PACKING}
       open={open}
       onOpenChange={setOpen}
-      onCloseAutoFocus={() => undefined}
+      returnFocusTo={() => null}
     />
   );
 }

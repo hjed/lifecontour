@@ -44,6 +44,7 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { useCreateTaskList, useUpdateTaskList } from '@/lib/api/task-lists';
 import { UI_TEXT } from '@/lib/constants';
 import {
@@ -75,8 +76,8 @@ interface TaskListFormDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly subject: TaskListFormSubject;
   readonly initialFocus?: TaskListFormFocus | undefined;
-  /** Where focus goes when the form closes; back to its opener otherwise. */
-  readonly onCloseAutoFocus?: ((event: Event) => void) | undefined;
+  /** Where focus goes when the form closes and its opener is gone. */
+  readonly returnFocusTo?: (() => HTMLElement | null) | undefined;
 }
 
 const COPY = {
@@ -105,14 +106,12 @@ export function TaskListFormDialog({
   onOpenChange,
   subject,
   initialFocus = 'name',
-  onCloseAutoFocus,
+  returnFocusTo,
 }: TaskListFormDialogProps) {
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
-  // The dialog has no `DialogTrigger`, so Radix has nothing to return focus
-  // to on close; the element focused as it opened is kept instead.
-  const openerRef = useRef<HTMLElement | null>(null);
+  const returnFocus = useReturnFocus(open, returnFocusTo);
   const [opening, setOpening] = useState({ count: 0, open });
   if (open !== opening.open) {
     setOpening({ count: opening.count + (open ? 1 : 0), open });
@@ -145,19 +144,9 @@ export function TaskListFormDialog({
         showCloseButton={false}
         onOpenAutoFocus={event => {
           event.preventDefault();
-          openerRef.current =
-            document.activeElement instanceof HTMLElement
-              ? document.activeElement
-              : null;
           focusOnOpen(contentRef.current, initialFocus);
         }}
-        onCloseAutoFocus={
-          onCloseAutoFocus ??
-          (event => {
-            event.preventDefault();
-            if (openerRef.current?.isConnected) openerRef.current.focus();
-          })
-        }
+        onCloseAutoFocus={returnFocus}
         className='max-h-[90dvh] gap-4 overflow-y-auto'
       >
         <div className='flex items-start justify-between gap-2'>

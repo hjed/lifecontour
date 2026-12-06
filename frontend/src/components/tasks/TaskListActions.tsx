@@ -50,10 +50,7 @@ export function TaskListActions({
   const archive = useArchiveTaskList();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const returnFocus = (event: Event) => {
-    event.preventDefault();
-    triggerRef.current?.focus();
-  };
+  const returnFocusToTrigger = () => triggerRef.current;
   const [form, setForm] = useState<{
     open: boolean;
     focus: TaskListFormFocus;
@@ -118,21 +115,21 @@ export function TaskListActions({
           onOpenChange={open => setForm(current => ({ ...current, open }))}
           subject={{ kind: 'edit', list }}
           initialFocus={form.focus}
-          onCloseAutoFocus={returnFocus}
+          returnFocusTo={returnFocusToTrigger}
         />
       )}
       <DeleteTaskListDialog
         list={list}
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        onCloseAutoFocus={returnFocus}
+        returnFocusTo={returnFocusToTrigger}
       />
       <TaskListHistoryDialog
         listId={list.id}
         listName={list.attributes.name}
         open={historyOpen}
         onOpenChange={setHistoryOpen}
-        onCloseAutoFocus={returnFocus}
+        returnFocusTo={returnFocusToTrigger}
       />
     </>
   );

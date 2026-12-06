@@ -32,6 +32,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { TASK_LIST_CHANGED, useDeleteTaskList } from '@/lib/api/task-lists';
 import { TaskApiError } from '@/lib/api/tasks';
 import type { TaskListResource } from '@/types/task-lists';
@@ -40,7 +41,8 @@ interface DeleteTaskListDialogProps {
   readonly list: Pick<TaskListResource, 'id' | 'attributes'>;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly onCloseAutoFocus: (event: Event) => void;
+  /** Where focus goes on close: the item that opened it is gone by then. */
+  readonly returnFocusTo: () => HTMLElement | null;
 }
 
 const BUTTON_CLASS = 'max-sm:min-h-11';
@@ -49,8 +51,9 @@ export function DeleteTaskListDialog({
   list,
   open,
   onOpenChange,
-  onCloseAutoFocus,
+  returnFocusTo,
 }: DeleteTaskListDialogProps) {
+  const returnFocus = useReturnFocus(open, returnFocusTo);
   const router = useRouter();
   const deleteList = useDeleteTaskList();
   const [refusal, setRefusal] = useState<'changed' | null>(null);
@@ -85,7 +88,7 @@ export function DeleteTaskListDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
-      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus}>
+      <AlertDialogContent onCloseAutoFocus={returnFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle className='min-w-0 wrap-anywhere'>
             Delete “{list.attributes.name}”?
