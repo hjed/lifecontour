@@ -41,6 +41,7 @@ import type { Route } from 'next';
 import { CalendarClock } from 'lucide-react';
 import { ContactAvatar } from '@/components/contacts/ContactAvatar';
 import { Badge } from '@/components/ui/badge';
+import { TaskListLabel } from '@/components/tasks/TaskListLabel';
 import { TaskFlagMarker } from '@/components/tasks/TaskFlagMarker';
 import { TaskIconMarker } from '@/components/tasks/TaskIconMarker';
 import type { HomeDashboardTask } from '@/lib/api/home-dashboard';
@@ -150,18 +151,7 @@ export function DashboardTaskRow({
       </div>
 
       {task_list && (
-        <p
-          data-testid='dashboard-task-list'
-          className='text-muted-foreground mt-1 text-sm break-words'
-        >
-          On{' '}
-          <Link
-            href={`/tasks/${task_list.id}` as Route}
-            className='text-foreground inline-flex max-w-full min-w-0 items-center underline-offset-4 hover:underline max-sm:min-h-11 max-sm:min-w-11'
-          >
-            <span className='min-w-0 wrap-anywhere'>{task_list.name}</span>
-          </Link>
-        </p>
+        <TaskListLabel list={task_list} testId='dashboard-task-list' />
       )}
 
       {due_journal && (
