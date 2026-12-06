@@ -1310,6 +1310,7 @@ test.describe('Tasks overview', () => {
       ).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog', { name: 'New list' })).toBeHidden();
+      await expect(newListButton(page)).toBeFocused();
 
       await row.click();
       await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));

@@ -17,7 +17,7 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -59,6 +59,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { cn } from '@/lib/utils';
 
 /**
@@ -154,9 +155,8 @@ export interface TagFormDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   /**
-   * Where focus goes when the dialog closes, for an opener that is gone by
-   * then, such as a context menu's item. Without it, focus returns to
-   * whatever had it when the dialog opened.
+   * Where focus goes when the dialog closes and its opener is gone by then,
+   * such as a context menu's item. Focus otherwise returns to the opener.
    */
   readonly returnFocusTo?: () => HTMLElement | null;
   readonly title: string;
@@ -293,23 +293,7 @@ export function TagFormDialog({
 
   const busy = isSubmitting || isDeleting || isMerging;
 
-  // A controlled dialog has no DialogTrigger for Radix to refocus on close,
-  // so it remembers what had focus when it opened and returns focus there.
-  const openerRef = useRef<HTMLElement | null>(null);
-  const rememberOpener = () => {
-    openerRef.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-  };
-  const returnFocusToOpener = (event: Event) => {
-    const target = returnFocusTo?.() ?? openerRef.current;
-    openerRef.current = null;
-    if (target?.isConnected) {
-      event.preventDefault();
-      target.focus();
-    }
-  };
+  const returnFocus = useReturnFocus(open, returnFocusTo);
 
   return (
     <Dialog
@@ -318,8 +302,7 @@ export function TagFormDialog({
     >
       <DialogContent
         className='max-h-[90vh] overflow-y-auto sm:max-w-[425px]'
-        onOpenAutoFocus={rememberOpener}
-        onCloseAutoFocus={returnFocusToOpener}
+        onCloseAutoFocus={returnFocus}
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
