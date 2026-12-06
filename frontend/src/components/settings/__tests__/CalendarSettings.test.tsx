@@ -3,6 +3,7 @@
  */
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { CalendarSettings } from '../CalendarSettings';
 import { useCalendars, useDeleteCalendar } from '@/lib/api/journals';
 
@@ -80,6 +81,47 @@ describe('CalendarSettings', () => {
 
     await waitFor(() => {
       expect(mockDeleteCalendar).toHaveBeenCalledWith('1');
+    });
+  });
+
+  describe('focus on close', () => {
+    it('returns focus to the Delete button when the delete is cancelled', async () => {
+      const user = userEvent.setup();
+      render(<CalendarSettings />);
+      const deleteButton = screen.getByRole('button', {
+        name: 'Delete calendar Work',
+      });
+
+      await user.click(deleteButton);
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(deleteButton).toHaveFocus());
+    });
+
+    it('gives focus to Add Calendar once the deleted calendar has gone', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<CalendarSettings />);
+      mockDeleteCalendar.mockImplementation(async () => {
+        (useCalendars as jest.Mock).mockReturnValue({
+          data: { data: [] },
+          isLoading: false,
+          error: null,
+        });
+        rerender(<CalendarSettings />);
+      });
+
+      await user.click(
+        screen.getByRole('button', { name: 'Delete calendar Work' })
+      );
+      await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Add Calendar' })
+        ).toHaveFocus()
+      );
     });
   });
 });

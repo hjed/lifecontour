@@ -3,6 +3,7 @@
  */
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ImportantDatesList } from '../ImportantDatesList';
 import {
@@ -305,6 +306,53 @@ describe('ImportantDatesList', () => {
       expect(mockDeleteDate).toHaveBeenCalledWith({
         dateId: '1',
       });
+    });
+  });
+
+  describe('focus on close', () => {
+    it('returns focus to the Delete button when the delete is cancelled', async () => {
+      const user = userEvent.setup();
+      renderList();
+      const deleteButton = screen.getByLabelText('Delete birthday');
+
+      await user.click(deleteButton);
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(deleteButton).toHaveFocus());
+    });
+
+    async function deleteFirstDate(
+      user: ReturnType<typeof userEvent.setup>,
+      openAddForm: boolean
+    ) {
+      const { rerender } = renderList();
+      mockDeleteDate.mockImplementation(async () => {
+        rerender(
+          <ImportantDatesList contactId='123' dates={mockDates.slice(1)} />
+        );
+      });
+      if (openAddForm)
+        await user.click(screen.getByLabelText('Add important date'));
+      await user.click(screen.getByLabelText('Delete birthday'));
+      await user.click(await screen.findByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+
+    it('gives focus to Add important date once the deleted date has gone', async () => {
+      await deleteFirstDate(userEvent.setup(), false);
+      expect(screen.getByLabelText('Add important date')).toBeEnabled();
+      await waitFor(() =>
+        expect(screen.getByLabelText('Add important date')).toHaveFocus()
+      );
+    });
+
+    it('gives focus to the card title when the add form has disabled Add', async () => {
+      await deleteFirstDate(userEvent.setup(), true);
+
+      await waitFor(() =>
+        expect(screen.getByText('Important Dates')).toHaveFocus()
+      );
     });
   });
 });

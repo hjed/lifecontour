@@ -1548,11 +1548,11 @@ export function useDeleteCalendar() {
 
   return useMutation({
     mutationFn: deleteCalendar,
-    onSuccess: () => {
-      void invalidateAfterMutation(queryClient, {
+    onSuccess: async () => {
+      toast.success('Calendar deleted successfully');
+      await invalidateAfterMutation(queryClient, {
         queryKey: calendarKeys.lists(),
       });
-      toast.success('Calendar deleted successfully');
     },
     onError: (error: Error) => {
       toast.error(error.message);

@@ -137,9 +137,17 @@ depends on are therefore asserted in
     `useReturnFocus(open, fallback?)` (`hooks/useReturnFocus.ts`) as its content's
     `onCloseAutoFocus`. Without a trigger Radix leaves focus on `<body>`. The hook
     returns focus to whatever had it as the panel opened, or to `fallback` when that
-    opener has left the page (a menu item gone with its menu). If the user clicks or
-    focuses elsewhere while the panel animates out, focus is left where they put it.
+    opener has left the page (a menu item gone with its menu) or cannot take focus
+    (hidden or disabled). If the user clicks or focuses elsewhere while the panel
+    animates out, focus is left where they put it.
     A dialog with a trigger needs nothing: Radix returns focus to the trigger.
+  - A flow of several dialogs (pick, then resolve, as in the merge dialogs) calls
+    the hook once, keyed on any of its steps being open, and passes the same handler
+    to every step's content, so focus returns to what started the flow rather than
+    to a button in a step that has already closed.
+  - A write whose success removes the dialog's opener (a delete confirmation's
+    row) resolves only after its refetch, so the opener is gone when the dialog
+    closes and focus goes to the fallback.
   - **Move focus only once the read it waits for settles, and not if the user
     has moved on.** `useFocusAfterRead` (`hooks/useFocusAfterRead.ts`) moves
     focus when the read settles (answered, failed or cancelled) and then

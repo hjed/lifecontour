@@ -1717,6 +1717,37 @@ describe('Journals API', () => {
           expect.objectContaining({ method: 'DELETE' })
         );
       });
+
+      it('resolves only once the calendar list has been re-read', async () => {
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({}),
+        } as Response);
+        let release = () => {};
+        const refetched = new Promise<void>(resolve => {
+          release = resolve;
+        });
+        const { result } = renderHook(() => useDeleteCalendar(), {
+          wrapper: createWrapper,
+        });
+        jest.spyOn(queryClient, 'invalidateQueries').mockReturnValue(refetched);
+        let settled = false;
+        const pending = result.current.mutateAsync('1').then(() => {
+          settled = true;
+        });
+
+        await waitFor(() =>
+          expect(queryClient.invalidateQueries).toHaveBeenCalled()
+        );
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(settled).toBe(false);
+
+        release();
+        await act(() => pending);
+        expect(settled).toBe(true);
+      });
     });
   });
 

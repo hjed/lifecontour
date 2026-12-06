@@ -95,6 +95,7 @@ interface PanelProps {
   readonly openings: number;
   readonly fallback: (() => HTMLElement | null) | undefined;
   readonly onRemoveOpener: () => void;
+  readonly onDisableOpener: () => void;
   readonly onRemovePanel: () => void;
 }
 
@@ -105,6 +106,7 @@ function Panel({
   openings,
   fallback,
   onRemoveOpener,
+  onDisableOpener,
   onRemovePanel,
 }: PanelProps) {
   const returnFocus = useReturnFocus(open, fallback);
@@ -115,6 +117,9 @@ function Panel({
         <Description>A panel with no trigger.</Description>
         <button type='button' onClick={onRemoveOpener}>
           Remove opener
+        </button>
+        <button type='button' onClick={onDisableOpener}>
+          Disable opener
         </button>
         <button type='button' onClick={onRemovePanel}>
           Remove panel
@@ -133,6 +138,7 @@ function Harness({
   const [open, setOpen] = useState(startOpen);
   const [openings, setOpenings] = useState(0);
   const [openerShown, setOpenerShown] = useState(true);
+  const [openerDisabled, setOpenerDisabled] = useState(false);
   const [panelShown, setPanelShown] = useState(true);
   const fallback = useRef<HTMLButtonElement>(null);
 
@@ -144,7 +150,7 @@ function Harness({
   return (
     <>
       {openerShown && (
-        <button type='button' onClick={openPanel}>
+        <button type='button' onClick={openPanel} disabled={openerDisabled}>
           Opener
         </button>
       )}
@@ -161,6 +167,7 @@ function Harness({
           openings={openings}
           fallback={withFallback ? () => fallback.current : undefined}
           onRemoveOpener={() => setOpenerShown(false)}
+          onDisableOpener={() => setOpenerDisabled(true)}
           onRemovePanel={() => setPanelShown(false)}
         />
       )}
@@ -230,6 +237,17 @@ describe('useReturnFocus', () => {
 
     await user.click(button('Opener'));
     await user.click(button('Remove opener'));
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(button('Fallback')).toHaveFocus());
+  });
+
+  it('gives focus to the fallback when the opener cannot take focus', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(button('Opener'));
+    await user.click(button('Disable opener'));
     await user.keyboard('{Escape}');
 
     await waitFor(() => expect(button('Fallback')).toHaveFocus());

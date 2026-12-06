@@ -6,8 +6,9 @@ import { useLayoutEffect, useRef } from 'react';
  *
  * The element focused as the panel opens is its opener. On close, focus goes
  * back to the opener, or to `fallback` when the opener has left the page (a
- * menu item that closed with its menu). Focus the user has moved since the
- * close, by a click or by Tab during the exit animation, is left where it is.
+ * menu item that closed with its menu) or cannot take focus (hidden or
+ * disabled). Focus the user has moved since the close, by a click or by Tab
+ * during the exit animation, is left where it is.
  */
 export function useReturnFocus(
   open: boolean,
@@ -70,9 +71,14 @@ export function useReturnFocus(
       event.preventDefault();
       return;
     }
-    const target = opener.current?.isConnected ? opener.current : fallback?.();
-    if (!target?.isConnected) return;
-    event.preventDefault();
-    target.focus();
+    const returned = [opener.current, fallback?.()].some(
+      target => target?.isConnected && takesFocus(target)
+    );
+    if (returned) event.preventDefault();
   };
+}
+
+function takesFocus(target: HTMLElement): boolean {
+  target.focus();
+  return document.activeElement === target;
 }

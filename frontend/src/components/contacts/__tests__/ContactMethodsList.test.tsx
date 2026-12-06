@@ -380,4 +380,58 @@ describe('ContactMethodsList', () => {
       ).not.toBeInTheDocument()
     );
   });
+
+  describe('focus on close', () => {
+    it('returns focus to the Delete button when the delete is cancelled', async () => {
+      const user = userEvent.setup();
+      render(<ContactMethodsList contactId='123' methods={mockMethods} />, {
+        wrapper: createWrapper(),
+      });
+      const deleteButton = screen.getByLabelText('Delete email');
+
+      await user.click(deleteButton);
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(deleteButton).toHaveFocus());
+    });
+
+    async function deleteFirstMethod(
+      user: ReturnType<typeof userEvent.setup>,
+      openAddForm: boolean
+    ) {
+      const { rerender } = render(
+        <ContactMethodsList contactId='123' methods={mockMethods} />,
+        {
+          wrapper: createWrapper(),
+        }
+      );
+      mockDeleteMethod.mockImplementation(async () => {
+        rerender(
+          <ContactMethodsList contactId='123' methods={mockMethods.slice(1)} />
+        );
+      });
+      if (openAddForm)
+        await user.click(screen.getByLabelText('Add contact method'));
+      await user.click(screen.getByLabelText('Delete email'));
+      await user.click(await screen.findByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+
+    it('gives focus to Add contact method once the deleted method has gone', async () => {
+      await deleteFirstMethod(userEvent.setup(), false);
+
+      await waitFor(() =>
+        expect(screen.getByLabelText('Add contact method')).toHaveFocus()
+      );
+    });
+
+    it('gives focus to the card title when the add form has disabled Add', async () => {
+      await deleteFirstMethod(userEvent.setup(), true);
+
+      await waitFor(() =>
+        expect(screen.getByText('Contact Methods')).toHaveFocus()
+      );
+    });
+  });
 });

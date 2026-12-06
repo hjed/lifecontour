@@ -1,19 +1,9 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { contactTestUtils } from '@/test-utils';
+import { currentContact, mockOtherContact } from '@/test-utils/merge-contacts';
 import { MergeContactDialog } from '../MergeContactDialog';
 import { ContactResource } from '@/types/contacts';
-
-const currentContact = contactTestUtils.createMockContact({
-  id: '1',
-  attributes: { first_name: 'Current', last_name: 'Person' },
-});
-// `mock`-prefixed so the jest.mock factory below may reference it lazily.
-const mockOtherContact = contactTestUtils.createMockContact({
-  id: '2',
-  attributes: { first_name: 'Other', last_name: 'Duplicate' },
-});
 
 // Capture mutation calls and let individual tests toggle the pending state.
 const mutateAsyncMock = jest.fn().mockResolvedValue({ data: { id: '1' } });

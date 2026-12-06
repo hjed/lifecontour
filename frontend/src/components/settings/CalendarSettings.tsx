@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Calendar as CalendarIcon, Edit2, Trash2, Plus } from 'lucide-react';
 import { useCalendars, useDeleteCalendar } from '@/lib/api/journals';
 import { Button } from '@/components/ui/button';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import {
   Card,
   CardContent,
@@ -35,6 +36,11 @@ export function CalendarSettings() {
   >();
   const [calendarToDelete, setCalendarToDelete] =
     useState<JournalCalendar | null>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const returnFocusFromDelete = useReturnFocus(
+    calendarToDelete !== null,
+    () => addButtonRef.current
+  );
 
   const calendars = data?.data || [];
 
@@ -107,7 +113,7 @@ export function CalendarSettings() {
               Manage calendars used to organize your journals and events.
             </CardDescription>
           </div>
-          <Button onClick={handleCreate} size='sm'>
+          <Button ref={addButtonRef} onClick={handleCreate} size='sm'>
             <Plus className='mr-2 h-4 w-4' />
             Add Calendar
           </Button>
@@ -190,7 +196,10 @@ export function CalendarSettings() {
         open={calendarToDelete !== null}
         onOpenChange={handleDeleteDialogChange}
       >
-        <DialogContent showCloseButton={false}>
+        <DialogContent
+          showCloseButton={false}
+          onCloseAutoFocus={returnFocusFromDelete}
+        >
           <DialogHeader>
             <DialogTitle>Delete Calendar</DialogTitle>
             <DialogDescription>

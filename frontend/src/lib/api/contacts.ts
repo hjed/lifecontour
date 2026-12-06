@@ -602,7 +602,7 @@ export function useToggleContactFavourite(contactId: string) {
       );
     },
     onSuccess: data => {
-      invalidateContactRows(queryClient, contactId);
+      void invalidateContactRows(queryClient, contactId);
       const isFavourite = data.data.attributes.is_favourite;
       toast.success(
         isFavourite
@@ -877,8 +877,8 @@ function invalidateContactRows(
   queryClient: QueryClient,
   contactId: string,
   ...extra: InvalidateQueryFilters[]
-): void {
-  void invalidateAfterMutation(
+): Promise<void> {
+  return invalidateAfterMutation(
     queryClient,
     { queryKey: contactKeys.detail(contactId) },
     { queryKey: contactKeys.lists() },
@@ -901,7 +901,7 @@ export function useAddContactMethod(contactId: string) {
       { bodyIsResource: true }
     ),
     onSuccess: () => {
-      invalidateContactRows(queryClient, contactId);
+      void invalidateContactRows(queryClient, contactId);
       toast.success('Contact method added successfully');
     },
     onError: toastUnlessConflict,
@@ -933,7 +933,9 @@ export function useUpdateContactMethodField(contactId: string) {
         ),
       ({ value }) => `Contact method → ${value}`
     ),
-    onSuccess: () => invalidateContactRows(queryClient, contactId),
+    onSuccess: () => {
+      void invalidateContactRows(queryClient, contactId);
+    },
     // No toast: the inline editor shows the error, and the dialog a conflict.
   });
 }
@@ -949,9 +951,9 @@ export function useDeleteContactMethod(contactId: string) {
         deleteContactRow(contactId, 'methods', methodId, ifMatch),
       () => 'Delete a contact method'
     ),
-    onSuccess: () => {
-      invalidateContactRows(queryClient, contactId);
+    onSuccess: async () => {
       toast.success('Contact method deleted successfully');
+      await invalidateContactRows(queryClient, contactId);
     },
     onError: toastUnlessConflict,
   });
@@ -972,7 +974,7 @@ export function useAddContactAddress(contactId: string) {
       { bodyIsResource: true }
     ),
     onSuccess: () => {
-      invalidateContactRows(queryClient, contactId);
+      void invalidateContactRows(queryClient, contactId);
       toast.success('Contact address added successfully');
     },
     onError: toastUnlessConflict,
@@ -1018,7 +1020,9 @@ export function useUpdateContactAddressFields(contactId: string) {
         );
       }
     },
-    onSuccess: () => invalidateContactRows(queryClient, contactId),
+    onSuccess: () => {
+      void invalidateContactRows(queryClient, contactId);
+    },
     // No toast: the inline editor shows the error, and the dialog a conflict.
   });
 }
@@ -1034,9 +1038,9 @@ export function useDeleteContactAddress(contactId: string) {
         deleteContactRow(contactId, 'addresses', addressId, ifMatch),
       () => 'Delete an address'
     ),
-    onSuccess: () => {
-      invalidateContactRows(queryClient, contactId);
+    onSuccess: async () => {
       toast.success('Contact address deleted successfully');
+      await invalidateContactRows(queryClient, contactId);
     },
     onError: toastUnlessConflict,
   });
@@ -1076,7 +1080,7 @@ export function useSetContactValueArchived(contactId: string) {
       ({ archived }) => (archived ? 'Archive a value' : 'Restore a value')
     ),
     onSuccess: (_, { archived }) => {
-      invalidateContactRows(queryClient, contactId, {
+      void invalidateContactRows(queryClient, contactId, {
         queryKey: historyKeys.all,
       });
       toast.success(archived ? 'Archived' : 'Restored');
@@ -1230,14 +1234,14 @@ export function useDeleteContactImportantDate(contactId: string) {
         deleteContactImportantDate(contactId, dateId, ifMatch),
       () => 'Delete an important date'
     ),
-    onSuccess: () => {
+    onSuccess: async () => {
       // A delete answers 204, so there is no payload to seed the cache with and
       // the detail query is invalidated instead. No editor reopens from it.
-      invalidateContactRows(queryClient, contactId, {
+      toast.success('Important date deleted successfully');
+      await invalidateContactRows(queryClient, contactId, {
         // The delete writes a "deleted" marker to field_history.
         queryKey: historyKeys.all,
       });
-      toast.success('Important date deleted successfully');
     },
     onError: toastUnlessConflict,
   });
@@ -1317,7 +1321,7 @@ export function useAssignContactTag(contactId: string) {
       () => 'Add a tag'
     ),
     onSuccess: () => {
-      invalidateContactRows(queryClient, contactId, {
+      void invalidateContactRows(queryClient, contactId, {
         queryKey: contactKeys.tags(contactId),
       });
       toast.success(SUCCESS_MESSAGES.TAG_ASSIGNED);
@@ -1372,7 +1376,7 @@ export function useRemoveContactTag(contactId: string) {
       toast.success(SUCCESS_MESSAGES.TAG_REMOVED);
     },
     onSettled: () => {
-      invalidateContactRows(queryClient, contactId, {
+      void invalidateContactRows(queryClient, contactId, {
         queryKey: contactKeys.tags(contactId),
       });
     },
