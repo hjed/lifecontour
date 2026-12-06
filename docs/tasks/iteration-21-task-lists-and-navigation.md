@@ -2973,26 +2973,26 @@ architecture docs. Frontend only: the backend already sent `task_list_id`, `due_
 **Relevant documents:** [Spec](../product-specifications/task-lists-and-navigation-product-specification.md) §*The list page*, §*The Tasks overview*, §*Sidebar*, §*Archiving and deleting*, §*Flag and icon*; [canvas](https://claude.ai/artifact/6it49ithFdmoXFXc5rZAgz) *List page*, *Tasks overview*, *Archived lists*, *Task details*, *Task row*, *Sidebar with Tasks section*, *Mobile: list page*, *Mobile: Tasks tab*; [`frontend-design.md`](../architecture/frontend-design.md) *Responsive Layout Guidelines*, *Design System*; [`testing-strategy.md`](../architecture/testing-strategy.md) Playwright.
 
 **Acceptance Criteria — sidebar and overview:**
-- [ ] The sidebar has a Tasks section: *All lists*, one entry per unarchived ordinary list in the user's order with icon and open-task count, and *New list*.
-- [ ] `/tasks` shows every open list as a card with name, icon, open-task count and a preview of its first open tasks, completable in place; lists can be created and reordered there.
-- [ ] Archived lists have their own page reached from `/tasks`: grouped by month archived, filterable by name, paged, each with Unarchive. An archived list opens read-only.
-- [ ] Tasks on an archived list still appear, marked archived and not actionable, on their due or creating journal's page and in linked contacts' records.
+- [x] The sidebar has a Tasks section: *All lists*, one entry per unarchived ordinary list in the user's order with icon and open-task count, and *New list*.
+- [x] `/tasks` shows every open list as a card with name, icon, open-task count and a preview of its first open tasks, completable in place; lists can be created and reordered there.
+- [x] Archived lists have their own page reached from `/tasks`: grouped by month archived, filterable by name, paged, each with Unarchive. An archived list opens read-only.
+- [x] Tasks on an archived list still appear, marked archived and not actionable, on their due or creating journal's page and in linked contacts' records.
 
 **Acceptance Criteria — list page:**
-- [ ] Open tasks show in manual order with drag reordering and a keyboard equivalent; an always-present inline row adds a task at the bottom.
-- [ ] A row shows checkbox, icon, text, flag, due date or due-journal link, overdue marker and contact avatar circles; text is editable inline.
-- [ ] Done and cancelled tasks sit in a collapsed *Completed* group, most recently closed first, loaded in pages, cancelled ones marked.
-- [ ] The header offers rename, change icon, archive, delete and the list's history; an empty list says so and invites the first task.
+- [x] Open tasks show in manual order with drag reordering and a keyboard equivalent; an always-present inline row adds a task at the bottom.
+- [x] A row shows checkbox, icon, text, flag, due date or due-journal link, overdue marker and contact avatar circles; text is editable inline.
+- [x] Done and cancelled tasks sit in a collapsed *Completed* group, most recently closed first, loaded in pages, cancelled ones marked.
+- [x] The header offers rename, change icon, archive, delete and the list's history; an empty list says so and invites the first task.
 
 **Acceptance Criteria — task details and existing surfaces:**
-- [ ] A details panel edits a task's list, due date or due journal, flag, icon and contacts.
-- [ ] The panel links to the task's history.
-- [ ] Removing a task from its list warns first when that will leave it lapsed.
-- [ ] The icon picker offers the fixed set, is searchable by name and scrolls.
-- [ ] Flag and icon show on journal task rows and dashboard task rows, and can be edited from the journal page.
-- [ ] A contact's page labels list tasks with their list and links to it.
-- [ ] At a 390px-wide viewport every page here has no horizontal scroll and touch targets of at least 44px.
-- [ ] E2E covers create list → add → complete → find under Completed, reorder, archive and unarchive, on Firefox and Mobile Chrome.
+- [x] A details panel edits a task's list, due date or due journal, flag, icon and contacts.
+- [x] The panel links to the task's history.
+- [x] Removing a task from its list warns first when that will leave it lapsed.
+- [x] The icon picker offers the fixed set, is searchable by name and scrolls.
+- [x] Flag and icon show on journal task rows and dashboard task rows, and can be edited from the journal page.
+- [x] A contact's page labels list tasks with their list and links to it.
+- [x] At a 390px-wide viewport every page here has no horizontal scroll and touch targets of at least 44px. *(Caveat: the archived lists page's breadcrumb and* Show more *were never phone-checked; see Phase 13. Ticked in the Phase 19 close-out.)*
+- [x] E2E covers create list → add → complete → find under Completed, reorder, archive and unarchive, on Firefox and Mobile Chrome.
 
 #### Phase 1: Frontend API client for lists and list tasks ✅ DONE
 
@@ -4225,15 +4225,93 @@ PR review (Greptile, auggie): the confirmation's title now wraps a long unbroken
 - *Phase 19:* withhold the details trigger (Phase 15) with the status actions on archived-list rows; the markers stay.
 - *ITER21-004 Phase 2:* list-task dashboard rows already draw the icon and flag.
 
-#### Phase 19: Archived and list labels on journal and contact pages 🚧 IN PROGRESS
+#### Phase 19: Archived and list labels on journal and contact pages ✅ DONE
 
-**Status:** 🚧 IN PROGRESS — a native stack of three PRs: (1) the journal page, (2) the contact page, (3) the sidebar's *All lists* on the archived page and the ITER21-002 close-out.
+**Status:** ✅ DONE — a native stack of three PRs, each safe alone: (1) the journal page, (2) the contact page, (3) the sidebar's *All lists* on the archived lists page and the ITER21-002 close-out.
 **Prerequisites:** Phase 13.
-**Estimated diff:** ~110 production → **~550 tracked**
+**Estimated diff:** ~110 production → **~550 tracked** · re-planned at **~855 tracked** with a 10% buffer (layers ~475, ~240, ~140) · **Actual:** about 795 tracked. Layer 1 had 422 lines: about 75 production, 330 tests (RTL, E2E, one parametrised backend test), and 15 docs. That includes moving the journal E2E's list-task setup into one helper, which cleared SonarCloud's duplication gate. Layer 2 had 207: about 25 production, 125 tests, 45 design-sync preview, and 10 docs. Layer 3 had about 165: 20 production, 25 tests, and about 105 docs, mostly this close-out. Production ran close to the estimate; tests ran about 3 times it, and the close-out about doubled the doc lines.
 
 **Acceptance Criteria:**
 
-- [ ] Archived-list tasks marked and not actionable; contact page links a list task to its list.
+- [x] Archived-list tasks marked and not actionable; contact page links a list task to its list.
+
+**What landed:**
+- **`components/tasks/TaskListLabel.tsx`**:
+  - Draws *"On ‹list›"* linking `/tasks/{id}`, 44px tall on phones.
+  - Adds an outline *Archived* badge when the list is archived, as the canvas *Journal page with an associated list* artboard marks one.
+  - `DashboardTaskRow`'s own "On ‹list›" line is now this component, so three surfaces share one line.
+- **Journal page (`JournalTaskRow`)**:
+  - A task on a list names its list with `TaskListLabel`.
+  - On an archived list the row does not mount `JournalTaskActions`, so it has no status, Reschedule, Remove mention, details panel or Delete. The backend refuses each of those with `TASK_LIST_ARCHIVED`.
+  - The flag, icon, status badge and History disclosure stay.
+  - The History trigger is now 44px tall on phones. It is the row's one control there, and ITER21-001 had recorded it as 28px, found but not fixed.
+- **`TaskRow`** already withheld the details trigger on `readOnly` rows (Phase 13), pinned by `TaskRow.test.tsx` › *offers no task details*. Nothing changed there.
+- **Contact page (`ActivityItem`)**:
+  - A task entry carrying `task_list` draws `TaskListLabel` under its description.
+  - `HistoryAttributes.task_list?: TaskListRef | null` types the field the contact history endpoint already sent.
+  - The label is the entry's one link, and the entry stays read-only.
+- **Sidebar (`useActiveLinkCheck`)**: `/tasks/archived` marks *All lists* as current, as the canvas *Archived lists* artboard draws it. This settles the Phase 8 note no phase had decided.
+- **Design sync**: `previews/ActivityItem.tsx` gains *ListTaskRecord* and *ArchivedListTaskRecord*.
+  - `prepare.mjs` cannot run in a fresh worktree, because `.ds-sync/` is only created by a sync.
+  - **A `/design-sync` run is needed** to republish.
+- No backend, MCP or projection change. The journal listing, the single read and contact history already carried `task_list.archived`.
+
+**Tests:**
+- **Unit / RTL:**
+  - `TaskListLabel.test.tsx`: name, href, and *Archived* only when archived.
+  - `JournalTaskRow.test.tsx` › *a task on a list*:
+    - the label;
+    - none on a journal-only task;
+    - on an archived list: *Archived*, no *Task actions* group, and no Done, Cancel, Reschedule, Remove, Task details or Delete;
+    - status, flag and icon kept, and History still opens.
+  - `ActivityFeed.test.tsx` › *a task on a list*: the list is the entry's only link, *Archived* is shown, and there is still no action.
+  - `useActiveLinkCheck.test.ts`: `/tasks/archived` marks *All lists*; `/tasks/12` does not.
+  - The `DashboardTaskRow` tests pass unchanged after the extraction.
+- **Integration (backend):** `test_task_endpoints.py` › `test_a_journals_tasks_keep_a_task_on_an_archived_list_marked_archived`, parametrised over `due` and `created`, checks that the journal listing keeps an archived list's task on the journal it is due in and on the one it was created in, with `task_list.archived` true. It is a regression guard: it passed with no production change.
+- **E2E** (Firefox and Mobile Chrome; new tests at `--repeat-each 4`):
+  - `journal-tasks.spec.ts` › *a task on an archived list*: *Archived*, no actions or details, History opens, the list link and History are 44px, there is no sideways scroll at 390px, and following the link reaches the list. The *list task due here* test now also checks the list link.
+  - `task-activity-history.spec.ts` › *a list task on a contact's history…*: the list link; then archive and reload, after which the entry shows *Archived*, with one link and only the provenance button. Its 44px link and the entry fit a 390px phone.
+  - `task-lists.spec.ts` › *Sidebar Tasks section* › *marks All lists on the archived lists page*.
+- **Gates run locally on the top of the stack:**
+  - `pnpm quality:check` (0 errors) and the full Jest suite;
+  - backend ruff, mypy and unit tests (6,517);
+  - the full backend integration suite (5,647 passed, 7 skipped, run in 14 chunks);
+  - the full Playwright suite on both projects (984 passed, 0 failed, 43 skipped by the suite's own skips);
+  - pre-commit on each layer.
+
+**Decisions:**
+- **User decision in plan review (OQ1 → A):** tick ITER21-002's sub-iteration acceptance criteria here, with a caveat on the 390px line.
+- **The whole action group is withheld,** not disabled control by control. Nothing in it can succeed, and the row keeps its status as a badge.
+- **Journal rows name a list task's list whether or not the list is archived.** An *Archived* mark with no link would leave the user no way to reach the list and unarchive it.
+- **The contact feed labels every entry with the task's *current* list,** as the backend stamps it, so older entries name the same list. The label answers "where can this be acted on now".
+- **The contact E2E checks the entry fits a phone, not the whole page.** A long contact name already overflows the contact page header at 390px (found, not fixed; below). It also leaves following the link to the journal E2E, because the feed settling after a reload moved the link under the click.
+
+**ITER21-002 close-out (the last phase's check for anything missed):**
+- **Every sub-iteration criterion is delivered**, and all are now ticked above.
+  - Evidence:
+    - sidebar: `SidebarTaskLists.tsx`;
+    - `/tasks`: `TaskListCard.tsx`;
+    - archived page: `ArchivedTaskLists.tsx`;
+    - list page: `TaskRow.tsx`, `TaskListCompletedTasks.tsx`, `TaskListActions.tsx`;
+    - details: `TaskDetailsSheet.tsx`;
+    - E2E: `task-lists.spec.ts`.
+  - The 390px line carries Phase 13's caveat: the breadcrumb and *Show more* were not phone-checked.
+- **Every note addressed to an ITER21-002 phase** was handled or superseded by a recorded decision. Phase 8's question about *All lists* on the archived page was answered here.
+- **The spec items this sub-iteration does not deliver have owners:**
+  - associated journal: ITER21-005;
+  - templates: ITER21-007;
+  - dashboard and daily-summary exclusion: ITER21-004;
+  - search: ITER21-008;
+  - recurrence: ITER21-006.
+- **Left as recorded by earlier phases:**
+  - the list header icon's screen-reader name (Phase 2);
+  - the unarchive vs *Show more* race (Phase 13);
+  - one row component for all surfaces (Phase 18 user decision).
+- **Found, not fixed:** a contact's long unbroken name overflows the contact page header at 390px. It is the contacts surface, not this sub-iteration's, and belongs with a contacts layout fix.
+
+**Notes for later phases:**
+- *ITER21-004:* the journal list's "N due" badge counts tasks on archived lists (`_COUNT_DUE_BY_JOURNAL`, `task_repository.py`). The spec names only the dashboard, the daily summary and search for hiding them, so decide there whether this count should too, together with the *Overdue* badge and red accent an archived list's overdue task still shows on a journal row, where it cannot be acted on.
+- *ITER21-005 Phase 5:* `TaskListLabel` with its *Archived* badge is there for an archived list on its associated journal's page.
 
 ---
 

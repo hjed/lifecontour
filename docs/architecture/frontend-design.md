@@ -2138,7 +2138,10 @@ because both render `SidebarContent`.
   visible count is `aria-hidden`, the icon is decoration with a blank slot
   when the list has none, and a long name truncates. The current list carries
   `aria-current="page"`. *All lists* matches `/tasks` exactly, so on a list's
-  page only its own entry is current.
+  page only its own entry is current. The archived lists page
+  (`/tasks/archived`), reached from the overview, marks *All lists* too, as the
+  canvas *Archived lists* artboard draws it; an archived list's own page marks
+  nothing, since archived lists have no entry.
 - **Loading and failure** follow the tag trees: a disabled "Loading lists..."
   row, and nothing at all when the listing fails. *All lists* still reaches
   the overview, which says why.
