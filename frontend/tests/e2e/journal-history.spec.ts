@@ -64,6 +64,14 @@ async function waitForHistoryEntries(
   }).toPass({ timeout: 30000 });
 }
 
+/**
+ * The tag rename and delete tests go through the desktop sidebar. A phone
+ * reaches the same Edit Tag dialog from the Journals Tags sheet, which
+ * mobile-navigation.spec.ts covers, and the feed does not depend on the width.
+ */
+const SIDEBAR_ONLY =
+  'A phone has no sidebar; mobile-navigation.spec.ts drives its Tags sheets';
+
 test.describe('Journal Activity History', () => {
   // Note: the Activity Feed's rendering — heading, empty state, provenance
   // triggers for every source (ui/mcp/strava/…), and their labels — is
@@ -318,7 +326,9 @@ test.describe('Journal Activity History', () => {
   test('records a tag rename in the journal activity feed', async ({
     authenticatedPage: page,
     testCleanup,
+    isMobile,
   }) => {
+    test.skip(isMobile, SIDEBAR_ONLY);
     const dataManager = new TestDataManager(page);
     // Registered before anything is created — see the assignment test above.
     testCleanup(async () => await dataManager.cleanup());
@@ -395,7 +405,9 @@ test.describe('Journal Activity History', () => {
   test('records a tag deletion in the journal activity feed', async ({
     authenticatedPage: page,
     testCleanup,
+    isMobile,
   }) => {
+    test.skip(isMobile, SIDEBAR_ONLY);
     const dataManager = new TestDataManager(page);
     // Registered before anything is created — see the assignment test above. The
     // tag is destroyed by the test itself; cleanup tolerates the resulting 404.

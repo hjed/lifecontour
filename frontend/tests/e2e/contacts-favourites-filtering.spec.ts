@@ -75,22 +75,11 @@ test.describe('Contact Favourites and Filtering', () => {
       authenticatedPage,
       isMobile,
     }) => {
-      // Navigate to contacts page
+      // A phone reaches Favourites from More, covered in
+      // mobile-navigation.spec.ts.
+      test.skip(isMobile, 'A phone has no sidebar');
       await authenticatedPage.goto('/contacts');
       await expect(authenticatedPage).toHaveTitle(APP_TITLE_PATTERN);
-
-      // Navigate to favourites via sidebar
-      // Look for favourites link in sidebar and click it
-      if (isMobile) {
-        const hamburgerButton = authenticatedPage
-          .locator(
-            'button[aria-label*="menu"], button[aria-label*="navigation"]'
-          )
-          .first();
-        if (await hamburgerButton.isVisible()) {
-          await hamburgerButton.click();
-        }
-      }
 
       const favouritesLink = authenticatedPage
         .locator('a[href="/contacts/favourites"]:visible')

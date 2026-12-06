@@ -51,13 +51,7 @@ function listRefetchedAfter(
   });
 }
 
-/**
- * The contact tag row in whichever copy of the sidebar is on screen.
- *
- * On mobile both the CSS-hidden desktop sidebar and the Sheet are in the DOM,
- * so an unscoped test id matches twice. A role-based locator only matches what
- * is in the accessibility tree, which is the visible copy.
- */
+/** The contact tag row in the sidebar's Contacts group. */
 function contactTagLink(page: Page, tagId: string) {
   return page
     .getByRole('group', { name: 'Contacts' })
@@ -85,7 +79,18 @@ async function openEditDialogForContactTag(page: Page, tagId: string) {
   return dialog;
 }
 
+/**
+ * Tag management through the desktop sidebar. A phone has no sidebar: the same
+ * flows run through each section's Tags sheet in `mobile-navigation.spec.ts`.
+ * Keep the two in step (see "Tag management E2E has two homes" in
+ * docs/architecture/testing-strategy.md).
+ */
 test.describe('Sidebar Tag Management', () => {
+  test.skip(
+    ({ isMobile }) => isMobile,
+    'A phone has no sidebar; mobile-navigation.spec.ts drives its Tags sheets'
+  );
+
   test('can create a new tag from the sidebar', async ({
     authenticatedPage: page,
     testCleanup,
@@ -119,10 +124,6 @@ test.describe('Sidebar Tag Management', () => {
 
     // Verify Toast appears
     await expect(page.getByText('Tag created successfully')).toBeVisible();
-
-    // On mobile the Sheet may have closed after the dialog interaction,
-    // so re-open the sidebar before checking for the new tag link.
-    await ensureSidebarOpen(page);
 
     // Verify tag appears in sidebar (may require React Query refetch + re-render)
     const tagLink = page.getByRole('link', {
@@ -173,9 +174,6 @@ test.describe('Sidebar Tag Management', () => {
     // Verify toast
     await expect(page.getByText('Tag updated successfully')).toBeVisible();
 
-    // Re-open sidebar on mobile to verify updated tag
-    await ensureSidebarOpen(page);
-
     // Verify updated tag appears in sidebar
     await expect(
       page.getByRole('link', { name: newTagName, exact: true })
@@ -208,8 +206,7 @@ test.describe('Sidebar Tag Management', () => {
     await page.goto(`/contacts?tag=${tag.id}`);
 
     // The tagged contact is on the list before anything is deleted, which is
-    // what gives the refetch assertion below something to be about. Checked
-    // before the sidebar is opened so the mobile Sheet cannot cover the card.
+    // what gives the refetch assertion below something to be about.
     await expect(
       page.getByTestId(`contact-${contact.id}`).getByTestId(`tag-${tagName}`)
     ).toBeVisible();
@@ -246,8 +243,6 @@ test.describe('Sidebar Tag Management', () => {
       timeout: 15000,
     });
 
-    // The mobile Sheet can close over the dialog interaction.
-    await ensureSidebarOpen(page);
     await expect(contactTagLink(page, tag.id)).toHaveCount(0, {
       timeout: 15000,
     });
@@ -403,7 +398,7 @@ test.describe('Sidebar Tag Management', () => {
   /**
    * Journal tags are a separate namespace with their own sidebar section,
    * endpoints and dialogs, but the management experience must match the contact
-   * tests above — including on the mobile Sheet.
+   * tests above.
    */
   test.describe('Journal Tags', () => {
     /**
@@ -417,13 +412,6 @@ test.describe('Sidebar Tag Management', () => {
       return d.toISOString();
     }
 
-    /**
-     * The Journals section's content, scoped by its accessible group name.
-     *
-     * On mobile both the CSS-hidden desktop sidebar and the Sheet are in the
-     * DOM, so an unscoped test id matches twice. A role-based locator only
-     * matches what is in the accessibility tree, which is the visible copy.
-     */
     /** The journal-query half of the invalidation a tag mutation promises. */
     function journalsRefetchedAfter(
       page: Page,
@@ -478,9 +466,6 @@ test.describe('Sidebar Tag Management', () => {
 
       await expect(dialog).toBeHidden();
       await expect(page.getByText('Tag created successfully')).toBeVisible();
-
-      // The mobile Sheet can close over the dialog interaction.
-      await ensureSidebarOpen(page, 'Journals');
 
       const newTagLink = journalSection(page).getByTestId(
         `nav-link-journal-tag-${createdTagId}`
@@ -634,8 +619,7 @@ test.describe('Sidebar Tag Management', () => {
       await expect(page.getByTestId('journals-list-ready')).toBeVisible();
 
       // The tagged journal is on the list before anything is deleted, which is
-      // what gives the refetch assertion below something to be about. Checked
-      // before the sidebar is opened so the mobile Sheet cannot cover it.
+      // what gives the refetch assertion below something to be about.
       await expect(
         page.getByTestId(`journal-${journal.id}`).getByTestId(`tag-${tag.name}`)
       ).toBeVisible();
@@ -671,8 +655,6 @@ test.describe('Sidebar Tag Management', () => {
         page.getByTestId(`journal-${journal.id}`).getByTestId(`tag-${tag.name}`)
       ).toHaveCount(0, { timeout: 15000 });
 
-      // The mobile Sheet can close over the dialog interaction.
-      await ensureSidebarOpen(page, 'Journals');
       await expect(journalTagLink(page, tag.id)).toHaveCount(0, {
         timeout: 15000,
       });
@@ -711,8 +693,7 @@ test.describe('Sidebar Tag Management', () => {
       await expect(page.getByTestId('journals-list-ready')).toBeVisible();
 
       // The source-tagged journal is on the list before the merge, which is what
-      // gives the refetch assertion below something to be about. Checked before
-      // the sidebar is opened so the mobile Sheet cannot cover the row.
+      // gives the refetch assertion below something to be about.
       await expect(
         page
           .getByTestId(`journal-${journal.id}`)

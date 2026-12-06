@@ -72,7 +72,6 @@ import {
 import { waitForContactSearchIndexing } from './utils/test-helpers';
 import { waitForHistoryEntry } from './utils/history';
 import { chooseDueJournal } from './utils/retarget-dialog';
-import { openNavigationSheet } from './utils/navigation-sheet';
 
 /**
  * Task lists in the web app: the Tasks overview, `/tasks`, and the list page,
@@ -1917,67 +1916,6 @@ test.describe('Sidebar Tasks section', () => {
       );
     });
   });
-
-  test.describe('on a phone', () => {
-    test.use({ viewport: { width: 390, height: 844 } });
-
-    test('the navigation sheet reaches a list in one more tap, and fits', async ({
-      authenticatedPage: page,
-      testCleanup,
-    }) => {
-      const data = new TestDataManager(page);
-      testCleanup(async () => await data.cleanup());
-      const list = await data.createTaskList(unique('Packing'), {
-        icon: 'tent',
-      });
-
-      await page.goto('/journals');
-      const sheet = await openNavigationSheet(page);
-      await waitForSidebarSettled(sheet);
-      const section = sidebarTasksSection(sheet);
-      const entry = sidebarListLink(section, list.name);
-      await expect(entry).toBeVisible();
-      await expectNoHorizontalScroll(page);
-      await expectTouchTarget(
-        sheet.getByRole('button', { name: 'Tasks', exact: true }),
-        { retry: true }
-      );
-      await expectTouchTarget(
-        section.getByRole('link', { name: 'All lists' }),
-        { retry: true }
-      );
-      await expectTouchTarget(entry, { retry: true });
-
-      await entry.click();
-      await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
-      await expect(sheet).toBeHidden();
-      await expect(openTasksRegion(page)).toBeVisible();
-    });
-
-    test('creates a list from the sheet, and the list page is usable', async ({
-      authenticatedPage: page,
-      testCleanup,
-    }) => {
-      const data = new TestDataManager(page);
-      testCleanup(async () => await data.cleanup());
-      const name = unique('Hut trip');
-
-      await page.goto('/journals');
-      const sheet = await openNavigationSheet(page);
-      await waitForSidebarSettled(sheet);
-      const section = sidebarTasksSection(sheet);
-      await expectTouchTarget(
-        section.getByRole('button', { name: 'New list' }),
-        { retry: true }
-      );
-      const listId = await createListFromSidebar(page, data, section, name);
-
-      await expect(page).toHaveURL(new RegExp(`/tasks/${listId}$`));
-      await expect(sheet).toBeHidden();
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-      await addTask(page, unique('Stove fuel'));
-    });
-  });
 });
 
 test.describe('Deleting a list from its header', () => {
@@ -2558,7 +2496,7 @@ test.describe('Reordering lists', () => {
   test.describe('on a phone', () => {
     test.use({ viewport: { width: 390, height: 844 } });
 
-    test('moves a list up by keyboard, and the sheet follows', async ({
+    test('moves a list up by keyboard', async ({
       authenticatedPage: page,
       testCleanup,
     }) => {
@@ -2583,12 +2521,6 @@ test.describe('Reordering lists', () => {
       await expect(reorderHandle(page, second.name)).toBeFocused();
       expect(await overviewOrderOf(page, ids)).toEqual([second.id, first.id]);
       await expectOrderAfterReload(page, [second.id, first.id]);
-
-      const sheet = await openNavigationSheet(page);
-      await waitForSidebarSettled(sheet);
-      await expect
-        .poll(() => sidebarOrderOf(sidebarTasksSection(sheet), ids))
-        .toEqual([second.id, first.id]);
     });
 
     test('leaves the order alone when a keyboard move is cancelled', async ({
