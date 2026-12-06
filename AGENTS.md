@@ -117,6 +117,7 @@ if (tagCount > 0) {
 - **Real Database Testing**: Use Docker PostgreSQL for integration tests
 - **Accessibility**: ARIA attributes, keyboard navigation, screen reader support
 - **Debugging**: E2E tests should not pollute standard output. Use standard `console.debug()` for detailed logging during local debugging instead of console.log.
+- **Tag management E2E has two homes**: the desktop sidebar (`sidebar-tag-management.spec.ts`, desktop only) and each section's phone Tags sheet (`mobile-navigation.spec.ts`, phone only). When you add or change a tag-management flow in one, add or update its counterpart in the other in the same PR. See [Testing Strategy → Tag management E2E has two homes](docs/architecture/testing-strategy.md#tag-management-e2e-has-two-homes) for the mapping.
 ## Code Quality Checks
 
 **Always run quality checks before completing any task:**

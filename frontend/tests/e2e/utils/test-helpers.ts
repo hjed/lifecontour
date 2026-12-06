@@ -537,34 +537,11 @@ export class SidebarTestHelpers {
   constructor(private readonly page: Page) {}
 
   /**
-   * Wait for sidebar to load.
+   * Wait for the desktop sidebar to load. A phone has no sidebar: its
+   * navigation is the tab bar, covered in mobile-navigation.spec.ts.
    */
   async waitForSidebar(): Promise<void> {
-    const isMobile =
-      this.page.viewportSize()?.width && this.page.viewportSize()!.width < 768;
-    if (isMobile) {
-      const hamburgerButton = this.page.getByTestId('mobile-nav-trigger');
-      // Click the hamburger only if the Sheet isn't already open. Gate on the
-      // trigger's `aria-expanded`, which Radix flips synchronously, rather than
-      // on the nav's visibility: the Sheet slides in over 500ms, so a one-shot
-      // visibility check taken mid-animation reports "closed" for a Sheet that
-      // is already open, and clicking again would toggle it shut.
-      const isSheetOpen =
-        (await hamburgerButton.getAttribute('aria-expanded')) === 'true';
-      if (!isSheetOpen) {
-        await hamburgerButton.click();
-      }
-
-      await expect(async () => {
-        const isVisible = this.page.locator('nav[role="navigation"]').last();
-        await expect(isVisible).toBeVisible();
-      }).toPass({ timeout: 5000 });
-    } else {
-      await expect(async () => {
-        const isVisible = this.page.getByTestId('sidebar');
-        await expect(isVisible).toBeVisible();
-      }).toPass({ timeout: 5000 });
-    }
+    await expect(this.page.getByTestId('sidebar')).toBeVisible();
   }
 
   /**
@@ -622,50 +599,6 @@ export class SidebarTestHelpers {
 
     // Explicitly assert we reached the expected page
     await expect(this.page).toHaveURL(/\/contacts\/favourites/);
-  }
-
-  /**
-   * Test mobile sidebar responsiveness.
-   */
-  async testMobileSidebar(): Promise<void> {
-    const responsive = new ResponsiveHelpers(this.page);
-    await responsive.setMobileViewport();
-
-    const hamburgerButton = this.page.locator(
-      'button[aria-label*="menu"], button[aria-label*="navigation"]'
-    );
-
-    // Hamburger MUST be visible on mobile viewport
-    await expect(hamburgerButton.first()).toBeVisible();
-
-    // Try to open mobile menu
-    await hamburgerButton.first().click();
-
-    // Mobile navigation should now be visible (as a sheet/modal)
-    const mobileNav = this.page
-      .locator('[role="dialog"]')
-      .or(this.page.getByText('Navigation'));
-    await expect(mobileNav.first()).toBeVisible();
-  }
-
-  /**
-   * Test that sidebar loads and has proper structure.
-   */
-  async testSidebarStructure(): Promise<void> {
-    await this.waitForSidebar();
-
-    const isMobile =
-      this.page.viewportSize()?.width && this.page.viewportSize()!.width < 768;
-
-    if (isMobile) {
-      const visibleSidebar = this.page
-        .locator('nav[role="navigation"]:visible')
-        .last();
-      await expect(visibleSidebar).toBeVisible();
-    } else {
-      const visibleSidebar = this.page.getByTestId('sidebar');
-      await expect(visibleSidebar).toBeVisible();
-    }
   }
 
   /**

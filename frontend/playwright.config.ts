@@ -131,7 +131,7 @@ export default defineConfig({
         ...devices['Pixel 7'],
         timezoneId: 'UTC',
         storageState: AUTH_FILE,
-        // Mobile viewport interactions (hamburger menus, touch targets) need
+        // Mobile viewport interactions (sheets, touch targets) need
         // slightly longer action timeouts than desktop browsers.
         // Decouple from global retries to prevent worker OAuth retry cascades
         actionTimeout: 30000,

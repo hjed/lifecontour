@@ -1,43 +1,18 @@
 /**
- * Shared helpers for driving the sidebar tag trees in E2E tests.
+ * Shared helpers for driving the desktop sidebar's tag trees in E2E tests.
  *
  * Extracted from `sidebar-tag-management.spec.ts` when `journal-history.spec.ts`
  * needed to rename a tag through the same real UI to assert the resulting
- * activity-feed entry. Both specs open the sidebar and the per-tag management
- * dialog identically, so the gesture retries and the mobile-Sheet handling live
- * here once rather than being copied per spec.
+ * activity-feed entry. A phone has no sidebar: its tag trees are the section
+ * Tags sheets, driven by `tags-sheet.ts`.
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
 
 const ARIA_EXPANDED = 'aria-expanded';
 
-/**
- * Ensure the sidebar is visible and the given section is expanded.
- * On mobile viewports, this opens the hamburger Sheet first.
- */
+/** Ensure the desktop sidebar's given section is expanded. */
 export async function ensureSidebarOpen(page: Page, section = 'Contacts') {
-  const isMobile =
-    page.viewportSize()?.width && page.viewportSize()!.width < 768;
-  if (isMobile) {
-    const mobileTrigger = page.getByTestId('mobile-nav-trigger');
-    // Gate on the trigger's `aria-expanded`, which Radix flips synchronously,
-    // rather than on the heading's visibility: the Sheet slides in over 500ms,
-    // so a one-shot visibility check taken mid-animation reports "closed" for a
-    // Sheet that is already open, and the resulting second click is swallowed by
-    // the open Sheet's overlay.
-    const isSheetOpen =
-      (await mobileTrigger.getAttribute(ARIA_EXPANDED)) === 'true';
-    if (!isSheetOpen) {
-      await mobileTrigger.click();
-    }
-    // Auto-retrying, so it waits out the slide-in either way.
-    await expect(
-      page.getByRole('heading', { name: 'Navigation' })
-    ).toBeVisible();
-  }
-
-  // Expand the requested section if collapsed
   const sectionHeader = page.getByRole('button', { name: section });
   await expect(sectionHeader).toBeVisible();
   const isExpanded = await sectionHeader.getAttribute(ARIA_EXPANDED);
