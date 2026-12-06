@@ -82,8 +82,8 @@ test.describe('Contact Favourites and Filtering', () => {
       await expect(authenticatedPage).toHaveTitle(APP_TITLE_PATTERN);
 
       const favouritesLink = authenticatedPage
-        .locator('a[href="/contacts/favourites"]:visible')
-        .first();
+        .getByRole('navigation', { name: 'Main navigation' })
+        .getByRole('link', { name: 'Favourites' });
       await expect(favouritesLink).toBeVisible();
       await favouritesLink.click();
 

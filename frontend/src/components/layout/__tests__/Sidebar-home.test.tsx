@@ -14,9 +14,9 @@
  * reader users most of all.
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { usePathname } from 'next/navigation';
-import { DesktopSidebar, MobileSidebar } from '../Sidebar';
+import { DesktopSidebar } from '../Sidebar';
 import { useTags } from '@/lib/api/contacts';
 
 jest.mock('next/navigation', () => ({
@@ -135,22 +135,5 @@ describe('Sidebar — the home dashboard entry', () => {
       'aria-current',
       'page'
     );
-  });
-
-  it('is reachable from the mobile navigation and closes it on use', async () => {
-    mockUsePathname.mockReturnValue('/contacts');
-    render(<MobileSidebar />);
-
-    fireEvent.click(screen.getByTestId('mobile-nav-trigger'));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('nav-link-home')).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByTestId('nav-link-home'));
-
-    await waitFor(() => {
-      expect(screen.queryByTestId('nav-link-home')).not.toBeInTheDocument();
-    });
   });
 });

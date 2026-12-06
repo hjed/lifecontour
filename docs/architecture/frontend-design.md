@@ -204,18 +204,17 @@ The top bar's **New** button (`components/layout/new-dialog/`) opens one dialog 
 
 ### The Mobile Tab Bar
 
-Below `md`, signed-in pages get a fixed bottom tab bar (`components/layout/bottom-tab-bar/`), mounted once in `app/layout.tsx` after `<main>`. The desktop keeps the sidebar.
+Below `md`, signed-in pages get a fixed bottom tab bar (`components/layout/bottom-tab-bar/`), mounted once in `app/layout.tsx` after `<main>`. The desktop keeps the sidebar. A phone has no sidebar and the header has no menu button: the tab bar, each section's Tags control and the More page are the whole of phone navigation (the hamburger sheet that used to hold the sidebar went in ITER21-003 Phase 10).
 
 - **One registry.** `BOTTOM_TABS` (`tabs.ts`) lists the tabs in bar order: Home, Journals, Tasks, Contacts and More. Each entry is a `BottomTab`: an id, label, icon and `href`, every one a link. A further top-level section, such as notes, is one more entry; More (`/more`) is the overflow.
 - **Current section.** `activeTabId(pathname)` names the current section. Its tab gets `aria-current="page"` on the section's own root and `aria-current="true"` on a page inside it, because on a journal's page the tab marks the section, not the page. Home matches `/` only. Every other tab matches its own path or anything under it, so `/journals/42` is Journals but `/journalsx` is nothing. The match is `isInSection` (`lib/is-in-section.ts`), which the sidebar's links share. An entry's optional `alsoCovers` lists pages outside its `href` that only it leads to on a phone: More covers `/settings` and `/integrations`, so they mark More. Any other page marks no tab. The mark is the primary colour, heavier text and an indicator line, so colour is not the only cue.
-- **More is a page** (`app/more/`, `components/layout/more/`). `MoreMenu` shows an account card linking to Settings, groups of destinations with no tab of their own and a **Dark theme** switch. A row (`MoreDestination`) is a link or a sheet: Journal tags and Contact tags open the section's own tag sheet in place, through the sheet's `trigger` prop, so a tag is two taps from More. `MoreMenu` takes its groups as a prop; the route (`app/more/more-groups.tsx`) binds the feature sheets, which keeps `MoreMenu` design-system chrome. The header's hamburger still opens the navigation sheet until ITER21-003 Phase 10.
+- **More is a page** (`app/more/`, `components/layout/more/`). `MoreMenu` shows an account card linking to Settings, groups of destinations with no tab of their own and a **Dark theme** switch. A row (`MoreDestination`) is a link or a sheet: Journal tags and Contact tags open the section's own tag sheet in place, through the sheet's `trigger` prop, so a tag is two taps from More. `MoreMenu` takes its groups as a prop; the route (`app/more/more-groups.tsx`) binds the feature sheets, which keeps `MoreMenu` design-system chrome.
 - **Light and dark mode have one owner**, `lib/theme/colour-mode.ts`: `setDarkMode` and `toggleDarkMode` set the `.dark` class on `<html>` and save the choice, and `useDarkMode` follows the class (a `MutationObserver` on it), so the header's toggle and More's switch cannot disagree.
 - **It never covers the end of a page.** The bar renders an `aria-hidden` in-flow spacer of its own height: 3.5rem of tabs, the 1px top border and the bottom safe area. However long a page is, its last control (a list's add row, the journal editor) can scroll clear of the bar.
 - **Safe areas.** The root `viewport` sets `viewportFit: 'cover'`, without which `env(safe-area-inset-*)` is always 0. Every surface that then reaches the screen edge pads for the insets:
   - the tab bar: bottom and sides;
   - the body wrapper (header and main): sides;
   - `DesktopSidebar`, which a phone in landscape can reach at `md`: left and bottom;
-  - the navigation sheet: left and bottom;
   - the New dialog's phone top sheet: every edge, since a long form reaches the bottom.
 
   Toasts are `top-right`, where sonner applies its own offsets.
@@ -235,7 +234,7 @@ Below the desktop breakpoint a section's tag tree is reached from its own page r
 
 - **One generic sheet.** `TagTreeSheet` (`components/layout/tag-tree/`) takes the namespace's labels, a `TagTreeState` (`loading`, `error` with a retry, or `ready` with the tree), the `TagTreeOptions` the sidebar uses, and a create dialog. `JournalTagsSheet` (`components/journals/`) binds journal tags to it, and `ContactTagsSheet` (`components/contacts/`) binds contact tags; `useTagTreeState` turns either section's tag listing query into the sheet's state. Contact **New tag** creates a root tag, as the desktop sidebar does; a tag is moved through Edit Tag's Parent Tag.
 - **Tap to filter.** Each tag links to its list filtered by it (`/journals?tag=<id>`, `/contacts?tag=<id>`), marked `aria-current="page"` when it is the tag being viewed, and choosing one closes the sheet. **New tag** opens the namespace's create dialog over the sheet, which stays open beneath it.
-- **Press and hold to manage.** Each row carries the sidebar's own management menu (`JournalTagContextMenu` or the contacts `TagContextMenu`, both bindings of `TagRowContextMenu` in `components/shared/`), so rename, move (Parent Tag) and delete use the same Edit Tag dialog as the desktop. Radix's context-menu trigger opens on a 700ms touch press as well as a right-click or the keyboard's context-menu key; the sheet's description says so.
+- **Press and hold to manage.** Each row carries the sidebar's own management menu (`JournalTagContextMenu` or the contacts `TagContextMenu`, both bindings of `TagRowContextMenu` in `components/shared/`), so rename, move (Parent Tag), merge and delete use the same Edit Tag dialog as the desktop. Radix's context-menu trigger opens on a 700ms touch press as well as a right-click or the keyboard's context-menu key; the sheet's description says so.
 - **Focus comes back.** `TagFormDialog` is controlled, with no `DialogTrigger` for Radix to refocus, so it returns focus to whatever opened it (New tag, Create Tag) through `useReturnFocus`. A dialog opened from a tag's context menu takes `returnFocusTo`, pointing at the tag's row link, as the fallback: the menu item is gone by the time the dialog closes.
 - **Phone fit.** The trigger, the close button, every chevron and link, New tag, both Edit Tag menu items and the tag dialog's actions are at least 44px. The sheet pads for the bottom and side safe areas and scrolls its tree within 85% of the viewport height. A dialog's grid children carry `min-w-0` so a wide row inside (the Edit Tag dialog's Merge row) cannot widen the dialog past a phone.
 - **Testing.** `tests/e2e/utils/tags-sheet.ts` opens a section's sheet and presses and holds a tag through Chromium's touch input (`Input.dispatchTouchEvent`), since Playwright's `tap()` lifts at once. While the sheet is open Radix hides the page from the accessibility tree, so the trigger is found by its test id. Each helper takes a `TagsSheetSection` (path, labels, test ids, tags API, and how to create its tags and tagged items), and `mobile-navigation.spec.ts` runs the phone sheet tests once per entry in `TAGS_SHEET_SECTIONS`.
@@ -2095,8 +2094,8 @@ breadcrumb, `TaskListBreadcrumb name="Archived lists"`: Home › Tasks ›
 ### The Sidebar Tasks Section
 
 The sidebar's **Tasks** section (ITER21-002 Phase 8) sits between Journals and
-Integrations, in the desktop rail and in the phone navigation sheet alike,
-because both render `SidebarContent`.
+Integrations in the desktop rail. A phone reaches its lists through the Tasks
+tab and the `/tasks` overview instead.
 
 - **What it holds.** *All lists* (`/tasks`), then `SidebarTaskLists`
   (`components/layout/`): one entry per active list in the user's order,
@@ -2125,19 +2124,11 @@ because both render `SidebarContent`.
 - **Loading and failure** follow the tag trees: a disabled "Loading lists..."
   row, and nothing at all when the listing fails. *All lists* still reaches
   the overview, which says why.
-- **On phones** the section's rows, every section header and the sections'
-  item links (`NavItemLink`) are at least 44px tall in the sheet
-  (`max-md:min-h-11`), and so are the tag trees' links and chevrons
-  (`max-md:min-h-11`, `max-md:size-11`). The sections' Create Tag buttons are
-  not yet. The desktop rail is unchanged.
 - **New list** opens `TaskListFormDialog` in create mode, as the overview's
   does. It is described by the section header (`aria-describedby`), as each
   section's Create Tag is, which tells it apart from the overview's *New list*
-  without changing its name. `onCreated` closes the form, then calls
-  `onNavigate` (which closes the phone sheet), then goes to the new list. The
-  form's close is in the same render as the sheet's, and the sheet's exit
-  animation keeps the form mounted while Radix releases its scroll lock; the
-  phone E2E adds a task on the new list to prove the page is usable.
+  without changing its name. `onCreated` closes the form, then goes to the new
+  list.
 - **Section content** is a slot: a section's `renderContent` renders after its
   items. It holds the contact and journal tag trees and the task lists.
 - **The tag tree is shared.** `TagTree` (`components/layout/tag-tree/`) renders

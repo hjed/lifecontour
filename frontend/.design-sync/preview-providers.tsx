@@ -4,7 +4,7 @@
  * Preview-only context harness for design-sync.
  *
  * The `ui/` primitives render standalone, but the shared app chrome (Header,
- * Sidebar, UserMenu, Breadcrumb, ActivityFeed) reads from contexts that only
+ * DesktopSidebar, UserMenu, Breadcrumb, ActivityFeed) reads from contexts that only
  * exist inside a running Next.js app: the App Router, TanStack Query, and the
  * app's own AuthProvider / SidebarProvider. Outside those, `useSearchParams()`
  * and `usePathname()` return null and `useRouter()` throws.

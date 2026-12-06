@@ -4,7 +4,7 @@
 
 import { screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { Sidebar } from '../Sidebar';
+import { DesktopSidebar } from '../Sidebar';
 import { useTags } from '@/lib/api/contacts';
 import { TagListResponse } from '@/types/contacts';
 import { renderWithProviders } from '@/test-utils';
@@ -75,7 +75,7 @@ describe('Sidebar - Dynamic Tags', () => {
       error: null,
     } as never);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
 
     // Check that tag names appear as navigation items (alphabetically sorted)
     expect(screen.getByText('Family')).toBeInTheDocument();
@@ -130,7 +130,7 @@ describe('Sidebar - Dynamic Tags', () => {
       error: null,
     } as never);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
 
     // Parent tag should be visible
     expect(screen.getByText('Work')).toBeInTheDocument();
@@ -178,7 +178,7 @@ describe('Sidebar - Dynamic Tags', () => {
       error: null,
     } as never);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
 
     // Click expand toggle
     const expandButton = screen.getByTestId('tag-toggle-1');
@@ -215,7 +215,7 @@ describe('Sidebar - Dynamic Tags', () => {
       error: null,
     } as never);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
 
     expect(screen.getByText('Simple')).toBeInTheDocument();
     expect(screen.queryByTestId('tag-toggle-simple')).not.toBeInTheDocument();
@@ -228,7 +228,7 @@ describe('Sidebar - Dynamic Tags', () => {
       error: null,
     } as never);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
 
     // Should show loading placeholder or skeleton
     expect(screen.getByText('Loading tags...')).toBeInTheDocument();
@@ -241,7 +241,7 @@ describe('Sidebar - Dynamic Tags', () => {
       error: null,
     } as never);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
 
     // Should still show All and Favourites
     expect(screen.getByText('All')).toBeInTheDocument();
@@ -259,7 +259,7 @@ describe('Sidebar - Dynamic Tags', () => {
       error: new Error('Failed to load tags'),
     } as never);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
 
     // Should still show basic navigation
     expect(screen.getByText('All')).toBeInTheDocument();
@@ -290,7 +290,7 @@ describe('Sidebar - Dynamic Tags', () => {
       error: null,
     } as never);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
 
     expect(screen.getByTestId('tag-tree-container')).toBeInTheDocument();
   });

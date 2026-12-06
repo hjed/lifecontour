@@ -106,6 +106,11 @@ test.describe('Tab bar — phone', () => {
     const search = page.getByRole('combobox', { name: /global search/i });
     await search.click();
     await expect(search).toBeFocused();
+
+    // The tab bar replaced the header's navigation menu.
+    await expect(
+      page.getByRole('button', { name: 'Open navigation menu' })
+    ).toHaveCount(0);
   });
 
   test('reaches More in one tap, and a destination on it in two', async ({
