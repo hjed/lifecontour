@@ -449,5 +449,5 @@ Standalone notes — notes attached to neither a journal nor a contact — are f
 
 - Existing tasks need no migration of meaning: they are journal-only tasks.
 - The model change (relaxed anchoring, list membership, due date) comes first and is safe to ship alone; lists, recurrence and templates build on it.
-- Navigation work touches design-system components (`Header`, `Sidebar`, `MobileSidebar`) and any new bottom bar must be added to the design sync.
+- Navigation work touches design-system components (`Header`, `DesktopSidebar`, `BottomTabBar`) and any new bottom bar must be added to the design sync.
 - Each UI phase ships its own E2E coverage, on Firefox and Mobile Chrome; MCP ships with its matching API.

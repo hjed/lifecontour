@@ -38,81 +38,9 @@ test.describe('Sidebar Navigation', () => {
     });
   });
 
-  // Note: opening the mobile sheet from the trigger and closing it on
-  // navigation are unit-tested in Sidebar.test.tsx (MobileSidebar). The real
-  // trigger is also exercised by every Mobile Chrome test that navigates, and
-  // the responsive show/hide of trigger vs sidebar is asserted both ways by
-  // 'switches between desktop and mobile sidebar based on viewport' below.
-
-  test.describe('Responsive Behavior', () => {
-    test('switches between desktop and mobile sidebar based on viewport', async ({
-      authenticatedPage: page,
-    }) => {
-      // Start with desktop
-      await page.setViewportSize({ width: 1024, height: 768 });
-      await page.goto('/contacts');
-      await expect(page.getByTestId('sidebar')).toBeVisible();
-      await expect(page.getByTestId('mobile-nav-trigger')).toBeHidden();
-
-      // Switch to mobile
-      await page.setViewportSize({ width: 375, height: 667 });
-      await expect(page.getByTestId('sidebar')).toBeHidden();
-      await expect(page.getByTestId('mobile-nav-trigger')).toBeVisible();
-
-      // Switch back to desktop
-      await page.setViewportSize({ width: 1024, height: 768 });
-      await expect(page.getByTestId('sidebar')).toBeVisible();
-      await expect(page.getByTestId('mobile-nav-trigger')).toBeHidden();
-    });
-
-    test('maintains navigation state across viewport changes', async ({
-      authenticatedPage: page,
-    }) => {
-      // Start with desktop and expand journals. Inner steps use short
-      // timeouts so a pre-hydration click (dropped, no handler attached yet)
-      // retries instead of a single attempt consuming the whole toPass budget.
-      await page.setViewportSize({ width: 1024, height: 768 });
-      await page.goto('/contacts');
-      await expect(async () => {
-        const journalsBtn = page.getByRole('button', { name: /journals/i });
-        const expanded = await journalsBtn.getAttribute('aria-expanded', {
-          timeout: 2000,
-        });
-        if (expanded !== 'true') {
-          await journalsBtn.click({ timeout: 2000 });
-        }
-        await expect(
-          page.getByRole('link', { name: 'All Journals' })
-        ).toBeVisible({ timeout: 2000 });
-      }).toPass({ timeout: 30000 });
-
-      // Switch to mobile - wait for UI to stabilize after viewport change
-      await page.setViewportSize({ width: 375, height: 667 });
-      // Wait for desktop sidebar to hide and mobile nav trigger to appear
-      await expect(page.getByTestId('sidebar')).toBeHidden();
-      await expect(page.getByTestId('mobile-nav-trigger')).toBeVisible();
-      await expect(async () => {
-        // Only click the trigger if the mobile dialog is NOT already open.
-        // Clicking a toggle inside toPass() retries can close it on the
-        // next attempt, causing an infinite retry loop.
-        const dialogVisible = await page
-          .locator('[role="dialog"]')
-          .isVisible()
-          .catch(() => false);
-        if (!dialogVisible) {
-          await page.getByTestId('mobile-nav-trigger').click({ timeout: 2000 });
-        }
-        // Journals should still be expanded. Short inner timeouts keep a
-        // failed attempt from consuming the whole toPass budget.
-        await expect(
-          page.getByRole('button', { name: /journals/i })
-        ).toHaveAttribute('aria-expanded', 'true', { timeout: 2000 });
-        await expect(
-          page.getByRole('link', { name: 'All Journals' })
-        ).toBeVisible({ timeout: 2000 });
-      }).toPass({ timeout: 30000 });
-    });
-  });
+  // Note: a phone has no sidebar. Its navigation, the tab bar, is covered in
+  // mobile-navigation.spec.ts, including the desktop's lack of one ('Tab bar —
+  // desktop').
 
   test.describe('Accessibility', () => {
     // Note: static ARIA attributes (nav role/label, section-button aria-expanded
@@ -163,7 +91,7 @@ test.describe('Sidebar Navigation', () => {
       isMobile,
       testCleanup,
     }) => {
-      if (isMobile) test.skip();
+      test.skip(isMobile, 'A phone has no sidebar');
       const page = authenticatedPage;
       const testDataManager = new TestDataManager(page);
 
@@ -244,7 +172,7 @@ test.describe('Sidebar Navigation', () => {
       isMobile,
       testCleanup,
     }) => {
-      if (isMobile) test.skip();
+      test.skip(isMobile, 'A phone has no sidebar');
       const page = authenticatedPage;
       const dataManager = new TestDataManager(page);
 

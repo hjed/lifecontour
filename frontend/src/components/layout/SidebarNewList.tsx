@@ -14,19 +14,13 @@ interface SidebarNewListProps {
    * so the description says which one this is without changing its name.
    */
   readonly describedBy: string;
-  readonly onNavigate?: (() => void) | undefined;
 }
 
 /**
  * The Tasks section's *New list*: the list form in create mode, then the new
- * list. The form and the navigation sheet close in the same render; the
- * sheet's exit animation keeps the form mounted while Radix releases its
- * scroll lock.
+ * list.
  */
-export function SidebarNewList({
-  describedBy,
-  onNavigate,
-}: SidebarNewListProps) {
+export function SidebarNewList({ describedBy }: SidebarNewListProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
 
@@ -37,7 +31,7 @@ export function SidebarNewList({
         variant='ghost'
         size='sm'
         className={cn(
-          'text-muted-foreground h-auto w-full justify-start px-2 py-1.5 font-normal max-md:min-h-11',
+          'text-muted-foreground h-auto w-full justify-start px-2 py-1.5 font-normal',
           'hover:bg-accent hover:text-accent-foreground'
         )}
         onClick={() => setOpen(true)}
@@ -53,7 +47,6 @@ export function SidebarNewList({
           kind: 'create',
           onCreated: list => {
             setOpen(false);
-            onNavigate?.();
             router.push(`/tasks/${list.id}` as Route);
           },
         }}

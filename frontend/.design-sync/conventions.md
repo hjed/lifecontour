@@ -16,7 +16,7 @@ const { DesignSyncProvider, Card, CardHeader, CardTitle, Button } =
 
 The plain form primitives render fine without it, but anything with app chrome
 or portal behaviour needs it, and it costs nothing to always use it. It supplies
-the Next.js App Router context (`Header`, `Sidebar`, `BottomTabBar`, `Breadcrumb`, `UserMenu`
+the Next.js App Router context (`Header`, `DesktopSidebar`, `BottomTabBar`, `Breadcrumb`, `UserMenu`
 call `usePathname()` / `useSearchParams()` and **throw** without it), a
 TanStack Query client, `next-themes`, the app's auth context (previews render as
 a signed-in user), and `TooltipProvider` — so `Tooltip` works anywhere.

@@ -64,7 +64,9 @@ record and grade only what changed.
 ## Scope
 
 - Synced: `ui/` primitives plus shared app chrome (`layout/`, `navigation/`,
-  `auth/UserMenu`, `history/`, `shared/`). **51 primary components.**
+  `auth/UserMenu`, `history/`, `shared/`). **51 primary components**
+  (the entries of `componentSrcMap`, less the `DesignSyncProvider` entry;
+  `prepare.mjs` reports the same count for `index.d.ts`).
 - Deliberately excluded: the ~130 feature components under `journals/`,
   `contacts/`, `integrations/`, `settings/`, `search/` — app features bound to
   the API and React Query, not design-system parts.
@@ -77,10 +79,10 @@ record and grade only what changed.
   destination, and its API reads fail offline; the forms fall back to their
   empty defaults, and the list Select offers only New list…. `NewTaskPanel` reads `usePathname`, which the
   preview providers' mock router supplies.
-- The 43 in-scope files export **162** components (shadcn compounds ship all
-  their parts). All 162 are in the bundle and importable from `window.Lifecontour`; only
-  the 51 primaries get cards and `.d.ts` contracts, with parts composed into
-  their parent's preview.
+- The in-scope files export about 160 components (shadcn compounds ship all
+  their parts; `/design-sync` reports the exact count). All are in the bundle
+  and importable from `window.Lifecontour`; only the 51 primaries get cards and
+  `.d.ts` contracts, with parts composed into their parent's preview.
 
 ## The two generated inputs (`prepare.mjs`)
 
@@ -177,7 +179,7 @@ produced exactly one, from the local copy.
 wrapping every card, because the app chrome reads context that only exists inside
 a running Next app:
 
-- `Sidebar` → `useSearchParams()` (null outside the router, then `.get()` throws)
+- `DesktopSidebar` → `useSearchParams()` (null outside the router, then `.get()` throws)
   and `SidebarContext`
 - `Breadcrumb` → `usePathname()` (null, then `.split()` throws)
 - `Header`, `UserMenu` → `useAuth()`; `Header` also pulls in `GlobalSearch`,
@@ -194,8 +196,8 @@ through the session request the provider makes on mount, so the harness stubs
 `fetch` for `/api/auth/status` and returns a fixed preview user (Alex Taylor).
 It also answers the sidebar's task-lists listing
 (`/api/task-lists?archived=active`) with the four lists the canvas's _Sidebar
-with Tasks section_ artboard draws, so the `Sidebar`, `DesktopSidebar` and
-`MobileSidebar` cards show a populated Tasks section. Everything else falls
+with Tasks section_ artboard draws, so the `DesktopSidebar` card shows a
+populated Tasks section. Everything else falls
 through to the real `fetch`.
 
 ## Authoring preview cards — accumulated technique
@@ -359,8 +361,9 @@ moved, which is why `canary` is `null` and no `[SPOT_CHECK]` sheets appear.
 - `BottomTabBar` is `fixed` to the viewport and `md:hidden`, so its card is
   phone-width (420px) and wraps it in a transformed frame, which becomes the
   containing block for the fixed bar. Every tab, More included, is a link.
-  `NavigationSheet` (the hamburger's sheet) is exported from `Sidebar` but
-  composed into the `MobileSidebar` card rather than carded.
+  It replaced the header's hamburger and its navigation sheet, which ITER21-003
+  Phase 10 removed along with the `MobileSidebar` and `Sidebar` cards; the
+  `Header` card changed with it. Not yet published: run `/design-sync`.
 - `MoreMenu` is the phone's More page. It takes its groups as a prop because
   the app's groups bind the feature tag sheets (`JournalTagsSheet`,
   `ContactTagsSheet`), which the kit leaves out; its card passes a stand-in
@@ -371,15 +374,15 @@ moved, which is why `canary` is `null` and no `[SPOT_CHECK]` sheets appear.
   `/design-sync`.
 - `TagTreeSheet` is a section's Tags control on a phone: a trigger that opens
   the tag tree in a bottom sheet. Its open state is private, so its
-  phone-width card clicks the real trigger on mount, as `MobileSidebar`'s does.
+  phone-width card clicks the real trigger on mount.
   It takes its trigger as an element: `TagsSheetButton` (exported beside it)
   on the section pages, a row on the More page.
   The tree inside it (`TagTree`) is not carded on its own: it shows in this
-  card and in the `Sidebar` cards. Moving it out of `Sidebar.tsx` changed the
-  source hash behind the `Sidebar`, `DesktopSidebar` and `MobileSidebar` cards,
-  so the next `/design-sync` re-verifies them. Not yet published: run
+  card and in the `DesktopSidebar` card. Moving it out of `Sidebar.tsx` changed
+  the source hash behind the `DesktopSidebar` card, so the next `/design-sync`
+  re-verifies it. Not yet published: run
   `/design-sync`.
-- Preview cards that drive real controls (`MobileSidebar`, `UserMenu`,
+- Preview cards that drive real controls (`TagTreeSheet`, `UserMenu`,
   `ActivityItem`, `ContextMenu`) depend on current DOM structure and Radix event
   semantics; they are the first to break on a Radix upgrade.
 

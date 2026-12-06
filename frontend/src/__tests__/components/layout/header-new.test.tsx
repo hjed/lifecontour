@@ -17,9 +17,6 @@ jest.mock('@/components/auth/UserMenu', () => ({
 jest.mock('@/components/search/GlobalSearch', () => ({
   GlobalSearch: () => <div data-testid='global-search' />,
 }));
-jest.mock('@/components/layout/Sidebar', () => ({
-  MobileSidebar: () => null,
-}));
 jest.mock('@/lib/api/contacts', () => ({
   useCreateContact: jest.fn(),
 }));
@@ -60,5 +57,17 @@ describe('Header New control', () => {
       screen.queryByRole('button', { name: 'New' })
     ).not.toBeInTheDocument();
     expect(screen.getByText('Sign In')).toBeInTheDocument();
+  });
+});
+
+describe('Header navigation', () => {
+  it('has no navigation menu: phones navigate from the tab bar', () => {
+    mockAuthenticated(true);
+
+    render(<Header />);
+
+    expect(
+      screen.queryByRole('button', { name: /navigation menu/i })
+    ).not.toBeInTheDocument();
   });
 });
