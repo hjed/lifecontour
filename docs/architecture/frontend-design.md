@@ -654,6 +654,13 @@ says is a product rule a test should be able to assert without rendering.
   catches up, because an absent name is not the same as a task without one. The
   label is not repeated on a task's own feed, where the reader is looking at the
   task.
+- **A contact-feed entry for a list task names its list.** The contact history
+  endpoint stamps `task_list` (the list the task is on *now*) on task rows, and
+  `ActivityItem` draws it with `TaskListLabel` — *On "Packing"* linking
+  `/tasks/{id}`, with an *Archived* badge when the list is archived. It is the
+  record's one link: the spec's "links to where the task can be acted on". The
+  entry stays read-only; every older entry about the same task carries the same
+  current list.
 - **A list's own rows have their own wording and icon.** `taskListEntry`
   (same module), gated on `entity_type === 'task_list'`, returns the
   description and the kind of icon (`ActivityKind`) together, and `ActivityItem`
