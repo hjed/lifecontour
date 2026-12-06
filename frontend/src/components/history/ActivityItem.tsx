@@ -39,6 +39,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
+import { TaskListLabel } from '@/components/tasks/TaskListLabel';
 
 interface ActivityItemProps {
   readonly activity: HistoryResource;
@@ -200,6 +201,7 @@ export function ActivityItem({
     created_at,
     source,
     entity_label,
+    task_list,
   } = activity.attributes;
   const listEntry = taskListEntry({
     entity_type,
@@ -307,6 +309,9 @@ export function ActivityItem({
               entity_type
             )}
         </p>
+        {task_list && (
+          <TaskListLabel list={task_list} testId='activity-task-list' />
+        )}
         <div className='mt-1 flex items-center gap-2'>
           <Tooltip>
             <TooltipTrigger asChild>
