@@ -632,4 +632,28 @@ test.describe('Calendar Views', () => {
       page.getByRole('link', { name: /quick created ui event/i })
     ).toBeVisible();
   });
+
+  test('returns focus to the day when quick create closes', async ({
+    authenticatedPage,
+  }) => {
+    const page = authenticatedPage;
+    await openJournalsInView(page, 'Month');
+    const todayCell = page.locator(
+      '[data-testid^="day-cell-"][data-today="true"]'
+    );
+    const addButton = todayCell.getByRole('button', { name: /add event on/i });
+
+    // Keyboard only: a pointer resting on the cell would keep its Add button
+    // shown through group-hover, and focus would land there instead.
+    await todayCell.focus();
+    await page.keyboard.press('Tab');
+    await expect(addButton).toBeFocused();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Quick Create Event' });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await expect(dialog).toBeHidden();
+    await expect(todayCell).toBeFocused();
+  });
 });

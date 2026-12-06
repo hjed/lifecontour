@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type Ref } from 'react';
 import { GitMerge } from 'lucide-react';
 import {
   Dialog,
@@ -12,6 +12,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { Label } from '@/components/ui/label';
 import { JournalSearchCombobox } from './JournalSearchCombobox';
 import { useMergeJournal, useJournal } from '@/lib/api/journals';
@@ -34,6 +35,10 @@ interface MergeJournalDialogProps {
    * thing and should pass `'replace'`. The user can still change it either way.
    */
   readonly defaultFitnessMergeMode?: FitnessMergeMode;
+  /** Where focus goes when the merge closes and its opener has gone. */
+  readonly returnFocusTo?: (() => HTMLElement | null) | undefined;
+  /** The trigger button rendered when the dialog is not controlled. */
+  readonly triggerRef?: Ref<HTMLButtonElement> | undefined;
 }
 
 export function MergeJournalDialog({
@@ -42,6 +47,8 @@ export function MergeJournalDialog({
   open: externalOpen,
   onOpenChange: externalOnOpenChange,
   defaultFitnessMergeMode = 'additive',
+  returnFocusTo,
+  triggerRef,
 }: MergeJournalDialogProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = externalOpen === undefined ? internalOpen : externalOpen;
@@ -49,6 +56,7 @@ export function MergeJournalDialog({
   const [resolutionOpen, setResolutionOpen] = useState(false);
   const [selectedJournal, setSelectedJournal] =
     useState<JournalResource | null>(null);
+  const returnFocus = useReturnFocus(open || resolutionOpen, returnFocusTo);
 
   // Auto-select source journal if provided via props
   const { data: initialSourceJournal } = useJournal(
@@ -131,11 +139,11 @@ export function MergeJournalDialog({
   };
 
   const handleResolutionOpenChange = (newOpen: boolean) => {
+    if (!newOpen && mergeJournalData.isPending) return;
     setResolutionOpen(newOpen);
-    if (!newOpen && !mergeJournalData.isPending) {
-      // If user cancels resolution, maybe they want to go back to selection?
-      // Or just close everything.
+    if (!newOpen) {
       setSelectedJournal(null);
+      externalOnOpenChange?.(false);
     }
   };
 
@@ -145,6 +153,7 @@ export function MergeJournalDialog({
         {externalOpen === undefined && (
           <DialogTrigger asChild>
             <Button
+              ref={triggerRef}
               variant='outline'
               size='sm'
               className='gap-2'
@@ -154,7 +163,7 @@ export function MergeJournalDialog({
             </Button>
           </DialogTrigger>
         )}
-        <DialogContent className='sm:max-w-md'>
+        <DialogContent className='sm:max-w-md' onCloseAutoFocus={returnFocus}>
           <DialogHeader>
             <DialogTitle>Merge Another Journal</DialogTitle>
             <DialogDescription>
@@ -213,6 +222,7 @@ export function MergeJournalDialog({
           isPending={mergeJournalData.isPending}
           defaultFitnessMergeMode={defaultFitnessMergeMode}
           onResolve={handleMerge}
+          onCloseAutoFocus={returnFocus}
         />
       )}
     </>

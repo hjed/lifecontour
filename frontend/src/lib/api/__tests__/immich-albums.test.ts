@@ -2,7 +2,18 @@
  * @jest-environment jsdom
  */
 
-import { createImmichAlbum, searchImmichPhotos } from '../immich-albums';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import React, { type ReactNode } from 'react';
+import {
+  createImmichAlbum,
+  searchImmichPhotos,
+  useCreateImmichAlbum,
+} from '../immich-albums';
+
+jest.mock('sonner', () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
+}));
 
 describe('immich-albums API client', () => {
   beforeEach(() => {
@@ -141,6 +152,62 @@ describe('immich-albums API client', () => {
         })
       ).rejects.toThrow(/invalid journal id/i);
       expect(fetch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('useCreateImmichAlbum', () => {
+    it('resolves only once the journal has been re-read', async () => {
+      (fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            id: 'album-1',
+            type: 'immich-album',
+            attributes: { journalId: 42, assetCount: 1, sharedLinkUrl: null },
+          },
+        }),
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { mutations: { retry: false } },
+      });
+      let release = () => {};
+      jest.spyOn(queryClient, 'invalidateQueries').mockReturnValue(
+        new Promise<void>(resolve => {
+          release = resolve;
+        })
+      );
+      const { result } = renderHook(() => useCreateImmichAlbum(), {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          React.createElement(
+            QueryClientProvider,
+            { client: queryClient },
+            children
+          ),
+      });
+      let settled = false;
+      const pending = result.current
+        .mutateAsync({
+          journalId: '42',
+          assetIds: ['asset-1'],
+          createSharedLink: false,
+        })
+        .then(() => {
+          settled = true;
+        });
+
+      await waitFor(() =>
+        expect(queryClient.invalidateQueries).toHaveBeenCalled()
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(settled).toBe(false);
+
+      release();
+      await act(async () => {
+        await pending;
+      });
+      expect(settled).toBe(true);
     });
   });
 });

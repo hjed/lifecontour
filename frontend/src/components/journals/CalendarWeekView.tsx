@@ -154,6 +154,7 @@ export function CalendarWeekView({
                     key={dateKey}
                     role='gridcell'
                     data-testid={`day-col-${dateKey}`}
+                    data-date-key={dateKey}
                     className={cn(
                       'border-border group relative flex flex-col border-r border-b p-2',
                       isTodayDate && 'bg-primary/5',

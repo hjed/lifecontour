@@ -161,12 +161,12 @@ export function useCreateImmichAlbum() {
     mutationFn: (request: CreateImmichAlbumRequest) =>
       createImmichAlbum(request),
     onSuccess: (_data, variables) => {
-      void invalidateAfterMutation(
+      toast.success('Album created successfully');
+      return invalidateAfterMutation(
         queryClient,
         { queryKey: journalKeys.detail(variables.journalId) },
         { queryKey: externalLinkKeys.journal(variables.journalId) }
       );
-      toast.success('Album created successfully');
     },
     onError: (error: Error) => {
       toast.error(error.message);

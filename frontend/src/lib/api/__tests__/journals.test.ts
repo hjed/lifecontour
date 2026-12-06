@@ -6,6 +6,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import {
   QueryClient,
   QueryClientProvider,
+  useQuery,
   focusManager,
 } from '@tanstack/react-query';
 import React, { ReactNode } from 'react';
@@ -1748,6 +1749,71 @@ describe('Journals API', () => {
         await act(() => pending);
         expect(settled).toBe(true);
       });
+    });
+  });
+
+  describe('useMergeJournal', () => {
+    it('does not wait on a refetch of the journal the merge deleted', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({}),
+      } as Response);
+      let sourceFetches = 0;
+      const { result } = renderHook(
+        () => {
+          useQuery({
+            queryKey: journalKeys.detail('2'),
+            queryFn: () => {
+              sourceFetches += 1;
+              return sourceFetches === 1
+                ? Promise.resolve({ id: '2' })
+                : new Promise<never>(() => {});
+            },
+          });
+          return useMergeJournal();
+        },
+        { wrapper: createWrapper }
+      );
+      await waitFor(() => expect(sourceFetches).toBe(1));
+
+      await act(async () => {
+        await result.current.mutateAsync({ targetId: '1', sourceId: '2' });
+      });
+
+      expect(sourceFetches).toBe(1);
+    });
+
+    it('resolves only once the merged journals have been re-read', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({}),
+      } as Response);
+      let release = () => {};
+      const refetched = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      const { result } = renderHook(() => useMergeJournal(), {
+        wrapper: createWrapper,
+      });
+      jest.spyOn(queryClient, 'invalidateQueries').mockReturnValue(refetched);
+      let settled = false;
+      const pending = result.current
+        .mutateAsync({ targetId: '1', sourceId: '2' })
+        .then(() => {
+          settled = true;
+        });
+
+      await waitFor(() =>
+        expect(queryClient.invalidateQueries).toHaveBeenCalled()
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(settled).toBe(false);
+
+      release();
+      await act(() => pending);
+      expect(settled).toBe(true);
     });
   });
 
