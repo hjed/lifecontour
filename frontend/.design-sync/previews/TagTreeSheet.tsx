@@ -32,7 +32,7 @@ const TREE = [
 /**
  * The Journals tab's Tags control on a phone, with its sheet open. The open
  * state is private to the component, so the card clicks the real trigger on
- * mount, as the `MobileSidebar` card does.
+ * mount.
  */
 export function Default() {
   const ref = useRef<HTMLDivElement>(null);

@@ -4557,15 +4557,35 @@ PR review (Greptile, auggie): the confirmation's title now wraps a long unbroken
 
 **Note for Phase 10:** `NavigationSheet` is now used only by the hamburger (`MobileSidebar`). `openNavigationSheet` (`tests/e2e/utils/navigation-sheet.ts`) and its four callers — the safe-area check in `mobile-navigation.spec.ts` and the three navigation-sheet tests in `task-lists.spec.ts` (a list in one more tap, creating a list, the sidebar order after a reorder) — go with it; on a phone, task lists are reached through the Tasks tab.
 
-#### Phase 10: Remove the hamburger sheet on phones
+#### Phase 10: Remove the hamburger sheet on phones ✅ DONE
 
-**Status:** 🚧 In progress, as a stack of two PRs: the phone specs move off the sheet first, then the sheet and its trigger are removed.
+**Status:** ✅ Complete. Shipped as a stack of two PRs: the phone specs move off the sheet first, then the sheet and its trigger are removed.
 **Prerequisites:** Phase 9.
-**Estimated diff:** ~80 production → **~900 tracked**
+**Estimated diff:** ~80 production → **~900 tracked**, re-estimated at planning to **~955 tracked**
+**Actual diff:** ~1,010 tracked excluding this document (~165 production, all deletions bar ~20 lines):
+- Layer 1 (phone specs off the sheet, sync guidance; no production change): ~420.
+- Layer 2 (the sheet and trigger removed, RTL, design sync, docs): ~590.
+
+This phase delivers the ITER21-003 criterion *the hamburger sheet is gone on phones; the desktop sidebar is unchanged apart from the Tasks section*.
+
+**Departures from the delivery rules:**
+- **One phase, two PRs.** Each is safe to merge alone: Layer 1 changes only tests and guidance, and passes with the hamburger still present.
+- **The phone checks run on Mobile Chrome only**, as in Phases 6 to 9. The desktop sidebar's tag and Favourites tests now skip on Mobile Chrome, where a phone has no sidebar; their phone flows are the Tags-sheet and More tests.
 
 **Acceptance Criteria:**
 
-- [ ] Sheet and trigger removed; Mobile Chrome helpers and specs that opened it (`sidebar-tags.ts`, `test-helpers.ts`, `sidebar-tag-management.spec.ts`, `sidebar.spec.ts` and others) moved to the tab bar and Tags control.
+- [x] Sheet and trigger removed; Mobile Chrome helpers and specs that opened it (`sidebar-tags.ts`, `test-helpers.ts`, `sidebar-tag-management.spec.ts`, `sidebar.spec.ts` and others) moved to the tab bar and Tags control.
+  - `MobileSidebar` (the header's hamburger), `NavigationSheet` and the `Sidebar` wrapper are deleted from `components/layout/Sidebar.tsx`; `DesktopSidebar` is the only component export. The header holds Home, search, New, the theme toggle and the user menu.
+  - What only the sheet used goes with it: the `onNavigate` props of the sidebar, `SidebarTaskLists` and `SidebarNewList`, and their `max-md:min-h-11` touch sizes. `TagTree` keeps both for the Tags sheets.
+  - `tests/e2e/utils/navigation-sheet.ts` is deleted, and the hamburger branches of `sidebar-tags.ts` and `test-helpers.ts` with it. `sidebar-tag-management.spec.ts`, the two tag tests in `journal-history.spec.ts` and the sidebar tests in `contacts-tag-filtering.spec.ts` and `contacts-favourites-filtering.spec.ts` are desktop-only; `sidebar.spec.ts` loses its two responsive tests.
+  - Tests: `header-new.test.tsx` *has no navigation menu*; in `mobile-navigation.spec.ts` the *fits the phone* test checks the menu button is gone, *merges a tag into another by pressing and holding it* (each Tags sheet) and *reaches a task list in two taps from another section*. The `Sidebar*` RTL suites render `DesktopSidebar`.
+
+**Decisions:**
+
+- **Tag management E2E has two homes**: the desktop sidebar (`sidebar-tag-management.spec.ts`) and the phone Tags sheets (`mobile-navigation.spec.ts`). Merge was the one flow the phone lacked, so it gained a test. `AGENTS.md` and `testing-strategy.md` (*Tag management E2E has two homes*, with a mapping table) require a change to one to reach the other in the same PR.
+- **The sheet's task-list tests move to the Tasks tab or go.** Reaching a list became the two-tap test; creating a list from the sheet is deleted, since the overview's *New list* is covered in `task-lists.spec.ts`; the keyboard reorder test drops its sheet check.
+- **The `Sidebar` wrapper is deleted** rather than kept as an alias: the app renders `DesktopSidebar` (`app/layout.tsx`), and only tests used the wrapper.
+- **Design sync:** the `MobileSidebar` and `Sidebar` cards are removed (51 primaries). The `Header` and `DesktopSidebar` cards change, so the kit needs a `/design-sync` re-publish.
 
 ---
 

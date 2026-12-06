@@ -5,7 +5,7 @@
  *
  * Features a prominent home icon on the left, centered global search box,
  * and the New control, theme toggle and user menu on the right. Navigation
- * links moved to sidebar.
+ * is the sidebar on a desktop and the bottom tab bar on a phone.
  */
 
 import Link from 'next/link';
@@ -15,7 +15,6 @@ import { UserMenu } from '@/components/auth/UserMenu';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { GlobalSearch } from '@/components/search/GlobalSearch';
 import { toggleDarkMode } from '@/lib/theme/colour-mode';
-import { MobileSidebar } from './Sidebar';
 import { NewDialog } from './new-dialog';
 
 export function Header() {
@@ -24,12 +23,7 @@ export function Header() {
   return (
     <header className='bg-background/95 supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50 w-full border-b backdrop-blur'>
       <div className='container flex h-14 items-center'>
-        {/* Mobile Navigation and Home Icon */}
         <div className='flex items-center space-x-2'>
-          {/* Mobile Sidebar - Only show on mobile */}
-          <MobileSidebar />
-
-          {/* Home Icon */}
           <Link
             href='/'
             className='hover:text-foreground/80 text-foreground flex items-center space-x-2 transition-colors'
