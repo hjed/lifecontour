@@ -23,7 +23,13 @@ export function useReturnFocus(
     stopWatching.current = null;
   };
 
-  useLayoutEffect(() => stopWatchingForLeave, []);
+  useLayoutEffect(
+    () => () => {
+      isOpen.current = false;
+      stopWatchingForLeave();
+    },
+    []
+  );
 
   useLayoutEffect(() => {
     const closing = isOpen.current && !open;

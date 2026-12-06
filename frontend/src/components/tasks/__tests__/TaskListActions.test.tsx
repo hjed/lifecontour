@@ -52,14 +52,17 @@ function renderActions({ readOnly = false }: { readOnly?: boolean } = {}) {
   );
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   const user = userEvent.setup();
-  render(
-    <QueryClientProvider client={createTestQueryClient()}>
+  const queryClient = createTestQueryClient();
+  const actions = (isReadOnly: boolean) => (
+    <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <TaskListActions list={PACKING} readOnly={readOnly} />
+        <TaskListActions list={PACKING} readOnly={isReadOnly} />
       </TooltipProvider>
     </QueryClientProvider>
   );
-  return { user, fetchMock };
+  const { rerender } = render(actions(readOnly));
+  const becomeReadOnly = () => rerender(actions(true));
+  return { user, fetchMock, becomeReadOnly };
 }
 
 const trigger = () => screen.getByRole('button', { name: 'List actions' });
@@ -201,6 +204,18 @@ describe('TaskListActions', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     );
     expect(trigger()).toHaveFocus();
+  });
+
+  it('gives focus back to List actions when the list turns read-only under the form', async () => {
+    const { user, becomeReadOnly } = renderActions();
+
+    await choose(user, 'Rename');
+    becomeReadOnly();
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    await waitFor(() => expect(trigger()).toHaveFocus());
   });
 
   it('gives focus back to List actions after a save', async () => {
