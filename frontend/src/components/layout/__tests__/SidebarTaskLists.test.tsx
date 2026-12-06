@@ -11,7 +11,6 @@ import {
   waitForElementToBeRemoved,
   within,
 } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { Route } from 'next';
 import { createTestQueryClient } from '@/components/journals/test-helpers';
@@ -50,16 +49,10 @@ function listing(...lists: TaskListSummaryResource[]) {
   return () => mockApiResponse({ data: lists });
 }
 
-function renderLists({
-  current = '/',
-  onNavigate,
-}: { current?: string; onNavigate?: () => void } = {}) {
+function renderLists({ current = '/' }: { current?: string } = {}) {
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <SidebarTaskLists
-        isActiveLink={(href: Route) => href === current}
-        onNavigate={onNavigate}
-      />
+      <SidebarTaskLists isActiveLink={(href: Route) => href === current} />
     </QueryClientProvider>
   );
 }
@@ -163,15 +156,5 @@ describe('SidebarTaskLists', () => {
     );
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
-  });
-
-  it('reports a navigation, so the phone sheet can close', async () => {
-    answerListing(listing(HOUSE));
-    const onNavigate = jest.fn();
-    renderLists({ onNavigate });
-
-    await userEvent.click(await screen.findByRole('link', { name: 'House' }));
-
-    expect(onNavigate).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,17 +1,18 @@
 'use client';
 
 /**
- * Sidebar navigation component with hierarchical menu structure.
+ * The desktop sidebar: navigation with a hierarchical menu structure, shown
+ * from `md` up. A phone navigates from the bottom tab bar instead.
  *
  * Features collapsible sections for Contacts and Journals with proper
- * icons, active state highlighting, mobile responsiveness, and global
- * state management via SidebarContext.
+ * icons, active state highlighting, and global state management via
+ * SidebarContext.
  *
  * Contact and journal tags each render as a nested tree with expand/collapse
  * controls, scoped to their own list route.
  */
 
-import { useState, Suspense, type ReactElement, type ReactNode } from 'react';
+import { useState, Suspense, type ReactNode } from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import {
@@ -21,7 +22,6 @@ import {
   ChevronDown,
   ChevronRight,
   Star,
-  Menu,
   Settings,
   Plus,
   ListTodo,
@@ -29,13 +29,6 @@ import {
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from '@/components/ui/sheet';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useSidebar, useSidebarAvailable } from '@/contexts/SidebarContext';
 import { useAuth } from '@/lib/auth/AuthProvider';
@@ -67,7 +60,6 @@ interface NavigationItem {
 /** Props a section's own content needs from the rendering sidebar shell. */
 export interface SectionContentRenderProps {
   readonly isActiveLink: (href: Route) => boolean;
-  readonly onNavigate?: () => void;
 }
 
 interface NavigationSection {
@@ -99,10 +91,6 @@ interface CreateTagDialogProps {
 
 interface SidebarProps {
   readonly className?: string;
-}
-
-interface SidebarContentProps {
-  readonly onNavigate?: () => void;
 }
 
 // Dynamic navigation configuration
@@ -224,15 +212,9 @@ function renderTagTreeSection<T>(
   // definition — it is called during the section's render, not mounted.
   return function renderBoundTagTree({
     isActiveLink: checkActiveLink,
-    onNavigate,
   }: SectionContentRenderProps) {
     return (
-      <TagTree
-        tree={tree}
-        options={options}
-        isActiveLink={checkActiveLink}
-        onNavigate={onNavigate}
-      />
+      <TagTree tree={tree} options={options} isActiveLink={checkActiveLink} />
     );
   };
 }
@@ -241,17 +223,14 @@ function renderTaskLists(props: SectionContentRenderProps) {
   return (
     <>
       <SidebarTaskLists {...props} />
-      <SidebarNewList
-        describedBy='section-tasks-header'
-        onNavigate={props.onNavigate}
-      />
+      <SidebarNewList describedBy='section-tasks-header' />
     </>
   );
 }
 /**
  * Sidebar content component with context support
  */
-function SidebarContentWithContext({ onNavigate }: SidebarContentProps) {
+function SidebarContentWithContext() {
   const { state, toggleSection } = useSidebar();
   const navigationSections = useNavigationSections();
   const checkActiveLink = useActiveLinkCheck();
@@ -261,7 +240,6 @@ function SidebarContentWithContext({ onNavigate }: SidebarContentProps) {
       expandedSections={state.expandedSections}
       toggleSection={toggleSection}
       isActiveLink={checkActiveLink}
-      onNavigate={onNavigate}
       navigationSections={navigationSections}
     />
   );
@@ -270,7 +248,7 @@ function SidebarContentWithContext({ onNavigate }: SidebarContentProps) {
 /**
  * Sidebar content component with local state fallback
  */
-function SidebarContentWithLocalState({ onNavigate }: SidebarContentProps) {
+function SidebarContentWithLocalState() {
   const navigationSections = useNavigationSections();
   const checkActiveLink = useActiveLinkCheck();
   const [expandedSections, setExpandedSections] = useState<
@@ -297,23 +275,22 @@ function SidebarContentWithLocalState({ onNavigate }: SidebarContentProps) {
       expandedSections={expandedSections}
       toggleSection={toggleSection}
       isActiveLink={checkActiveLink}
-      onNavigate={onNavigate}
       navigationSections={navigationSections}
     />
   );
 }
 
 /**
- * Sidebar content component that can be used in both desktop and mobile layouts
+ * Sidebar content, with the shared SidebarContext when one is provided
  */
-function SidebarContent({ onNavigate }: SidebarContentProps) {
+function SidebarContent() {
   const sidebarAvailable = useSidebarAvailable();
 
   if (sidebarAvailable) {
-    return <SidebarContentWithContext onNavigate={onNavigate} />;
+    return <SidebarContentWithContext />;
   }
 
-  return <SidebarContentWithLocalState onNavigate={onNavigate} />;
+  return <SidebarContentWithLocalState />;
 }
 
 /**
@@ -328,20 +305,18 @@ function NavItemLink({
   href,
   icon: ItemIcon,
   isActive,
-  onNavigate,
 }: {
   readonly label: string;
   readonly href: Route;
   readonly icon?: React.ComponentType<{ className?: string }>;
   readonly isActive: boolean;
-  readonly onNavigate?: () => void;
 }) {
   return (
     <Button
       variant='ghost'
       size='sm'
       className={cn(
-        'h-auto w-full justify-start px-2 py-1.5 font-normal max-md:min-h-11',
+        'h-auto w-full justify-start px-2 py-1.5 font-normal',
         'hover:bg-accent hover:text-accent-foreground',
         'focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2',
         isActive && 'bg-accent text-accent-foreground font-medium'
@@ -350,7 +325,6 @@ function NavItemLink({
     >
       <Link
         href={href}
-        onClick={onNavigate}
         aria-current={isActive ? 'page' : undefined}
         data-testid={`nav-link-${label.toLowerCase()}`}
       >
@@ -383,13 +357,11 @@ function SidebarContentInner({
   expandedSections,
   toggleSection,
   isActiveLink,
-  onNavigate,
   navigationSections,
 }: {
   readonly expandedSections: Record<string, boolean>;
   readonly toggleSection: (sectionLabel: string) => void;
   readonly isActiveLink: (href: Route) => boolean;
-  readonly onNavigate?: () => void;
   readonly navigationSections: NavigationSection[];
 }) {
   // The sidebar sits outside AuthGuard and stays mounted through a session
@@ -407,7 +379,6 @@ function SidebarContentInner({
         <NavItemLink
           {...HOME_NAV_ITEM}
           isActive={isActiveLink(HOME_NAV_ITEM.href)}
-          onNavigate={onNavigate}
         />
 
         {navigationSections.map(section => {
@@ -425,7 +396,7 @@ function SidebarContentInner({
               <Button
                 variant='ghost'
                 className={cn(
-                  'h-auto w-full justify-start px-2 py-1.5 font-medium max-md:min-h-11',
+                  'h-auto w-full justify-start px-2 py-1.5 font-medium',
                   'hover:bg-accent hover:text-accent-foreground',
                   'focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2'
                 )}
@@ -507,13 +478,12 @@ function SidebarContentInner({
                         href={item.href}
                         icon={ItemIcon}
                         isActive={Boolean(isActive)}
-                        onNavigate={onNavigate}
                       />
                     );
                   })}
 
                   {showsAccountContent &&
-                    section.renderContent?.({ isActiveLink, onNavigate })}
+                    section.renderContent?.({ isActiveLink })}
 
                   {/* Create Tag Button */}
                   {section.renderCreateTagDialog && (
@@ -598,70 +568,5 @@ export function DesktopSidebar({ className }: SidebarProps) {
         </Suspense>
       </div>
     </aside>
-  );
-}
-
-/**
- * The navigation sheet: the full sidebar in a sheet from the left, opened by
- * whichever control is passed as `trigger` (the header's hamburger, the tab
- * bar's More). Each instance owns its open state, so its trigger is the one
- * that reports it and gets focus back.
- */
-export function NavigationSheet({
-  trigger,
-}: {
-  readonly trigger: ReactElement;
-}) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>{trigger}</SheetTrigger>
-      <SheetContent
-        side='left'
-        className='w-[calc(16rem+env(safe-area-inset-left))] p-0 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]'
-      >
-        <SheetHeader className='border-b px-4 py-2'>
-          <SheetTitle>Navigation</SheetTitle>
-        </SheetHeader>
-        <Suspense fallback={null}>
-          <SidebarContent onNavigate={() => setOpen(false)} />
-        </Suspense>
-      </SheetContent>
-    </Sheet>
-  );
-}
-
-/**
- * Mobile sidebar component: the header's hamburger opening the navigation
- * sheet.
- */
-export function MobileSidebar({ className }: SidebarProps) {
-  return (
-    <NavigationSheet
-      trigger={
-        <Button
-          variant='ghost'
-          size='sm'
-          className={cn('md:hidden', className)}
-          aria-label='Open navigation menu'
-          data-testid='mobile-nav-trigger'
-        >
-          <Menu className='h-5 w-5' />
-        </Button>
-      }
-    />
-  );
-}
-
-/**
- * Main Sidebar component that renders both desktop and mobile versions
- */
-export function Sidebar({ className }: SidebarProps) {
-  return (
-    <>
-      <DesktopSidebar className={className} />
-      <MobileSidebar className={className} />
-    </>
   );
 }

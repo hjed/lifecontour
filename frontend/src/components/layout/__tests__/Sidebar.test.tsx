@@ -10,12 +10,7 @@ import {
   within,
 } from '@testing-library/react';
 import { usePathname } from 'next/navigation';
-import {
-  Sidebar,
-  DesktopSidebar,
-  MobileSidebar,
-  NavigationSheet,
-} from '../Sidebar';
+import { DesktopSidebar } from '../Sidebar';
 import { useTags } from '@/lib/api/contacts';
 import { useTaskLists } from '@/lib/api/task-lists';
 import { useAuth } from '@/lib/auth/AuthProvider';
@@ -286,72 +281,6 @@ describe('Sidebar Components', () => {
     });
   });
 
-  describe('MobileSidebar', () => {
-    it('renders mobile sidebar trigger button', () => {
-      render(<MobileSidebar />);
-
-      const triggerButton = screen.getByRole('button', {
-        name: 'Open navigation menu',
-      });
-      expect(triggerButton).toBeInTheDocument();
-      expect(triggerButton).toHaveClass('md:hidden'); // Hidden on desktop
-    });
-
-    it('opens sheet when trigger is clicked', async () => {
-      render(<MobileSidebar />);
-
-      const triggerButton = screen.getByRole('button', {
-        name: 'Open navigation menu',
-      });
-      fireEvent.click(triggerButton);
-
-      await waitFor(() => {
-        expect(screen.getByText('Navigation')).toBeInTheDocument();
-        expect(screen.getByText('Contacts')).toBeInTheDocument();
-        expect(screen.getByText('Journals')).toBeInTheDocument();
-      });
-    });
-
-    it('closes sheet when navigation item is clicked', async () => {
-      render(<MobileSidebar />);
-
-      // Open the sheet
-      const triggerButton = screen.getByRole('button', {
-        name: 'Open navigation menu',
-      });
-      fireEvent.click(triggerButton);
-
-      await waitFor(() => {
-        expect(screen.getByText('Navigation')).toBeInTheDocument();
-      });
-
-      // Click on a navigation item
-      const allLink = screen.getByRole('link', { name: 'All' });
-      fireEvent.click(allLink);
-
-      // Sheet should close (Navigation title should not be visible)
-      await waitFor(() => {
-        expect(screen.queryByText('Navigation')).not.toBeInTheDocument();
-      });
-    });
-  });
-
-  describe('NavigationSheet', () => {
-    it('opens the navigation sheet from the trigger it is given', async () => {
-      render(
-        <NavigationSheet trigger={<button type='button'>Open it</button>} />
-      );
-
-      const trigger = screen.getByRole('button', { name: 'Open it' });
-      expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
-      fireEvent.click(trigger);
-
-      const sheet = await screen.findByRole('dialog', { name: 'Navigation' });
-      expect(sheet).toHaveTextContent('Favourites');
-      expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    });
-  });
-
   describe('Tasks section', () => {
     function tasksGroup() {
       return screen.getByRole('group', { name: 'Tasks' });
@@ -430,23 +359,9 @@ describe('Sidebar Components', () => {
     });
   });
 
-  describe('Main Sidebar Component', () => {
-    it('renders both desktop and mobile sidebars', () => {
-      render(<Sidebar />);
-
-      // Should render mobile trigger (visible on mobile)
-      expect(
-        screen.getByRole('button', { name: 'Open navigation menu' })
-      ).toBeInTheDocument();
-
-      // Should render desktop sidebar (visible on desktop)
-      expect(
-        screen.getByLabelText('Desktop navigation sidebar')
-      ).toBeInTheDocument();
-    });
-
-    it('applies custom className', () => {
-      render(<Sidebar className='custom-class' />);
+  describe('className', () => {
+    it('applies a custom className to the desktop sidebar', () => {
+      render(<DesktopSidebar className='custom-class' />);
 
       const desktopSidebar = screen.getByLabelText(
         'Desktop navigation sidebar'

@@ -5,7 +5,7 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { Sidebar } from '../Sidebar';
+import { DesktopSidebar } from '../Sidebar';
 import { useTags } from '@/lib/api/contacts';
 import { useJournalTags } from '@/lib/api/journals';
 import type { JournalTag } from '@/types/journals';
@@ -110,7 +110,7 @@ describe('Sidebar - Journal Tags', () => {
   it('renders a flat journal tag linking to the journals tag filter', async () => {
     setJournalTags([journalTag(LEAF_ID, 'Climbing')]);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
     await expandJournalsSection();
 
     const link = screen.getByTestId(`nav-link-journal-tag-${LEAF_ID}`);
@@ -125,7 +125,7 @@ describe('Sidebar - Journal Tags', () => {
       journalTag(CHILD_ID, 'Climbing', PARENT_ID),
     ]);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
     await expandJournalsSection();
 
     expect(screen.getByText('Outdoors')).toBeInTheDocument();
@@ -143,7 +143,7 @@ describe('Sidebar - Journal Tags', () => {
     ]);
 
     const user = userEvent.setup();
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
     await user.click(screen.getByRole('button', { name: /journals/i }));
 
     const toggle = screen.getByTestId(`journal-tag-toggle-${PARENT_ID}`);
@@ -160,7 +160,7 @@ describe('Sidebar - Journal Tags', () => {
   it('does not render an expand toggle for a leaf journal tag', async () => {
     setJournalTags([journalTag(LEAF_ID, 'Climbing')]);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
     await expandJournalsSection();
 
     expect(
@@ -176,7 +176,7 @@ describe('Sidebar - Journal Tags', () => {
       >
     );
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
     await expandJournalsSection();
 
     expect(
@@ -190,7 +190,7 @@ describe('Sidebar - Journal Tags', () => {
   it('marks All Journals active when no tag filter is applied', async () => {
     setJournalTags([journalTag(LEAF_ID, 'Climbing')]);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
     await expandJournalsSection();
 
     expect(screen.getByRole('link', { name: 'All Journals' })).toHaveAttribute(
@@ -207,7 +207,7 @@ describe('Sidebar - Journal Tags', () => {
     // the outdoor logbook highlights only its own link.
     mockUsePathname.mockReturnValue('/journals/outdoor-logbook');
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
     await expandJournalsSection();
 
     expect(
@@ -225,7 +225,7 @@ describe('Sidebar - Journal Tags', () => {
       error: null,
     } as never);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
     await expandJournalsSection();
 
     expect(screen.getByText('Loading tags...')).toBeInTheDocument();
@@ -238,7 +238,7 @@ describe('Sidebar - Journal Tags', () => {
       error: new Error('Failed to load journal tags'),
     } as never);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
     await expandJournalsSection();
 
     expect(
@@ -258,7 +258,7 @@ describe('Sidebar - Journal Tags', () => {
   it('renders no journal tag tree when there are no journal tags', async () => {
     setJournalTags([]);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
     await expandJournalsSection();
 
     expect(
@@ -289,7 +289,7 @@ describe('Sidebar - Journal Tags', () => {
     } as never);
     setJournalTags([journalTag(LEAF_ID, 'Climbing')]);
 
-    renderWithProviders(<Sidebar />);
+    renderWithProviders(<DesktopSidebar />);
     await expandJournalsSection();
 
     expect(screen.getByTestId('tag-tree-container')).toBeInTheDocument();
@@ -310,7 +310,7 @@ describe('Sidebar - Journal Tags', () => {
       setJournalTags([journalTag(LEAF_ID, 'Climbing')]);
 
       const user = userEvent.setup();
-      renderWithProviders(<Sidebar />);
+      renderWithProviders(<DesktopSidebar />);
       await user.click(screen.getByRole('button', { name: /journals/i }));
 
       await user.click(screen.getByTestId('journal-create-tag-button'));
@@ -326,7 +326,7 @@ describe('Sidebar - Journal Tags', () => {
     it('offers the create-tag affordance even before any journal tag exists', async () => {
       setJournalTags([]);
 
-      renderWithProviders(<Sidebar />);
+      renderWithProviders(<DesktopSidebar />);
       await expandJournalsSection();
 
       expect(
@@ -341,7 +341,7 @@ describe('Sidebar - Journal Tags', () => {
       setJournalTags([journalTag(LEAF_ID, 'Climbing')]);
 
       const user = userEvent.setup();
-      renderWithProviders(<Sidebar />);
+      renderWithProviders(<DesktopSidebar />);
       await user.click(screen.getByRole('button', { name: /journals/i }));
 
       expect(screen.getByTestId('create-tag-button')).toBeInTheDocument();
@@ -362,7 +362,7 @@ describe('Sidebar - Journal Tags', () => {
       // distinguishes them for assistive tech.
       setJournalTags([journalTag(LEAF_ID, 'Climbing')]);
 
-      renderWithProviders(<Sidebar />);
+      renderWithProviders(<DesktopSidebar />);
       await expandJournalsSection();
 
       expect(screen.getByTestId('journal-create-tag-button')).toHaveAttribute(
@@ -378,7 +378,7 @@ describe('Sidebar - Journal Tags', () => {
     it('offers Edit Tag from the journal tag row context menu', async () => {
       setJournalTags([journalTag(LEAF_ID, 'Climbing')]);
 
-      renderWithProviders(<Sidebar />);
+      renderWithProviders(<DesktopSidebar />);
       await expandJournalsSection();
 
       fireEvent.contextMenu(

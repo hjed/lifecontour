@@ -43,14 +43,11 @@ function answerCreate(): jest.Mock {
   return fetchMock;
 }
 
-function renderNewList(onNavigate?: () => void) {
+function renderNewList() {
   render(
     <QueryClientProvider client={createTestQueryClient()}>
       <h2 id='section-tasks-header'>Tasks</h2>
-      <SidebarNewList
-        describedBy='section-tasks-header'
-        onNavigate={onNavigate}
-      />
+      <SidebarNewList describedBy='section-tasks-header' />
     </QueryClientProvider>
   );
 }
@@ -80,10 +77,9 @@ describe('SidebarNewList', () => {
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
   });
 
-  it('creates the list, closes the form and the sheet, then goes to it', async () => {
+  it('creates the list, closes the form, then goes to it', async () => {
     const fetchMock = answerCreate();
-    const onNavigate = jest.fn(() => calls.push('navigate'));
-    renderNewList(onNavigate);
+    renderNewList();
 
     await userEvent.click(newList());
     const dialog = screen.getByRole('dialog', { name: 'New list' });
@@ -98,7 +94,7 @@ describe('SidebarNewList', () => {
     await waitFor(() =>
       expect(mockRouter.push).toHaveBeenCalledWith('/tasks/12')
     );
-    expect(calls).toEqual(['POST', 'navigate', 'push /tasks/12']);
+    expect(calls).toEqual(['POST', 'push /tasks/12']);
     await waitFor(() =>
       expect(
         screen.queryByRole('dialog', { name: 'New list' })
@@ -114,8 +110,7 @@ describe('SidebarNewList', () => {
 
   it('gives focus back to New list when the form is cancelled, and sends nothing', async () => {
     const fetchMock = answerCreate();
-    const onNavigate = jest.fn();
-    renderNewList(onNavigate);
+    renderNewList();
 
     await userEvent.click(newList());
     await userEvent.click(
@@ -127,7 +122,6 @@ describe('SidebarNewList', () => {
 
     await waitFor(() => expect(newList()).toHaveFocus());
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(onNavigate).not.toHaveBeenCalled();
     expect(mockRouter.push).not.toHaveBeenCalled();
   });
 });

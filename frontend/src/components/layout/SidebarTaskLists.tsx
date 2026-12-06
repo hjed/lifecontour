@@ -13,11 +13,9 @@ import type { SectionContentRenderProps } from './Sidebar';
 function SidebarTaskListEntry({
   list,
   isActive,
-  onNavigate,
 }: {
   readonly list: TaskListSummaryResource;
   readonly isActive: boolean;
-  readonly onNavigate?: () => void;
 }) {
   const ids = useId();
   const nameId = `${ids}-name`;
@@ -30,7 +28,7 @@ function SidebarTaskListEntry({
         variant='ghost'
         size='sm'
         className={cn(
-          'h-auto w-full justify-start gap-2 px-2 py-1.5 font-normal max-md:min-h-11',
+          'h-auto w-full justify-start gap-2 px-2 py-1.5 font-normal',
           'hover:bg-accent hover:text-accent-foreground',
           'focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2',
           isActive && 'bg-accent text-accent-foreground font-medium'
@@ -39,7 +37,6 @@ function SidebarTaskListEntry({
       >
         <Link
           href={`/tasks/${list.id}` as Route}
-          onClick={onNavigate}
           aria-current={isActive ? 'page' : undefined}
           aria-labelledby={nameId}
           aria-describedby={countId}
@@ -75,10 +72,7 @@ function SidebarTaskListEntry({
  * Like the tag trees, it says nothing when the lists fail to load: *All lists*
  * still leads to the overview, which does.
  */
-export function SidebarTaskLists({
-  isActiveLink,
-  onNavigate,
-}: SectionContentRenderProps) {
+export function SidebarTaskLists({ isActiveLink }: SectionContentRenderProps) {
   const lists = useTaskLists();
 
   if (lists.isLoading) {
@@ -98,7 +92,6 @@ export function SidebarTaskLists({
           key={list.id}
           list={list}
           isActive={isActiveLink(`/tasks/${list.id}` as Route)}
-          onNavigate={onNavigate}
         />
       ))}
     </ul>
