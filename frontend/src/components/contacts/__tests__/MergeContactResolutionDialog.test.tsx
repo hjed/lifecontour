@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { type ComponentProps } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
@@ -52,6 +52,23 @@ describe('MergeContactResolutionDialog', () => {
   const mockOnResolve = jest.fn();
   const mockOnOpenChange = jest.fn();
 
+  function resolutionDialog(
+    overrides: Partial<ComponentProps<typeof MergeContactResolutionDialog>> = {}
+  ) {
+    return (
+      <MergeContactResolutionDialog
+        survivorContact={survivor}
+        sourceContact={source}
+        open={true}
+        isPending={false}
+        onOpenChange={mockOnOpenChange}
+        onResolve={mockOnResolve}
+        onCloseAutoFocus={jest.fn()}
+        {...overrides}
+      />
+    );
+  }
+
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -65,16 +82,7 @@ describe('MergeContactResolutionDialog', () => {
   });
 
   it('renders a conflict block per differing field with both values', () => {
-    render(
-      <MergeContactResolutionDialog
-        survivorContact={survivor}
-        sourceContact={source}
-        open={true}
-        isPending={false}
-        onOpenChange={mockOnOpenChange}
-        onResolve={mockOnResolve}
-      />
-    );
+    render(resolutionDialog());
 
     expect(screen.getByText('Resolve Merge Conflicts')).toBeInTheDocument();
 
@@ -96,16 +104,7 @@ describe('MergeContactResolutionDialog', () => {
 
   it('builds the override object from radio selections on submit', async () => {
     const user = userEvent.setup();
-    render(
-      <MergeContactResolutionDialog
-        survivorContact={survivor}
-        sourceContact={source}
-        open={true}
-        isPending={false}
-        onOpenChange={mockOnOpenChange}
-        onResolve={mockOnResolve}
-      />
-    );
+    render(resolutionDialog());
 
     // Take the source value for first_name; leave the rest as survivor
     await user.click(screen.getByTestId('radio-source-first_name'));
@@ -123,16 +122,7 @@ describe('MergeContactResolutionDialog', () => {
 
   it('honours a custom value typed into the input', async () => {
     const user = userEvent.setup();
-    render(
-      <MergeContactResolutionDialog
-        survivorContact={survivor}
-        sourceContact={source}
-        open={true}
-        isPending={false}
-        onOpenChange={mockOnOpenChange}
-        onResolve={mockOnResolve}
-      />
-    );
+    render(resolutionDialog());
 
     await user.click(screen.getByTestId('radio-custom-nick_name'));
     const input = screen.getByPlaceholderText(/enter custom nickname/i);
@@ -149,16 +139,7 @@ describe('MergeContactResolutionDialog', () => {
 
   it('sends an empty string when Custom is selected without typing', async () => {
     const user = userEvent.setup();
-    render(
-      <MergeContactResolutionDialog
-        survivorContact={survivor}
-        sourceContact={source}
-        open={true}
-        isPending={false}
-        onOpenChange={mockOnOpenChange}
-        onResolve={mockOnResolve}
-      />
-    );
+    render(resolutionDialog());
 
     // Explicitly choose Custom but leave the input empty.
     await user.click(screen.getByTestId('radio-custom-nick_name'));
@@ -177,14 +158,7 @@ describe('MergeContactResolutionDialog', () => {
     const survivorA = buildContact('1', { first_name: 'Alice' });
     const sourceA = buildContact('2', { first_name: 'Bob' });
     const { rerender } = render(
-      <MergeContactResolutionDialog
-        survivorContact={survivorA}
-        sourceContact={sourceA}
-        open={true}
-        isPending={false}
-        onOpenChange={mockOnOpenChange}
-        onResolve={mockOnResolve}
-      />
+      resolutionDialog({ survivorContact: survivorA, sourceContact: sourceA })
     );
 
     // Swap in a different pair that introduces a brand-new conflicting field.
@@ -197,14 +171,7 @@ describe('MergeContactResolutionDialog', () => {
       last_name: 'Jones',
     });
     rerender(
-      <MergeContactResolutionDialog
-        survivorContact={survivorB}
-        sourceContact={sourceB}
-        open={true}
-        isPending={false}
-        onOpenChange={mockOnOpenChange}
-        onResolve={mockOnResolve}
-      />
+      resolutionDialog({ survivorContact: survivorB, sourceContact: sourceB })
     );
 
     // The newly detected last_name conflict must have a default selection so it
@@ -233,14 +200,10 @@ describe('MergeContactResolutionDialog', () => {
     });
 
     render(
-      <MergeContactResolutionDialog
-        survivorContact={identical}
-        sourceContact={identicalSource}
-        open={true}
-        isPending={false}
-        onOpenChange={mockOnOpenChange}
-        onResolve={mockOnResolve}
-      />
+      resolutionDialog({
+        survivorContact: identical,
+        sourceContact: identicalSource,
+      })
     );
 
     expect(screen.getByText('Confirm Merge')).toBeInTheDocument();
@@ -251,16 +214,7 @@ describe('MergeContactResolutionDialog', () => {
   });
 
   it('renders a loading state when either contact is null', () => {
-    render(
-      <MergeContactResolutionDialog
-        survivorContact={null}
-        sourceContact={null}
-        open={true}
-        isPending={false}
-        onOpenChange={mockOnOpenChange}
-        onResolve={mockOnResolve}
-      />
-    );
+    render(resolutionDialog({ survivorContact: null, sourceContact: null }));
 
     expect(screen.getByText(/Comparing contacts/i)).toBeInTheDocument();
   });

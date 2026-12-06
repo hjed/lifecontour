@@ -28,6 +28,8 @@ interface MergeContactResolutionDialogProps {
   readonly isPending: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onResolve: (overrides: MergeContactOverrides) => void;
+  /** The merge flow's focus return, shared by both of its dialogs. */
+  readonly onCloseAutoFocus: (event: Event) => void;
 }
 
 /**
@@ -134,6 +136,7 @@ export function MergeContactResolutionDialog({
   isPending,
   onOpenChange,
   onResolve,
+  onCloseAutoFocus,
 }: MergeContactResolutionDialogProps) {
   const [conflicts, setConflicts] = useState<Conflict[] | null>(null);
   const [resolutions, setResolutions] = useState<
@@ -202,7 +205,10 @@ export function MergeContactResolutionDialog({
   if (conflicts === null) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className='sm:max-w-md'>
+        <DialogContent
+          className='sm:max-w-md'
+          onCloseAutoFocus={onCloseAutoFocus}
+        >
           <DialogHeader>
             <DialogTitle>Loading Conflicts</DialogTitle>
             <DialogDescription>
@@ -217,7 +223,10 @@ export function MergeContactResolutionDialog({
   if (conflicts.length === 0) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className='sm:max-w-md'>
+        <DialogContent
+          className='sm:max-w-md'
+          onCloseAutoFocus={onCloseAutoFocus}
+        >
           <DialogHeader>
             <DialogTitle>Confirm Merge</DialogTitle>
             <DialogDescription>
@@ -247,7 +256,10 @@ export function MergeContactResolutionDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className='flex max-h-[80vh] flex-col sm:max-w-xl'>
+      <DialogContent
+        className='flex max-h-[80vh] flex-col sm:max-w-xl'
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader>
           <DialogTitle>Resolve Merge Conflicts</DialogTitle>
           <DialogDescription>

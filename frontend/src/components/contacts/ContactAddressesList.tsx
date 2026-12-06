@@ -14,6 +14,7 @@
 import { useState } from 'react';
 import { Archive, ArchiveRestore, Plus, Trash2, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useRowDeleteFocus } from './useRowDeleteFocus';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -108,6 +109,8 @@ export function ContactAddressesList({
   const [newAddress, setNewAddress] = useState(initialAddressState);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [addressToDelete, setAddressToDelete] = useState<string | null>(null);
+  const { addButtonRef, titleRef, returnFocusFromDelete } =
+    useRowDeleteFocus(deleteDialogOpen);
 
   const addAddressMutation = useAddContactAddress(contactId);
   const deleteAddressMutation = useDeleteContactAddress(contactId);
@@ -238,8 +241,15 @@ export function ContactAddressesList({
   return (
     <Card className={className} data-testid={testId}>
       <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
-        <CardTitle className='text-base font-medium'>Addresses</CardTitle>
+        <CardTitle
+          ref={titleRef}
+          tabIndex={-1}
+          className='text-base font-medium'
+        >
+          Addresses
+        </CardTitle>
         <Button
+          ref={addButtonRef}
           variant='outline'
           size='sm'
           onClick={() => setIsAddingAddress(true)}
@@ -547,7 +557,10 @@ export function ContactAddressesList({
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent showCloseButton={false}>
+        <DialogContent
+          showCloseButton={false}
+          onCloseAutoFocus={returnFocusFromDelete}
+        >
           <DialogHeader>
             <DialogTitle>Delete Address</DialogTitle>
             <DialogDescription>

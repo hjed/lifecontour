@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { generateDisplayName } from '@/lib/utils';
@@ -55,6 +56,7 @@ export function MergeContactDialog({
     useState<ContactResource | null>(null);
   const [survivorId, setSurvivorId] = useState<string>(currentContact.id);
   const [resolutionOpen, setResolutionOpen] = useState(false);
+  const returnFocus = useReturnFocus(open || resolutionOpen);
 
   // Fetch the full source contact once chosen so the resolution dialog can
   // compare every identity field (search results carry the same attributes,
@@ -126,7 +128,10 @@ export function MergeContactDialog({
       <Dialog open={open && !resolutionOpen} onOpenChange={handleOpenChange}>
         {/* Constrain height and scroll on short viewports so the footer actions
             (Cancel / Next) stay reachable instead of overflowing off-screen. */}
-        <DialogContent className='max-h-[85vh] overflow-y-auto sm:max-w-md'>
+        <DialogContent
+          className='max-h-[85vh] overflow-y-auto sm:max-w-md'
+          onCloseAutoFocus={returnFocus}
+        >
           <DialogHeader>
             <DialogTitle>Merge Another Contact</DialogTitle>
             <DialogDescription>
@@ -212,6 +217,7 @@ export function MergeContactDialog({
           sourceContact={sourceContact ?? null}
           isPending={mergeContact.isPending}
           onResolve={handleMerge}
+          onCloseAutoFocus={returnFocus}
         />
       )}
     </>

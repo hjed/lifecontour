@@ -31,6 +31,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { Switch } from '@/components/ui/switch';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Info } from 'lucide-react';
@@ -80,6 +81,7 @@ export function CalendarSettingsDialog({
   calendar,
 }: CalendarSettingsDialogProps) {
   const isEditing = !!calendar;
+  const returnFocus = useReturnFocus(open);
 
   const { mutateAsync: createCalendar, isPending: isCreating } =
     useCreateCalendar();
@@ -185,7 +187,10 @@ export function CalendarSettingsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className='sm:max-w-[425px]'>
+      <DialogContent
+        className='sm:max-w-[425px]'
+        onCloseAutoFocus={returnFocus}
+      >
         <DialogHeader>
           <DialogTitle>
             {isEditing ? 'Edit Calendar' : 'Create Calendar'}

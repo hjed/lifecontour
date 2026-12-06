@@ -186,6 +186,85 @@ describe('contact conditional writes', () => {
     expect(sentIfMatch(0)).toBeUndefined();
   });
 
+  describe('a delete resolves once the contact has been re-read', () => {
+    function withHeldRefetch() {
+      const harness = seeded();
+      let release = () => {};
+      const refetched = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      jest
+        .spyOn(harness.queryClient, 'invalidateQueries')
+        .mockReturnValue(refetched);
+      return { harness, release: () => release() };
+    }
+
+    async function expectSettlesAfterRefetch<T>(
+      hook: () => T,
+      run: (mutation: T) => Promise<unknown>
+    ) {
+      const { harness, release } = withHeldRefetch();
+      const { result } = renderHook(hook, { wrapper: harness.wrapper });
+      mockFetch.mockResolvedValueOnce(
+        mockApiResponse(undefined, { status: 204, etag: '"e2"' })
+      );
+      let settled = false;
+      const pending = run(result.current).then(() => {
+        settled = true;
+      });
+
+      await waitFor(() =>
+        expect(harness.queryClient.invalidateQueries).toHaveBeenCalled()
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(settled).toBe(false);
+
+      release();
+      await act(() => pending);
+      expect(settled).toBe(true);
+    }
+
+    it('deleting a contact method', () =>
+      expectSettlesAfterRefetch(
+        () => useDeleteContactMethod('1'),
+        mutation => mutation.mutateAsync({ methodId: 'm1' })
+      ));
+
+    it('deleting an address', () =>
+      expectSettlesAfterRefetch(
+        () => useDeleteContactAddress('1'),
+        mutation => mutation.mutateAsync({ addressId: 'a1' })
+      ));
+
+    it('deleting an important date', () =>
+      expectSettlesAfterRefetch(
+        () => useDeleteContactImportantDate('1'),
+        mutation => mutation.mutateAsync({ dateId: 'd1' })
+      ));
+
+    it('a field edit does not wait for the re-read', async () => {
+      const { harness } = withHeldRefetch();
+      const { result } = renderHook(() => useUpdateContactMethodField('1'), {
+        wrapper: harness.wrapper,
+      });
+      mockFetch.mockResolvedValueOnce(
+        mockApiResponse(fieldResponse('value', 'x@y.z'), { etag: '"e2"' })
+      );
+
+      await act(() =>
+        result.current.mutateAsync({
+          methodId: 'm1',
+          fieldName: 'value',
+          value: 'x@y.z',
+        })
+      );
+
+      expect(harness.queryClient.invalidateQueries).toHaveBeenCalled();
+    });
+  });
+
   describe('every contact row write sends the contact tag and stores the next', () => {
     function render<T>(hook: () => T) {
       const harness = seeded();

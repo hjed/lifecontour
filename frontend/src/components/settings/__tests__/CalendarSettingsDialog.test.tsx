@@ -1,6 +1,8 @@
 /** @jest-environment jsdom */
 
+import { useState } from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { CalendarSettingsDialog } from '../CalendarSettingsDialog';
 import { useCreateCalendar, useUpdateCalendar } from '@/lib/api/journals';
 import { useGoogleCalendars, useGoogleStatus } from '@/lib/api/integrations';
@@ -294,5 +296,29 @@ describe('CalendarSettingsDialog', () => {
         ).not.toBeInTheDocument();
       });
     });
+  });
+
+  it('returns focus to the control that opened it', async () => {
+    const user = userEvent.setup();
+    function SettingsPage() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type='button' onClick={() => setOpen(true)}>
+            Add Calendar
+          </button>
+          <CalendarSettingsDialog open={open} onOpenChange={setOpen} />
+        </>
+      );
+    }
+    render(<SettingsPage />);
+    const opener = screen.getByRole('button', { name: 'Add Calendar' });
+
+    await user.click(opener);
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 });

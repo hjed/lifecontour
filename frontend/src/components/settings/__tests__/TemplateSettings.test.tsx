@@ -71,4 +71,55 @@ describe('TemplateSettings', () => {
       );
     });
   });
+
+  describe('focus on close', () => {
+    it('returns focus to the Delete button when the delete is cancelled', async () => {
+      const user = userEvent.setup();
+      renderComponent();
+      const deleteButton = await screen.findByRole('button', {
+        name: 'Delete template Empress Canyon',
+      });
+
+      await user.click(deleteButton);
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(deleteButton).toHaveFocus());
+    });
+
+    it('keeps the confirmation open until the list has refreshed, then focuses the heading', async () => {
+      const user = userEvent.setup();
+      let refreshList = () => {};
+      (templatesApi.deleteTemplate as jest.Mock).mockImplementation(
+        async () => {
+          (templatesApi.getTemplates as jest.Mock).mockReturnValue(
+            new Promise(resolve => {
+              refreshList = () => resolve({ data: [] });
+            })
+          );
+        }
+      );
+      renderComponent();
+
+      await user.click(
+        await screen.findByRole('button', {
+          name: 'Delete template Empress Canyon',
+        })
+      );
+      await user.click(await screen.findByRole('button', { name: 'Delete' }));
+      await waitFor(() =>
+        expect(templatesApi.getTemplates).toHaveBeenCalledTimes(2)
+      );
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+      refreshList();
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() =>
+        expect(
+          screen.getByRole('heading', { name: 'Activity Templates' })
+        ).toHaveFocus()
+      );
+    });
+  });
 });

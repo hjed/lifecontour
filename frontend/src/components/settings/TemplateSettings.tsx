@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { BookTemplate, Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import {
   Card,
   CardContent,
@@ -36,9 +37,9 @@ export function TemplateSettings() {
 
   const deleteMutation = useMutation({
     mutationFn: deleteTemplate,
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success('Template deleted successfully');
-      void invalidateAfterMutation(queryClient, { queryKey: ['templates'] });
+      await invalidateAfterMutation(queryClient, { queryKey: ['templates'] });
     },
     onError: () => {
       toast.error('Failed to delete template');
@@ -47,6 +48,11 @@ export function TemplateSettings() {
 
   const [templateToDelete, setTemplateToDelete] =
     useState<ActivityTemplateResource | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const returnFocusFromDelete = useReturnFocus(
+    templateToDelete !== null,
+    () => headingRef.current
+  );
   const [templateToEdit, setTemplateToEdit] =
     useState<ActivityTemplateResource | null>(null);
 
@@ -103,7 +109,11 @@ export function TemplateSettings() {
       <Card id='templates' className='scroll-mt-20'>
         <CardHeader className='flex flex-row items-center justify-between'>
           <div>
-            <CardTitle className='flex items-center gap-2'>
+            <CardTitle
+              ref={headingRef}
+              tabIndex={-1}
+              className='flex items-center gap-2'
+            >
               <BookTemplate className='text-primary h-5 w-5' />
               Activity Templates
             </CardTitle>
@@ -177,7 +187,10 @@ export function TemplateSettings() {
         open={templateToDelete !== null}
         onOpenChange={handleDeleteDialogChange}
       >
-        <DialogContent showCloseButton={false}>
+        <DialogContent
+          showCloseButton={false}
+          onCloseAutoFocus={returnFocusFromDelete}
+        >
           <DialogHeader>
             <DialogTitle>Delete Template</DialogTitle>
             <DialogDescription>

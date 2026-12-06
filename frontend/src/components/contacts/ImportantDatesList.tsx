@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Calendar, Cake, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useRowDeleteFocus } from './useRowDeleteFocus';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Dialog,
@@ -41,6 +42,8 @@ export function ImportantDatesList({
   const [editingDateId, setEditingDateId] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [dateToDelete, setDateToDelete] = useState<string | null>(null);
+  const { addButtonRef, titleRef, returnFocusFromDelete } =
+    useRowDeleteFocus(deleteDialogOpen);
 
   const addDateMutation = useAddContactImportantDate(contactId);
   const updateDateMutation = useUpdateContactImportantDate(contactId);
@@ -113,8 +116,11 @@ export function ImportantDatesList({
   return (
     <Card className='flex h-full flex-col'>
       <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
-        <CardTitle className='text-sm font-medium'>Important Dates</CardTitle>
+        <CardTitle ref={titleRef} tabIndex={-1} className='text-sm font-medium'>
+          Important Dates
+        </CardTitle>
         <Button
+          ref={addButtonRef}
           variant='ghost'
           size='sm'
           className='h-8 w-8 p-0'
@@ -215,7 +221,7 @@ export function ImportantDatesList({
       </CardContent>
 
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={returnFocusFromDelete}>
           <DialogHeader>
             <DialogTitle>Delete Important Date</DialogTitle>
             <DialogDescription>

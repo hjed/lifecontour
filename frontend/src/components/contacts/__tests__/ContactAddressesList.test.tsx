@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ContactAddressesList } from '../ContactAddressesList';
 import { ContactAddressResource } from '@/types/contacts';
@@ -335,5 +336,60 @@ describe('ContactAddressesList', () => {
         fields: { locality: 'Newcastle' },
       })
     );
+  });
+
+  describe('focus on close', () => {
+    it('returns focus to the Delete button when the delete is cancelled', async () => {
+      const user = userEvent.setup();
+      render(
+        <ContactAddressesList contactId='123' addresses={mockAddresses} />,
+        {
+          wrapper: createWrapper(),
+        }
+      );
+      const deleteButton = screen.getAllByLabelText('Delete address')[0];
+
+      await user.click(deleteButton);
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(deleteButton).toHaveFocus());
+    });
+
+    async function deleteFirstAddress(
+      user: ReturnType<typeof userEvent.setup>,
+      openAddForm: boolean
+    ) {
+      const { rerender } = render(
+        <ContactAddressesList contactId='123' addresses={mockAddresses} />,
+        { wrapper: createWrapper() }
+      );
+      mockDeleteAddress.mockImplementation(async () => {
+        rerender(
+          <ContactAddressesList
+            contactId='123'
+            addresses={mockAddresses.slice(1)}
+          />
+        );
+      });
+      if (openAddForm) await user.click(screen.getByLabelText('Add address'));
+      await user.click(screen.getAllByLabelText('Delete address')[0]);
+      await user.click(await screen.findByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+
+    it('gives focus to Add address once the deleted address has gone', async () => {
+      await deleteFirstAddress(userEvent.setup(), false);
+
+      await waitFor(() =>
+        expect(screen.getByLabelText('Add address')).toHaveFocus()
+      );
+    });
+
+    it('gives focus to the card title when the add form has disabled Add', async () => {
+      await deleteFirstAddress(userEvent.setup(), true);
+
+      await waitFor(() => expect(screen.getByText('Addresses')).toHaveFocus());
+    });
   });
 });
