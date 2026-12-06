@@ -46,14 +46,15 @@ export function HistoryDialog({
   returnFocusTo,
   children,
 }: HistoryDialogProps) {
-  const returnFocus = useReturnFocus(open, returnFocusTo);
+  const returnsFocusItself = !trigger;
+  const returnFocus = useReturnFocus(open && returnsFocusItself, returnFocusTo);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent
         showCloseButton={false}
         className='max-h-[90dvh] gap-4 overflow-y-auto'
-        {...(trigger ? {} : { onCloseAutoFocus: returnFocus })}
+        {...(returnsFocusItself ? { onCloseAutoFocus: returnFocus } : {})}
       >
         <div className='flex items-start justify-between gap-2'>
           <DialogTitle className='min-w-0 pt-1 wrap-anywhere'>

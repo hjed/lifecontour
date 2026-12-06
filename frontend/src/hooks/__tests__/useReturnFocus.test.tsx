@@ -88,20 +88,53 @@ interface HarnessProps {
   readonly startOpen?: boolean;
 }
 
+interface PanelProps {
+  readonly primitive: Primitive;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly openings: number;
+  readonly fallback: (() => HTMLElement | null) | undefined;
+  readonly onRemoveOpener: () => void;
+  readonly onRemovePanel: () => void;
+}
+
+function Panel({
+  primitive: { Root, Content, Title, Description, Done },
+  open,
+  onOpenChange,
+  openings,
+  fallback,
+  onRemoveOpener,
+  onRemovePanel,
+}: PanelProps) {
+  const returnFocus = useReturnFocus(open, fallback);
+  return (
+    <Root open={open} onOpenChange={onOpenChange}>
+      <Content key={openings} onCloseAutoFocus={returnFocus}>
+        <Title>Panel</Title>
+        <Description>A panel with no trigger.</Description>
+        <button type='button' onClick={onRemoveOpener}>
+          Remove opener
+        </button>
+        <button type='button' onClick={onRemovePanel}>
+          Remove panel
+        </button>
+        <Done>Done</Done>
+      </Content>
+    </Root>
+  );
+}
+
 function Harness({
   primitive = DIALOG,
   withFallback = true,
   startOpen = false,
 }: HarnessProps) {
-  const { Root, Content, Title, Description, Done } = primitive;
   const [open, setOpen] = useState(startOpen);
   const [openings, setOpenings] = useState(0);
   const [openerShown, setOpenerShown] = useState(true);
+  const [panelShown, setPanelShown] = useState(true);
   const fallback = useRef<HTMLButtonElement>(null);
-  const returnFocus = useReturnFocus(
-    open,
-    withFallback ? () => fallback.current : undefined
-  );
 
   const openPanel = () => {
     setOpenings(count => count + 1);
@@ -120,16 +153,17 @@ function Harness({
       </button>
       <button type='button'>Elsewhere</button>
       <p>Plain text</p>
-      <Root open={open} onOpenChange={setOpen}>
-        <Content key={openings} onCloseAutoFocus={returnFocus}>
-          <Title>Panel</Title>
-          <Description>A panel with no trigger.</Description>
-          <button type='button' onClick={() => setOpenerShown(false)}>
-            Remove opener
-          </button>
-          <Done>Done</Done>
-        </Content>
-      </Root>
+      {panelShown && (
+        <Panel
+          primitive={primitive}
+          open={open}
+          onOpenChange={setOpen}
+          openings={openings}
+          fallback={withFallback ? () => fallback.current : undefined}
+          onRemoveOpener={() => setOpenerShown(false)}
+          onRemovePanel={() => setPanelShown(false)}
+        />
+      )}
     </>
   );
 }
@@ -211,6 +245,17 @@ describe('useReturnFocus', () => {
 
     await waitFor(() => expect(contentOf(DIALOG)).not.toBeInTheDocument());
     expect(document.body).toHaveFocus();
+  });
+
+  it('gives focus back when the host removes the panel while it is open', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(button('Opener'));
+    await user.click(button('Remove panel'));
+
+    await waitFor(() => expect(contentOf(DIALOG)).not.toBeInTheDocument());
+    await waitFor(() => expect(button('Opener')).toHaveFocus());
   });
 
   it('gives focus to the fallback when nothing had focus as it opened', async () => {
