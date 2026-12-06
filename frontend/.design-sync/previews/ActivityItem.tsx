@@ -106,3 +106,53 @@ export function SummaryRegenerated() {
     </div>
   );
 }
+
+/**
+ * A task linked to this contact, read on the contact's page: named, and
+ * labelled with the list it is on now, which is where it can be acted on.
+ */
+export function ListTaskRecord() {
+  return (
+    <div className='max-w-sm'>
+      <ActivityItem
+        activity={entry('5', {
+          entity_type: 'task',
+          entity_id: 42,
+          field_name: 'contact:318',
+          new_value: '318',
+          entity_label: 'Pack the climbing harness',
+          task_list: {
+            id: 7,
+            name: 'Grampians packing',
+            icon: null,
+            archived: false,
+          },
+        })}
+      />
+    </div>
+  );
+}
+
+/** The same record once its list is archived: still linked, marked archived. */
+export function ArchivedListTaskRecord() {
+  return (
+    <div className='max-w-sm'>
+      <ActivityItem
+        activity={entry('6', {
+          entity_type: 'task',
+          entity_id: 43,
+          field_name: 'contact:318',
+          new_value: '318',
+          entity_label: 'Return the borrowed rope',
+          task_list: {
+            id: 8,
+            name: 'Arapiles trip',
+            icon: null,
+            archived: true,
+          },
+          created_at: '2024-05-10T07:20:00Z',
+        })}
+      />
+    </div>
+  );
+}
