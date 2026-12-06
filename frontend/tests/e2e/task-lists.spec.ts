@@ -1871,6 +1871,22 @@ test.describe('Sidebar Tasks section', () => {
       await expect(groceriesLink).not.toHaveAttribute('aria-current');
     });
 
+    test('marks All lists on the archived lists page, reached from it', async ({
+      authenticatedPage: page,
+    }) => {
+      await page.goto('/tasks/archived');
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Archived lists' })
+      ).toBeVisible();
+
+      await expect(
+        sidebarTasksSection(desktopSidebar(page)).getByRole('link', {
+          name: 'All lists',
+          exact: true,
+        })
+      ).toHaveAttribute('aria-current', 'page');
+    });
+
     test("follows a task ticked off on the list's page", async ({
       authenticatedPage: page,
       testCleanup,
