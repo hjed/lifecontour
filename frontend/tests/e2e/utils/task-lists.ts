@@ -572,10 +572,7 @@ export async function chooseTaskDetailsList(
   await expect(field).toHaveText(name);
 }
 
-/**
- * The sidebar's Tasks section in `scope`: the desktop rail, or the open
- * navigation sheet on a phone.
- */
+/** The sidebar's Tasks section in `scope`, the desktop rail. */
 export function sidebarTasksSection(scope: Locator): Locator {
   return scope.getByRole('group', { name: 'Tasks' });
 }

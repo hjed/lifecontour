@@ -144,14 +144,26 @@ export function sheetTagToggle(
   );
 }
 
-/** Waits for the response to a PATCH or DELETE of one tag. */
+/** A write to one tag: an edit, a delete, or a merge into another tag. */
+export type TagWriteKind = 'PATCH' | 'DELETE' | 'MERGE';
+
+const TAG_WRITE_REQUESTS: Readonly<
+  Record<TagWriteKind, { readonly method: string; readonly suffix: string }>
+> = {
+  PATCH: { method: 'PATCH', suffix: '' },
+  DELETE: { method: 'DELETE', suffix: '' },
+  MERGE: { method: 'POST', suffix: '/merge' },
+};
+
+/** Waits for the response to one write of one tag, matched on its exact path. */
 export function tagWrite(
   page: Page,
   section: TagsSheetSection,
   tagId: string,
-  method: 'PATCH' | 'DELETE'
+  kind: TagWriteKind
 ): Promise<Response> {
-  const path = `${section.tagsApiPath}/${tagId}`;
+  const { method, suffix } = TAG_WRITE_REQUESTS[kind];
+  const path = `${section.tagsApiPath}/${tagId}${suffix}`;
   return page.waitForResponse(
     response =>
       new URL(response.url()).pathname === path &&
