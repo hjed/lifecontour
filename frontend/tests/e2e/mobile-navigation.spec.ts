@@ -33,6 +33,7 @@ import {
   tagWrite,
   tagsTrigger,
 } from './utils/tags-sheet';
+import { selectRadixOption } from './utils/radix-select';
 import { expectTextNotClipped } from './utils/task-row-layout';
 import {
   addTaskRow,
@@ -586,8 +587,11 @@ for (const section of TAGS_SHEET_SECTIONS) {
       const sheet = await openTagsSheet(page, section, kept.id);
       await expect(card.getByTestId(`tag-${source.name}`)).toBeVisible();
       const dialog = await openSheetEditDialog(page, section, source.id);
-      await dialog.getByLabel('Merge into').click();
-      await page.getByRole('option', { name: target.name }).click();
+      await selectRadixOption(
+        page,
+        dialog.getByLabel('Merge into'),
+        target.name
+      );
       const merge = dialog.getByRole('button', { name: 'Merge', exact: true });
       await expectTouchTarget(merge, { retry: true });
       await merge.click();
