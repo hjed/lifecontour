@@ -7,6 +7,7 @@
  */
 
 import { JsonApiLinks } from './api';
+import type { TaskListRef } from './task-lists';
 
 /** A single field-level change recorded in the history projection. */
 export interface HistoryAttributes {
@@ -29,6 +30,11 @@ export interface HistoryAttributes {
    * including on a task's own feed, where the row already names itself.
    */
   entity_label?: string | null;
+  /**
+   * The list a task row's task is on now, from the contact history endpoint:
+   * where that task can be acted on. Absent or `null` on every other row.
+   */
+  task_list?: TaskListRef | null;
 }
 
 /**

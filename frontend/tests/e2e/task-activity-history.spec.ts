@@ -24,6 +24,7 @@ import { test, expect } from './fixtures';
 import { TestDataManager, utcDayOffset } from './data-management';
 import { formatIsoDate } from '../../src/lib/date-utils';
 import { PROJECTION_TIMEOUT, waitForHistoryEntry } from './utils/history';
+import { expectTouchTarget } from './utils/phone-layout';
 
 test.describe('Task activity history', () => {
   test('a status change made in the UI appears in the task’s history with UI provenance', async ({
@@ -396,6 +397,64 @@ test.describe('Task activity history', () => {
     await expect(feed.getByRole('combobox')).toHaveCount(0);
     await expect(feed.getByRole('tab')).toHaveCount(0);
     await expect(feed.getByRole('searchbox')).toHaveCount(0);
+  });
+
+  test('a list task on a contact’s history names its list, and is marked archived once the list is', async ({
+    authenticatedPage,
+    testCleanup,
+  }) => {
+    const page = authenticatedPage;
+    await page.setViewportSize({ width: 390, height: 844 });
+    const data = new TestDataManager(page);
+    testCleanup(async () => data.cleanup());
+
+    const contact = await data.createContact({
+      firstName: 'Listed',
+      lastName: 'Person',
+    });
+    const list = await data.createTaskList(
+      `Gear ${crypto.randomUUID().slice(0, 8)}`
+    );
+    const task = await data.createListTask({
+      taskListId: list.id,
+      text: 'Check the rope',
+    });
+    await data.linkTaskToContact(task.id, contact.id);
+
+    await waitForHistoryEntry(
+      page.request,
+      `/api/contacts/${contact.id}/history`,
+      attrs =>
+        attrs.entity_type === 'task' && attrs.entity_id === Number(task.id)
+    );
+
+    const entry = page
+      .getByTestId('activity-feed')
+      .locator('[data-testid^="activity-item-"]')
+      .filter({ hasText: 'Linked to a task: “Check the rope”' });
+    const label = entry.getByTestId('activity-task-list');
+    const listLink = label.getByRole('link', { name: list.name });
+
+    await page.goto(`/contacts/${contact.id}`);
+    await expect(entry).toHaveCount(1, { timeout: PROJECTION_TIMEOUT });
+    await expect(listLink).toHaveAttribute('href', `/tasks/${list.id}`);
+    await expect(label.getByText('Archived', { exact: true })).toHaveCount(0);
+
+    await data.archiveTaskList(list.id);
+    await page.reload();
+
+    await expect(label.getByText('Archived', { exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(entry.getByRole('link')).toHaveCount(1);
+    await expect(entry.getByRole('button')).toHaveCount(1);
+    await expect(entry.getByRole('checkbox')).toHaveCount(0);
+    await expectTouchTarget(listLink);
+    // The entry itself fits a phone. The page as a whole is not asserted: the
+    // contact header's long unbroken test name already overflows it.
+    const entryBox = await entry.boundingBox();
+    expect(entryBox).not.toBeNull();
+    expect(entryBox!.x + entryBox!.width).toBeLessThanOrEqual(390);
   });
 
   test('the record says the link came from the web interface', async ({
