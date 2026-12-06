@@ -5173,6 +5173,34 @@ class TestTaskReadsCarryListDueDateFlagIconAndOverdue:
         assert resource["attributes"]["flagged"] is True
         assert resource["attributes"]["overdue"] is True
 
+    @pytest.mark.parametrize("group", ["due", "created"])
+    async def test_a_journals_tasks_keep_a_task_on_an_archived_list_marked_archived(
+        self,
+        authenticated_client: AsyncClient,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+        group: str,
+    ) -> None:
+        """An archived list's task still shows on its due or creating journal."""
+        journal_id = await create_journal(journal_repository, days_offset=2)
+        task_list = await seed_task_list(
+            async_connection, "Old trip", archived_at=ARCHIVED_AT
+        )
+        assert task_list.id is not None
+        task_id = await create_list_task(
+            async_connection,
+            task_list_id=task_list.id,
+            due_journal_id=journal_id if group == "due" else None,
+            creating_journal_id=journal_id if group == "created" else None,
+        )
+
+        response = await authenticated_client.get(f"/api/journals/{journal_id}/tasks")
+
+        body = response.json()
+        assert body["meta"]["groups"][group] == [task_id]
+        (resource,) = body["data"]
+        assert resource["attributes"]["task_list"]["archived"] is True
+
     async def test_upcoming_carries_a_journal_only_tasks_flag_and_icon(
         self,
         authenticated_client: AsyncClient,
