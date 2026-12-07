@@ -1940,3 +1940,149 @@ class TestATaskLeavingAList:
         assert _invalidated(summary_repo) == {
             (USER_ID, datetime.date(2026, 4, 17), datetime.date(2026, 4, 17)),
         }
+
+
+def _overdue_chore(status: TaskStatus = TaskStatus.NOT_DONE) -> Task:
+    """A due-date list task three days overdue against ``TODAY``."""
+    return Task(
+        id=6,
+        user_id=USER_ID,
+        text="put the bins out",
+        task_list_id=9,
+        position=0,
+        due_date=datetime.date(2026, 4, 24),
+        status=status,
+    )
+
+
+def _task_due_in_the_journal() -> Task:
+    return Task(
+        id=7,
+        user_id=USER_ID,
+        text="pitch the tent",
+        task_list_id=9,
+        position=1,
+        due_journal_id=JOURNAL_ID,
+    )
+
+
+class TestAListChanging:
+    """Archiving, unarchiving or renaming a list changes every day naming its tasks.
+
+    An archived list's tasks are on no summary, and a list task's line names
+    its list, so each of these marks the days its dated tasks are on.
+    """
+
+    @pytest.mark.parametrize(
+        "changed_fields",
+        [
+            {"archived_at": [None, "2026-04-27T21:00:00+00:00"]},
+            {"archived_at": ["2026-04-20T21:00:00+00:00", None]},
+            {"name": ["Chores", "House chores"]},
+        ],
+        ids=["archived", "unarchived", "renamed"],
+    )
+    @pytest.mark.asyncio
+    async def test_the_days_of_every_dated_task_on_the_list_are_marked(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        journal_repo: AsyncMock,
+        summary_repo: AsyncMock,
+        changed_fields: dict[str, list[str | None]],
+    ) -> None:
+        """The overdue chore's day and today; the trip under way up to today."""
+        task_repo.find_dated_tasks_on_list.return_value = [
+            _overdue_chore(),
+            _task_due_in_the_journal(),
+        ]
+        journal_repo.find_by_ids_for_user.return_value = [
+            _journal(start=_instant(25), end=_instant(29, 10))
+        ]
+
+        await service.invalidate_for_event(
+            "TaskListUpdated",
+            {"task_list_id": 9, "user_id": USER_ID, "changed_fields": changed_fields},
+        )
+
+        task_repo.find_dated_tasks_on_list.assert_awaited_once_with(9, USER_ID)
+        journal_repo.find_by_ids_for_user.assert_awaited_once_with(
+            USER_ID, [JOURNAL_ID]
+        )
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 24), datetime.date(2026, 4, 24)),
+            (USER_ID, TODAY, TODAY),
+            (USER_ID, datetime.date(2026, 4, 25), TODAY),
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_done_task_marks_only_its_past_day(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """Today's briefing never named it; the day it was due did."""
+        task_repo.find_dated_tasks_on_list.return_value = [
+            _overdue_chore(TaskStatus.DONE)
+        ]
+
+        await service.invalidate_for_event(
+            "TaskListUpdated",
+            {
+                "task_list_id": 9,
+                "user_id": USER_ID,
+                "changed_fields": {"archived_at": [None, "2026-04-27T21:00:00+00:00"]},
+            },
+        )
+
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 24), datetime.date(2026, 4, 24)),
+        }
+
+    @pytest.mark.parametrize(
+        "changed_fields",
+        [{"icon": [None, "tent"]}, {"associated_journal_id": [None, JOURNAL_ID]}],
+        ids=["icon", "association"],
+    )
+    @pytest.mark.asyncio
+    async def test_a_change_no_summary_shows_reads_and_marks_nothing(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+        changed_fields: dict[str, list[str | int | None]],
+    ) -> None:
+        """The icon is not rendered; association is ITER21-005 Phase 10's."""
+        await service.invalidate_for_event(
+            "TaskListUpdated",
+            {"task_list_id": 9, "user_id": USER_ID, "changed_fields": changed_fields},
+        )
+
+        task_repo.find_dated_tasks_on_list.assert_not_awaited()
+        summary_repo.invalidate_for_range.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_list_of_undated_tasks_reads_no_journals_and_marks_nothing(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        journal_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        task_repo.find_dated_tasks_on_list.return_value = []
+
+        await service.invalidate_for_event(
+            "TaskListUpdated",
+            {
+                "task_list_id": 9,
+                "user_id": USER_ID,
+                "changed_fields": {"archived_at": [None, "2026-04-27T21:00:00+00:00"]},
+            },
+        )
+
+        journal_repo.find_by_ids_for_user.assert_not_awaited()
+        summary_repo.invalidate_for_range.assert_not_awaited()
+
+    def test_the_consumer_subscribes_to_it(self) -> None:
+        assert "TaskListUpdated" in HANDLED_EVENT_TYPES

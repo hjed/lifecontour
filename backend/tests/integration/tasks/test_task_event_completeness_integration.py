@@ -919,6 +919,9 @@ PORT_READ_METHODS = frozenset(
         "find_open_tasks_on_list",
         "find_closed_tasks_on_list",
         "count_open_tasks_by_list",
+        # The daily summary's invalidation reads a list's dated tasks when the
+        # list is archived, unarchived or renamed (ITER21-004 Phase 6).
+        "find_dated_tasks_on_list",
         # The journal delete preview's count (ITER21-001 Phase 16): how many
         # list tasks a delete would detach. A count, so nothing to announce.
         "count_list_tasks_linked_to_journal",

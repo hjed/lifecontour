@@ -25,7 +25,7 @@ from core_shared.models.contacts.important_date_types import (
 )
 from core_shared.models.history import Provenance
 from core_shared.models.journals.daily_summary import JournalDailySummary
-from core_shared.models.tasks import Task, TaskStatus
+from core_shared.models.tasks import Task, TaskIcon, TaskStatus
 from core_shared.stream_client import StreamClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -41,6 +41,7 @@ from app.core.settings.adapters.sql.user_settings_repository import (
     SqlUserSettingsRepository,
 )
 from app.core.settings.timezone_utils import resolve_timezone
+from app.core.tasks.services.task_list_patch import TaskListPatch
 from app.core.tasks.services.task_service import TaskService
 from app.infrastructure.events.summary_invalidation_consumer import (
     SummaryInvalidationConsumer,
@@ -58,6 +59,7 @@ from tests.integration.tasks.task_seeding import (
     service_on,
 )
 from tests.journal_service_factory import build_journal_service
+from tests.task_list_service_factory import build_task_list_service
 
 USER_ID = "user-task-invalidation"
 GROUP_NAME = "summary-invalidation"
@@ -587,6 +589,86 @@ class TestAListTaskLeavingTheBriefing:
         )
 
         assert await _status_on(summary_repo, today) == SummaryStatus.PENDING
+
+
+@pytest.mark.integration
+class TestAListChanging:
+    """An archived list's tasks are on no summary; unarchiving brings them back."""
+
+    async def _overdue_chore_on_a_list(
+        self, async_connection: AsyncConnection, due_day: date
+    ) -> int:
+        list_id = await seed_task_list_id(async_connection, user_id=USER_ID)
+        await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            due_date=due_day,
+            text="put the bins out",
+            user_id=USER_ID,
+        )
+        return list_id
+
+    @pytest.mark.asyncio
+    async def test_archiving_and_unarchiving_mark_the_chores_day_and_today(
+        self,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        """Each marks the day it was due and today's briefing; not the day between."""
+        today = _today()
+        due_day = today - timedelta(days=2)
+        day_between = today - timedelta(days=1)
+        list_id = await self._overdue_chore_on_a_list(async_connection, due_day)
+        list_service = build_task_list_service(async_connection)
+
+        for change in (
+            list_service.archive_task_list,
+            list_service.unarchive_task_list,
+        ):
+            for day in (due_day, day_between, today):
+                await _seed_generated_summary(summary_repo, day)
+
+            await change(
+                user_id=USER_ID, task_list_id=list_id, transaction=async_connection
+            )
+            await _relay_and_invalidate(
+                stream_client, test_stream_name, async_connection, "test-archive"
+            )
+
+            assert await _status_on(summary_repo, today) == SummaryStatus.PENDING
+            assert await _status_on(summary_repo, due_day) == SummaryStatus.PENDING
+            assert (
+                await _status_on(summary_repo, day_between) == SummaryStatus.GENERATED
+            )
+
+    @pytest.mark.asyncio
+    async def test_changing_only_the_icon_leaves_today_fresh(
+        self,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        """No summary shows a list's icon."""
+        today = _today()
+        list_id = await self._overdue_chore_on_a_list(
+            async_connection, today - timedelta(days=2)
+        )
+        await _seed_generated_summary(summary_repo, today)
+
+        await build_task_list_service(async_connection).update_task_list(
+            user_id=USER_ID,
+            task_list_id=list_id,
+            patch=TaskListPatch(icon=TaskIcon.TENT),
+            transaction=async_connection,
+        )
+        await _relay_and_invalidate(
+            stream_client, test_stream_name, async_connection, "test-icon"
+        )
+
+        assert await _status_on(summary_repo, today) == SummaryStatus.GENERATED
 
 
 @pytest.mark.integration

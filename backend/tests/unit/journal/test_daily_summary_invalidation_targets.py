@@ -438,3 +438,64 @@ class TestAJournalThatCanHoldTodaysBriefedTasks:
         span = DaySpan(first_day=first, last_day=last)
 
         assert not reaches_todays_briefing(span, today=TODAY, window=self.window)
+
+
+class TestADoneTaskIsOnNoBriefing:
+    """``not_done=False``: today's half is dropped, the past days are kept.
+
+    A done or cancelled task is never on today's briefing, but the summary of
+    the day it was due still tells how it stood.
+    """
+
+    window = upcoming_window(TODAY)
+
+    def _due_date(self, due_date: datetime.date) -> frozenset[InvalidationTarget]:
+        return targets_for_list_task_due_date(
+            USER_ID, due_date, today=TODAY, window=self.window, not_done=False
+        )
+
+    def _due_span(self, span: DaySpan) -> frozenset[InvalidationTarget]:
+        return targets_for_task_due_span(
+            USER_ID,
+            span,
+            today=TODAY,
+            window=self.window,
+            stays_overdue=True,
+            not_done=False,
+        )
+
+    def test_an_overdue_date_reaches_only_its_own_day(self) -> None:
+        due_date = TODAY - datetime.timedelta(days=2)
+
+        assert self._due_date(due_date) == frozenset(
+            {InvalidationTarget.for_day(USER_ID, due_date)}
+        )
+
+    def test_a_date_ahead_reaches_nothing(self) -> None:
+        assert self._due_date(TODAY + datetime.timedelta(days=2)) == frozenset()
+
+    def test_a_journal_ended_three_days_ago_reaches_only_its_days(self) -> None:
+        span = DaySpan(first_day=_day(22), last_day=_day(24))
+
+        assert self._due_span(span) == frozenset(
+            {InvalidationTarget(user_id=USER_ID, span=span)}
+        )
+
+    def test_a_journal_under_way_reaches_its_days_up_to_yesterday(self) -> None:
+        span = DaySpan(first_day=_day(25), last_day=_day(29))
+
+        assert self._due_span(span) == frozenset(
+            {
+                InvalidationTarget(
+                    user_id=USER_ID,
+                    span=DaySpan(
+                        first_day=_day(25), last_day=TODAY - datetime.timedelta(days=1)
+                    ),
+                )
+            }
+        )
+
+    def test_a_journal_ahead_reaches_nothing(self) -> None:
+        span = DaySpan(first_day=_day(29), last_day=_day(29))
+
+        assert self._due_span(span) == frozenset()

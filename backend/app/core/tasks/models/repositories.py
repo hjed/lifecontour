@@ -734,6 +734,22 @@ class TaskRepository(ABC):
         """
 
     @abstractmethod
+    async def find_dated_tasks_on_list(
+        self, task_list_id: int, user_id: str
+    ) -> list[Task]:
+        """The user's tasks on a list that have a day, of every status, by id.
+
+        A task has a day through its due date or its due journal. The daily
+        summary's invalidation reads it when a list is archived, unarchived or
+        renamed: each such task is named on the summaries of its days — today's
+        while it is open, and its past days whatever its status.
+
+        A list that is not the user's reads as an empty one, and the user's own
+        task on someone else's list is not read, as in
+        :meth:`find_open_tasks_on_list`.
+        """
+
+    @abstractmethod
     async def find_closed_tasks_on_list(
         self, task_list_id: int, user_id: str, *, limit: int, offset: int = 0
     ) -> TaskPage:

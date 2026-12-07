@@ -4847,19 +4847,38 @@ This phase delivers the ITER21-003 criterion *the hamburger sheet is gone on pho
 **Notes for later phases:**
 - *Phase 6:* past days now name list tasks, so the **old** side of each change must reach them too: re-dating a task whose old due date is behind the user must mark that old day as well as today (the pair is `changed_fields["due_date"]`); moving a task off a list, archiving or unarchiving a list, and **renaming** a list change the past days that name its tasks — by due date or through their due journals — not only today.
 
-#### Phase 6: Summary refresh triggers
+#### Phase 6: Summary refresh triggers ✅ DONE
 
-**Status:** 🚧 IN PROGRESS — planned as a two-PR stack: (1) a task's old due date and a task leaving a list, ≈ 310 buffered; (2) archiving, unarchiving and renaming a list, ≈ 590 buffered.
+**Status:** ✅ DONE
 **Prerequisites:** Phase 4.
-**Estimated diff:** ~110 production → **~750 tracked**
+**Estimated diff:** ~110 production → **~750 tracked** · planned as a two-PR stack (≈ 310 / 590 buffered) · **Actual:** task-changes PR ~350 insertions, 19 deletions (45 production, ~300 tests, the rest docs); list-changes PR ~530 insertions, 13 deletions (~130 production with docstrings, ~380 tests, the rest docs). Production landed at ×1.6 the estimate — the list read and its port docstring, and the `not_done` flag on both target helpers; tracked landed at ~880, ×1.2 on the estimate and inside the buffered plan.
 
 **Acceptance Criteria:**
 
-- [ ] Due-date change, list move, archive, unarchive.
+- [x] Due-date change, list move, archive, unarchive.
 
-**Progress:**
-- **Layer 1 (task changes) — implemented.** `_targets_for_task_event` reads both sides of a due-date edit's `changed_fields["due_date"]` pair (`_due_date_pair` replaces `_new_due_date`), so a re-dated, cleared or journal-swapped list task marks the days of the date it left — its past day and today — as well as the new one. A `TaskListMembershipChanged` whose pair shows the task was on a list (`_left_a_list`) treats it as a list task, so leaving a list while overdue in an ended journal (and so lapsing) marks today. Tests: unit `TestTheDaysATaskLeaves`, `TestATaskLeavingAList`; integration `TestAListTaskLeavingTheBriefing`.
-- **Layer 2 (archive, unarchive, rename a list)** — next.
+**Delivered:**
+- **The days a task leaves.** `_targets_for_task_event` reads **both** sides of a due-date edit's `changed_fields["due_date"]` pair (`_due_date_pair` replaces `_new_due_date`), so a list task re-dated, cleared or swapped for a journal marks the days of the date it left — that past day, and today while it was on the briefing — as well as the new one. The pair is answered even when the task was deleted before the event was consumed.
+- **Leaving a list.** A `TaskListMembershipChanged` whose pair shows the task was on a list (`_left_a_list`) treats it as a list task, so one overdue in an ended journal — which lapses as it becomes journal-only — marks today. A list delete keeping a task publishes the same event, so it is covered too. Moving between lists was already answered by the task read.
+- **Archiving, unarchiving and renaming a list.** `TaskListUpdated` is handled when its `changed_fields` meet `TASK_LIST_SUMMARY_FIELDS` (`name`, `archived_at`). The new `TaskRepository.find_dated_tasks_on_list` reads the list's tasks with a due date or due journal, of every status and owner-scoped; their due journals are read in one batch; each task marks its days as a list task's change does. The two pure target helpers take `not_done`, so a done or cancelled task marks only its past day. An icon or association change marks nothing. The consumer subscribes through `HANDLED_EVENT_TYPES`.
+- **Docs:** `domain-architecture.md` invalidation table (the task row, and a new `TaskListUpdated` row).
+
+**Tests:**
+- **Unit:** `test_daily_summary_invalidation_service.py` › `TestTheDaysATaskLeaves` (re-dated beyond the week, re-dated from overdue, cleared, swapped for a distant journal, consumed after a delete, one unreadable side of the pair — raised by Greptile), `TestATaskLeavingAList` (overdue in an ended journal; long after it ended), `TestAListChanging` (archived/unarchived/renamed, a done task, icon and association ignored, no dated tasks, the subscription); `test_daily_summary_invalidation_targets.py` › `TestADoneTaskIsOnNoBriefing`; `test_task_list_event_subscriptions.py` pins summary invalidation to `TaskListUpdated` alone.
+- **Integration:** `test_summary_task_date_invalidation_integration.py` › `TestAListTaskLeavingTheBriefing` (re-dating an overdue chore marks its old day and today, not the day between; removing a task overdue in an ended journal from its list marks today) and `TestAListChanging` (archiving then unarchiving marks the chore's day and today, not the day between; an icon change leaves today fresh); `test_task_repository_list_queries_integration.py` › `TestFindDatedTasksOnList` (every status, undated and other lists left out, a second user's row on the list, the user's row on another owner's list); `test_task_event_completeness_integration.py` lists the new read.
+- **E2E:** none. No UI or payload changes, and the e2e stack answers every summary with `DAILY_SUMMARY_STUB_TEXT`, so the prompt is never visible (Phases 4 and 5).
+- **Gates run locally:** ruff format/check and mypy (backend); backend unit (6,535); the whole backend integration suite in four chunks (5,656 passed, 7 skipped).
+- **Independent review** (subagent, against the spec and this document): no bugs. Applied: the Phase 10 note below, a re-date consumed after its task's deletion keeping its days, an iteration tag out of a production comment, a docstring rewrap. Not applied: dropping the empty-journal guard before the batched journal read, which saves an awaited call.
+
+**Decisions:**
+- **The old due date comes from the event's pair**, never a stored before-image.
+- **"On a list before or after"** sets `stays_overdue` for a membership change: the dates are the same on both sides and the list task's targets include the journal-only ones.
+- **Rename is answered with archive** (Phase 4's note); the **icon** is not rendered; the **association** is ITER21-005 Phase 10's.
+- **Accepted:** a list task whose due journal is cancelled is on no summary, but archiving its list still marks its journal's days; archiving a list with many old dated tasks issues one guarded `UPDATE` per distinct day, over existing rows only.
+- **A deleted task's past days** keep naming it (the existing `TaskDeleted` limitation); a list delete's deleted tasks inherit it.
+
+**Notes for later phases:**
+- *ITER21-005 Phase 10:* once an associated list's undated tasks reach the briefing through its journal, archiving or unarchiving that list must also mark the associated journal's days — `_targets_for_list_change` reads dated tasks only — and `associated_journal_id` joins `TASK_LIST_SUMMARY_FIELDS` in `daily_summary_invalidation_service.py`.
 
 ---
 

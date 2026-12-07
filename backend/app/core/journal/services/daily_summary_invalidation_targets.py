@@ -173,6 +173,7 @@ def targets_for_task_due_span(
     today: datetime.date,
     window: UpcomingWindow,
     stays_overdue: bool = False,
+    not_done: bool = True,
 ) -> frozenset[InvalidationTarget]:
     """The days a change to this task makes stale.
 
@@ -184,6 +185,8 @@ def targets_for_task_due_span(
         stays_overdue: The task is on a list, so once its journal has ended it
             is overdue rather than lapsed, and stays on today's briefing for
             :data:`OVERDUE_DASHBOARD_DAYS` after the journal's last day
+        not_done: The task is open, so it can be on today's briefing; a done
+            or cancelled one is only on the past days it was due
 
     Returns:
         At most two targets. The past half is the span clipped to the days
@@ -200,10 +203,12 @@ def targets_for_task_due_span(
     still_overdue = (
         stays_overdue and (today - due_span.last_day).days <= OVERDUE_DASHBOARD_DAYS
     )
-    on_todays_briefing = (under_way or still_overdue) and (
-        due_span.first_day <= window.last_day
+    on_todays_briefing = (
+        not_done
+        and (under_way or still_overdue)
+        and (due_span.first_day <= window.last_day)
     )
-    if past is not None and under_way:
+    if past is not None and under_way and not_done:
         # Under way: the days behind the user and today itself, which run on
         # into one another, so one range covers both.
         return frozenset(
@@ -228,6 +233,7 @@ def targets_for_list_task_due_date(
     *,
     today: datetime.date,
     window: UpcomingWindow,
+    not_done: bool = True,
 ) -> frozenset[InvalidationTarget]:
     """The days a change to a list task with a **due date** makes stale.
 
@@ -241,6 +247,7 @@ def targets_for_list_task_due_date(
         due_date: The task's own due date
         today: Today's date, already resolved in that user's timezone
         window: The week ahead, from the same ``today``
+        not_done: The task is open, so it can be on today's briefing
 
     Returns:
         Today's target, the due day's, both, or nothing.
@@ -248,8 +255,10 @@ def targets_for_list_task_due_date(
     targets: set[InvalidationTarget] = set()
     if due_date < today:
         targets.add(InvalidationTarget.for_day(user_id, due_date))
-    if (today - due_date).days <= OVERDUE_DASHBOARD_DAYS and (
-        due_date <= window.last_day
+    if (
+        not_done
+        and (today - due_date).days <= OVERDUE_DASHBOARD_DAYS
+        and due_date <= window.last_day
     ):
         targets.add(InvalidationTarget.for_day(user_id, today))
     return frozenset(targets)
