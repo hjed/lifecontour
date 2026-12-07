@@ -129,14 +129,29 @@ depends on are therefore asserted in
 
 - Include `aria-label` attributes for screen readers
 - Use `sr-only` class for screen reader only content
-- Implement proper focus management with visible focus rings
-  - A controlled Dialog, Sheet or AlertDialog with no trigger passes
+- Implement proper focus management. The focus rules, and the hooks in
+  `frontend/src/hooks/` that implement them:
+  - Keep focus rings visible.
+  - **A dialog with no trigger returns focus itself.** A controlled Dialog,
+    Sheet or AlertDialog with no trigger passes
     `useReturnFocus(open, fallback?)` (`hooks/useReturnFocus.ts`) as its content's
     `onCloseAutoFocus`. Without a trigger Radix leaves focus on `<body>`. The hook
     returns focus to whatever had it as the panel opened, or to `fallback` when that
     opener has left the page (a menu item gone with its menu). If the user clicks or
     focuses elsewhere while the panel animates out, focus is left where they put it.
     A dialog with a trigger needs nothing: Radix returns focus to the trigger.
+  - **Move focus only once the read it waits for settles, and not if the user
+    has moved on.** `useFocusAfterRead` (`hooks/useFocusAfterRead.ts`) moves
+    focus when the read settles (answered, failed or cancelled) and then
+    forgets the request. It forgets it too when focus or a pointer goes
+    anywhere but the button, and moves focus only from `<body>`.
+  - **When the focused row is removed, hand focus to a neighbour.**
+    `useRowFocusHandOff` (`hooks/useRowFocusHandOff.ts`) moves it to the next
+    row still there, else the last row, else a fallback, and only when focus
+    was lost, never when the user moved it.
+  - Plans state these targets for each dialog, sheet or popover: see
+    [`AGENTS.md`](../../AGENTS.md#frontend-standards) → Frontend Standards,
+    _Planning UI work_.
 - Ensure keyboard navigation works for all interactive elements
 - Use semantic HTML elements and ARIA roles
 - Test with screen readers and keyboard-only navigation
@@ -236,7 +251,7 @@ Below the desktop breakpoint a section's tag tree is reached from its own page r
 - **One generic sheet.** `TagTreeSheet` (`components/layout/tag-tree/`) takes the namespace's labels, a `TagTreeState` (`loading`, `error` with a retry, or `ready` with the tree), the `TagTreeOptions` the sidebar uses, and a create dialog. `JournalTagsSheet` (`components/journals/`) binds journal tags to it, and `ContactTagsSheet` (`components/contacts/`) binds contact tags; `useTagTreeState` turns either section's tag listing query into the sheet's state. Contact **New tag** creates a root tag, as the desktop sidebar does; a tag is moved through Edit Tag's Parent Tag.
 - **Tap to filter.** Each tag links to its list filtered by it (`/journals?tag=<id>`, `/contacts?tag=<id>`), marked `aria-current="page"` when it is the tag being viewed, and choosing one closes the sheet. **New tag** opens the namespace's create dialog over the sheet, which stays open beneath it.
 - **Press and hold to manage.** Each row carries the sidebar's own management menu (`JournalTagContextMenu` or the contacts `TagContextMenu`, both bindings of `TagRowContextMenu` in `components/shared/`), so rename, move (Parent Tag) and delete use the same Edit Tag dialog as the desktop. Radix's context-menu trigger opens on a 700ms touch press as well as a right-click or the keyboard's context-menu key; the sheet's description says so.
-- **Focus comes back.** `TagFormDialog` is controlled, with no `DialogTrigger` for Radix to refocus, so it returns focus to whatever opened it (New tag, Create Tag) through `useReturnFocus`. A dialog opened from a tag's context menu takes `returnFocusTo`, pointing at the tag's row link, as the fallback: the menu item is gone by the time the dialog closes.
+- **Focus comes back.** `TagFormDialog` is controlled, with no `DialogTrigger` for Radix to refocus, so it returns focus to whatever opened it (New tag, Create Tag) through `useReturnFocus`. A dialog opened from a tag's context menu takes `returnFocusTo`, pointing at the tag's row link, as the fallback: the menu item is gone by the time the dialog closes. See [Focus rules](#accessibility-guidelines).
 - **Phone fit.** The trigger, the close button, every chevron and link, New tag, both Edit Tag menu items and the tag dialog's actions are at least 44px. The sheet pads for the bottom and side safe areas and scrolls its tree within 85% of the viewport height. A dialog's grid children carry `min-w-0` so a wide row inside (the Edit Tag dialog's Merge row) cannot widen the dialog past a phone.
 - **Testing.** `tests/e2e/utils/tags-sheet.ts` opens a section's sheet and presses and holds a tag through Chromium's touch input (`Input.dispatchTouchEvent`), since Playwright's `tap()` lifts at once. While the sheet is open Radix hides the page from the accessibility tree, so the trigger is found by its test id. Each helper takes a `TagsSheetSection` (path, labels, test ids, tags API, and how to create its tags and tagged items), and `mobile-navigation.spec.ts` runs the phone sheet tests once per entry in `TAGS_SHEET_SECTIONS`.
 
@@ -1809,7 +1824,8 @@ the rest of the header's actions to it.
   the blur of a row being removed (already detached) does not.
   The hand-off is `useRowFocusHandOff` (`hooks/`), shared with the
   *Completed* group. It follows the rows in the order shown, so after a drop
-  "the row after" is the one on screen.
+  "the row after" is the one on screen. See
+  [Focus rules](#accessibility-guidelines).
 - **Reordering** (ITER21-002 Phase 10). The open tasks use the same sortable
   as the overview (see *The Tasks Overview* → *Reordering*), with
   `orientation="vertical"` and the task's text as each item's label:
@@ -2093,7 +2109,8 @@ breadcrumb, `TaskListBreadcrumb name="Archived lists"`: Home › Tasks ›
   you archive appear here."); and, filtered, "No archived lists match
   “{name}”". A failed refetch keeps the rows.
 - **Focus.** Both hand-offs take `RowFocus { idAttribute: 'data-list-id',
-  target: 'button' }`, so focus moves to a row's Unarchive:
+  target: 'button' }`, so focus moves to a row's Unarchive (see
+  [Focus rules](#accessibility-guidelines)):
   - `useRowFocusHandOff`: an unarchived row leaving gives focus to the next
     row, else the new last row, else the `h1`. The window losing focus while
     the row is leaving does not count as the user moving away;
