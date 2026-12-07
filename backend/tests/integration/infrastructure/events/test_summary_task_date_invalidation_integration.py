@@ -509,6 +509,87 @@ class TestADueJournalChanging:
 
 
 @pytest.mark.integration
+class TestAListTaskLeavingTheBriefing:
+    """The days a list task **left** go stale too, not only the ones it joined."""
+
+    @pytest.mark.asyncio
+    async def test_re_dating_an_overdue_chore_marks_the_day_it_left_and_today(
+        self,
+        task_service: TaskService,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        """Moved to next month: neither the day it was due nor today names it now."""
+        today = _today()
+        due_day = today - timedelta(days=2)
+        day_between = today - timedelta(days=1)
+        list_id = await seed_task_list_id(async_connection, user_id=USER_ID)
+        task_id = await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            due_date=due_day,
+            text="put the bins out",
+            user_id=USER_ID,
+        )
+        for day in (due_day, day_between, today):
+            await _seed_generated_summary(summary_repo, day)
+
+        await task_service.update_task(
+            user_id=USER_ID,
+            task_id=task_id,
+            transaction=async_connection,
+            due_date=today + timedelta(days=30),
+        )
+        await _relay_and_invalidate(
+            stream_client, test_stream_name, async_connection, "test-re-date"
+        )
+
+        assert await _status_on(summary_repo, today) == SummaryStatus.PENDING
+        assert await _status_on(summary_repo, due_day) == SummaryStatus.PENDING
+        assert await _status_on(summary_repo, day_between) == SummaryStatus.GENERATED
+
+    @pytest.mark.asyncio
+    async def test_removing_a_task_overdue_in_an_ended_journal_marks_today(
+        self,
+        task_service: TaskService,
+        journal_repository: SqlJournalRepository,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        """Journal-only again, it has lapsed, so today's briefing drops it."""
+        today = _today()
+        creating = await create_journal(
+            journal_repository, days_offset=-10, user_id=USER_ID
+        )
+        ended = await create_journal(
+            journal_repository, days_offset=-3, user_id=USER_ID
+        )
+        list_id = await seed_task_list_id(async_connection, user_id=USER_ID)
+        task_id = await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            creating_journal_id=creating,
+            due_journal_id=ended,
+            text="return the hire car",
+            user_id=USER_ID,
+        )
+        await _seed_generated_summary(summary_repo, today)
+
+        await task_service.remove_from_list(
+            user_id=USER_ID, task_id=task_id, transaction=async_connection
+        )
+        await _relay_and_invalidate(
+            stream_client, test_stream_name, async_connection, "test-leave-list"
+        )
+
+        assert await _status_on(summary_repo, today) == SummaryStatus.PENDING
+
+
+@pytest.mark.integration
 class TestAnImportantDateChanging:
     """The current day, and no other."""
 

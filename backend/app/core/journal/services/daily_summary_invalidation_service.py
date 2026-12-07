@@ -410,9 +410,13 @@ class DailySummaryInvalidationService:
         ended journal stays on today's briefing for a week, and one with a due
         date is on it from a week overdue to the window's end — so ticking off
         an overdue chore refreshes today. A list task's edit that names its due
-        journals is not read: its new due date comes from the same payload. A
-        task moved *off* today's briefing by a date change is answered only by
-        the days of the journals it names.
+        journals is not read: its new due date comes from the same payload.
+
+        **Both sides of a change are answered.** A due-date edit's ``(old,
+        new)`` pair marks the days of the date the task left as well as the one
+        it gained, and a task that was on a list before a membership change is
+        treated as a list task, so leaving one — and lapsing, where it had
+        been overdue — refreshes the briefing that named it.
         """
         user_id = event_data.get("user_id")
         if not user_id:
@@ -420,24 +424,30 @@ class DailySummaryInvalidationService:
             return frozenset()
 
         journal_ids = self._due_journal_ids(event_type, event_data)
+        due_dates = self._due_date_pair(event_data)
         # Only a list task's plain edit moves its due journal in a
-        # ``TaskUpdated``, and the same edit may set the due date beside it.
+        # ``TaskUpdated``.
         on_a_list = bool(journal_ids) and event_type == "TaskUpdated"
-        due_date = self._new_due_date(event_data) if on_a_list else None
         if not journal_ids:
             task_id = event_data.get("task_id")
             if task_id is None:
                 return frozenset()
             task = await self.task_repo.find_by_id(int(task_id), str(user_id))
             if task is None:
-                # Deleted between the write and this consumer running; its own
-                # deletion event is what speaks for it.
+                # Deleted between the write and this consumer running: its
+                # deletion event marks today, and the dates this event names
+                # are still answered below.
                 logger.debug("Task no longer exists", task_id=task_id)
-                return frozenset()
-            # An undated list task has no day for the change to touch.
-            journal_ids = [] if task.due_journal_id is None else [task.due_journal_id]
-            on_a_list = task.task_list_id is not None
-            due_date = task.due_date
+            else:
+                # An undated list task has no day for the change to touch.
+                journal_ids = (
+                    [] if task.due_journal_id is None else [task.due_journal_id]
+                )
+                on_a_list = task.task_list_id is not None or self._left_a_list(
+                    event_data
+                )
+                if task.due_date is not None:
+                    due_dates.add(task.due_date)
 
         now = _utc_now()
         tz = await self.date_resolver.timezone_for(str(user_id))
@@ -445,7 +455,7 @@ class DailySummaryInvalidationService:
         window = upcoming_window(today, DEFAULT_UPCOMING_DAYS_AHEAD)
 
         targets: set[InvalidationTarget] = set()
-        if due_date is not None:
+        for due_date in due_dates:
             targets |= targets_for_list_task_due_date(
                 str(user_id), due_date, today=today, window=window
             )
@@ -467,15 +477,39 @@ class DailySummaryInvalidationService:
         return frozenset(targets)
 
     @staticmethod
-    def _new_due_date(event_data: Mapping[str, Any]) -> datetime.date | None:
-        """The due date an edit set, from its ``(old, new)`` ISO pair, if any."""
+    def _due_date_pair(event_data: Mapping[str, Any]) -> set[datetime.date]:
+        """The due dates an edit moved between, from its ``(old, new)`` ISO pair.
+
+        Either side may be ``None`` — a date set or cleared — and a payload
+        with no pair names none. A side that does not read as a date is
+        skipped and logged, so the other side is still answered.
+        """
         changed_fields = event_data.get("changed_fields") or {}
         pair = (
             changed_fields.get("due_date") if isinstance(changed_fields, dict) else None
         )
-        if not isinstance(pair, list | tuple) or pair[1] is None:
-            return None
-        return datetime.date.fromisoformat(str(pair[1]))
+        if not isinstance(pair, list | tuple):
+            return set()
+        days: set[datetime.date] = set()
+        for value in pair:
+            if value is None:
+                continue
+            try:
+                days.add(datetime.date.fromisoformat(str(value)))
+            except ValueError:
+                logger.debug("Unreadable due date on the task event", due_date=value)
+        return days
+
+    @staticmethod
+    def _left_a_list(event_data: Mapping[str, Any]) -> bool:
+        """Whether a membership change took the task off a list it was on."""
+        changed_fields = event_data.get("changed_fields") or {}
+        pair = (
+            changed_fields.get("task_list_id")
+            if isinstance(changed_fields, dict)
+            else None
+        )
+        return isinstance(pair, list | tuple) and pair[0] is not None
 
     @staticmethod
     def _due_journal_ids(event_type: str, event_data: Mapping[str, Any]) -> list[int]:

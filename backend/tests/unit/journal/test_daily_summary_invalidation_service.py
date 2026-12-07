@@ -1700,3 +1700,243 @@ class TestAJournalMergeMovingTheTargetsDates:
         assert _invalidated(summary_repo) == {
             (USER_ID, datetime.date(2026, 4, 27), datetime.date(2026, 4, 27))
         }
+
+
+class TestTheDaysATaskLeaves:
+    """A due-date edit marks the days of the date it **left**, as well as the new one.
+
+    The ``(old, new)`` pair travels on the event; the task read for it only
+    knows where the task is now.
+    """
+
+    @pytest.mark.asyncio
+    async def test_re_dating_tomorrows_chore_beyond_the_week_marks_today(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """Today's briefing named it for tomorrow; now no briefing this week does."""
+        task_repo.find_by_id.return_value = Task(
+            id=5,
+            user_id=USER_ID,
+            text="put the bins out",
+            task_list_id=9,
+            position=0,
+            due_date=datetime.date(2026, 5, 20),
+        )
+
+        await service.invalidate_for_event(
+            "TaskUpdated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {"due_date": ["2026-04-28", "2026-05-20"]},
+            },
+        )
+
+        assert _invalidated(summary_repo) == {(USER_ID, TODAY, TODAY)}
+
+    @pytest.mark.asyncio
+    async def test_re_dating_an_overdue_chore_marks_the_day_it_left_and_today(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """The day it was due reported it undone; today briefed it as overdue."""
+        task_repo.find_by_id.return_value = Task(
+            id=5,
+            user_id=USER_ID,
+            text="put the bins out",
+            task_list_id=9,
+            position=0,
+            due_date=datetime.date(2026, 5, 20),
+        )
+
+        await service.invalidate_for_event(
+            "TaskUpdated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {"due_date": ["2026-04-24", "2026-05-20"]},
+            },
+        )
+
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 24), datetime.date(2026, 4, 24)),
+            (USER_ID, TODAY, TODAY),
+        }
+
+    @pytest.mark.asyncio
+    async def test_clearing_an_overdue_due_date_marks_the_day_it_left_and_today(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """Undated now, so the read alone would find no day at all."""
+        task_repo.find_by_id.return_value = Task(
+            id=5, user_id=USER_ID, text="put the bins out", task_list_id=9, position=0
+        )
+
+        await service.invalidate_for_event(
+            "TaskUpdated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {"due_date": ["2026-04-24", None]},
+            },
+        )
+
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 24), datetime.date(2026, 4, 24)),
+            (USER_ID, TODAY, TODAY),
+        }
+
+    @pytest.mark.asyncio
+    async def test_swapping_an_overdue_date_for_a_distant_journal_marks_the_date_it_left(
+        self,
+        service: DailySummaryInvalidationService,
+        journal_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """One edit names both pairs; the journal it gained is beyond the week."""
+        journal_repo.find_by_id.return_value = _journal(
+            start=_instant(27) + datetime.timedelta(days=21),
+            end=_instant(27, 10) + datetime.timedelta(days=21),
+        )
+
+        await service.invalidate_for_event(
+            "TaskUpdated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {
+                    "due_journal_id": [None, JOURNAL_ID],
+                    "due_date": ["2026-04-24", None],
+                },
+            },
+        )
+
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 24), datetime.date(2026, 4, 24)),
+            (USER_ID, TODAY, TODAY),
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_re_date_consumed_after_a_delete_still_marks_the_day_it_left(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """The deletion marks only today; the old day is known only from here."""
+        task_repo.find_by_id.return_value = None
+
+        await service.invalidate_for_event(
+            "TaskUpdated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {"due_date": ["2026-04-18", "2026-05-20"]},
+            },
+        )
+
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 18), datetime.date(2026, 4, 18)),
+        }
+
+    @pytest.mark.asyncio
+    async def test_an_unreadable_side_of_the_pair_still_answers_the_other(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """The payload is data off a stream, so one bad value costs only itself."""
+        task_repo.find_by_id.return_value = None
+
+        await service.invalidate_for_event(
+            "TaskUpdated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {"due_date": ["not-a-date", "2026-04-18"]},
+            },
+        )
+
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 18), datetime.date(2026, 4, 18)),
+        }
+
+
+class TestATaskLeavingAList:
+    """Off its list, a task due in an ended journal is lapsed, not overdue."""
+
+    @pytest.mark.asyncio
+    async def test_leaving_a_list_while_overdue_in_an_ended_journal_marks_today(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        journal_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """Today briefed it as overdue; journal-only, it has lapsed and goes quiet."""
+        task_repo.find_by_id.return_value = Task(
+            id=5,
+            user_id=USER_ID,
+            text="return the hire car",
+            creating_journal_id=JOURNAL_ID,
+            due_journal_id=JOURNAL_ID,
+        )
+        journal_repo.find_by_id.return_value = _journal(
+            start=_instant(24), end=_instant(24, 10)
+        )
+
+        await service.invalidate_for_event(
+            "TaskListMembershipChanged",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {"task_list_id": [9, None]},
+            },
+        )
+
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 24), datetime.date(2026, 4, 24)),
+            (USER_ID, TODAY, TODAY),
+        }
+
+    @pytest.mark.asyncio
+    async def test_leaving_a_list_long_after_its_journal_ended_marks_only_that_day(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        journal_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """Past the overdue week it was on no briefing, so today is left alone."""
+        task_repo.find_by_id.return_value = Task(
+            id=5,
+            user_id=USER_ID,
+            text="return the hire car",
+            creating_journal_id=JOURNAL_ID,
+            due_journal_id=JOURNAL_ID,
+        )
+        journal_repo.find_by_id.return_value = _journal(
+            start=_instant(17), end=_instant(17, 10)
+        )
+
+        await service.invalidate_for_event(
+            "TaskListMembershipChanged",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {"task_list_id": [9, None]},
+            },
+        )
+
+        assert _invalidated(summary_repo) == {
+            (USER_ID, datetime.date(2026, 4, 17), datetime.date(2026, 4, 17)),
+        }
