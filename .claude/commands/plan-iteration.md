@@ -99,3 +99,42 @@ Report what was implemented, which tests/gates were run locally, and their resul
 ## Phase 4 - Review
 
 Delegate a subagent to review our changes against the itteration doc and spec.
+Give the subagent the UI review checklist below along with the plan and
+specification.
+
+### UI review checklist
+
+Review the change against its plan and specification as usual, and also report
+any of the following.
+
+**Focus and accessibility**
+
+- A dialog or sheet without a trigger that does not return focus on close.
+- A pending focus move that fires after the user has moved elsewhere.
+- A focused element that unmounts with no new focus target.
+- `aria-describedby` / `aria-labelledby` pointing at an id that is not rendered.
+
+**Save, retry, unmount**
+
+- A retry that compares against stale starting values.
+- A second write lost when a form unmounts.
+- A hidden field that is still validated and blocks Save.
+
+**Stale cache and error states**
+
+- A listing or count not invalidated after a write that changes it.
+- A failed refresh that leaves old data or "Loading…" on screen.
+- A late response replacing newer cached data: a write that does not cancel
+  in-flight reads of what it updates, or that stores its whole response over
+  fields another write or a newer answer owns.
+- Cached data from an earlier visit accepted as a fresh answer (for example
+  `isSuccess` true from cache while the new read is paused or failed).
+
+**Weak E2E tests**
+
+- A reload before a save settles; two clock reads; measuring during an
+  animation; a wait that proves nothing.
+
+**Phone layout**
+
+- A touch target under 44px, missing safe-area padding, horizontal overflow.

@@ -269,6 +269,7 @@ lifecontour/
 
 - **React Server Components**: Minimize the use of `'use client'`, `useEffect`, and `setState`; favor React Server Components (RSC) and Next.js SSR features.
 - **Forms**: Always use `Form`, `FormField`, `FormControl`, `FormLabel`, `FormMessage` components for forms with react-hook-form and Zod validation, guaranteeing proper accessibility linking automatically.
+- **Planning UI work:** for every dialog, sheet or popover a plan adds or changes, the plan states where focus lands on open and where it returns on close, including when there is no trigger or the opener has unmounted.
 
 ## CI for PR Stacks
 

@@ -19,6 +19,8 @@ When you are preparing for a commit please consider the following:
 
 6. Remove any scratch or temporary files you've created as part of the task. These are not wanted in the repository.
 
+7. If you changed UI code outside `/plan-iteration`, have a subagent review the diff against the plan and spec using the UI review checklist in `.claude/commands/plan-iteration.md` → Phase 4 ([link](../../commands/plan-iteration.md#ui-review-checklist)), and deal with what it reports.
+
 For each of these steps the recent run should have been after all file changes were done.
 
 Only once you've done all of the above should you consider making a commit. Reapt the process if you make changes
