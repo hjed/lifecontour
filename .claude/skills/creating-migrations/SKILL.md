@@ -24,6 +24,7 @@ When creating new database migrations using Alembic, you must follow the project
 
 6. If you are creating multiple migrations at once, ensure you also update the `down_revision` of the subsequent migrations to point to the new sequence number of the previous migration.
 
-7. After every rebase onto `main`, check that no other migration has taken your revision number. This prints nothing when the numbers are clean:
+7. After every rebase onto `main`, check that no other migration has taken your revision number and that there is still a single head. The first command prints nothing and the second prints one `(head)` line when all is well:
    `grep -ho '^revision[^=]*= *"[^"]*"' backend/app/migrations/versions/*.py | grep -o '"[^"]*"' | sort | uniq -d`
-   If it prints your number, renumber your migration: the file name, `revision`, and your own `down_revision`, which must now point at the other migration because it is the new head on `main`. Git reports no conflict here; Alembic fails with "Multiple head revisions" and every backend integration test errors at setup.
+   `cd backend && uv run alembic heads`
+   If either fails, renumber your migration (and any later ones of yours) to follow the highest number on `main`, as in steps 3-5, and point your first migration's `down_revision` at that highest `main` revision — `main` may have gained several migrations, so not necessarily the one that collided. Git reports no conflict here; Alembic fails with "Multiple head revisions" and every backend integration test errors at setup.
