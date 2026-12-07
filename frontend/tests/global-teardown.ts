@@ -53,6 +53,10 @@ function execCommand(
   }
 }
 
+function composeEnvFor(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return env.CI ? env : { ...env, ...workspaceEnv };
+}
+
 type GlobalTeardownDependencies = {
   env: NodeJS.ProcessEnv;
   cwd: () => string;
@@ -100,7 +104,7 @@ export async function runGlobalTeardown(
     // Detect the correct Docker Compose command
     const dockerComposeCmd = dependencies.getDockerComposeCommand();
     logger.log(`🐳 Using Docker Compose command: ${dockerComposeCmd}`);
-    const dockerTestEnv = { ...env, ...workspaceEnv };
+    const dockerTestEnv = composeEnvFor(env);
 
     // Stop and remove containers, networks, and volumes
     dependencies.execCommand(

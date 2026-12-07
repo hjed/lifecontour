@@ -39,6 +39,18 @@ describe('runGlobalTeardown', () => {
     );
   });
 
+  it('takes down the compose project CI started, with the env CI gave it', async () => {
+    const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', CI: 'true' };
+
+    await teardownWith(env);
+
+    expect(execCommand).toHaveBeenCalledWith(
+      'docker compose --profile test --env-file .env.test down --volumes --remove-orphans',
+      'Stopping and cleaning up Docker services',
+      env
+    );
+  });
+
   it('keeps local services running when cleanup is not requested', async () => {
     await teardownWith({ NODE_ENV: 'test' });
 
