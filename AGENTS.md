@@ -279,11 +279,14 @@ GitHub runs workflows for every PR in a native stack as if it targeted `main`, s
 
 - ❌ **Never** remove or loosen that gate, or add a trigger/job that runs CI for upper layers automatically.
 - ❌ **Never** add a job without `needs: changes` (directly or through another job) — it would escape the gate.
-- ✅ To run CI on an upper layer, trigger it manually: `gh workflow run ci.yml --ref <branch>`. It tests the branch head and path-filters against `main`, so it covers the layers below too.
+- ✅ The maintainer runs CI on an upper layer by hand: `gh workflow run ci.yml --ref <branch>`. It tests the branch head and path-filters against `main`, so it covers the layers below too.
+- ❌ **Never** dispatch, re-run or otherwise trigger a workflow unless the maintainer tells you to in that conversation. When an upper layer needs CI, say so and wait.
 - Re-running a skipped PR run does **not** help — a re-run reuses the original event and skips again.
-- When the PR below merges, the retarget fires no CI event: the new bottom layer runs CI on its next push (e.g. the `gh stack` rebase), or dispatch it manually.
+- When the PR below merges, the retarget fires no CI event: the new bottom layer runs CI on its next push (e.g. the `gh stack` rebase), or the maintainer dispatches it.
 
 See [CI/CD Setup → Stacked PRs](docs/ci-cd-setup.md#stacked-prs).
+
+Rebase a branch onto `main`; never merge `main` into it — see [CONTRIBUTING → Development workflow](CONTRIBUTING.md#4-development-workflow).
 
 ## Detailed Architecture & Development Guidelines
 

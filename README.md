@@ -317,7 +317,8 @@ NODE_ENV=development
 ## 🤝 Contributing
 
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: open an issue to discuss
-the change, keep pull requests to at most 500 changed lines, and disclose AI assistance.
+the change, aim for about 700 changed lines per pull request (above 1,100 needs the maintainer's
+agreement), and disclose AI assistance.
 Contributors sign the [Contributor License Agreement](CLA.md) on their first pull request.
 Coding agents follow [AGENTS.md](AGENTS.md). See [tasks.md](docs/tasks.md) for the current roadmap.
 

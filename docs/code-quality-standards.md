@@ -176,6 +176,14 @@ New backend secret fields **should** prefer `SecretStr`, and existing ones shoul
 be converted opportunistically, but the hard requirement above currently applies
 to the integration workers only.
 
+## Comments
+
+Comments explain the behaviour itself. In production code and tests alike, never put iteration or
+task identifiers (e.g. `ITER13-004`) in a code comment or docstring, and never write a comment that
+only records history or attribution ("re-pointed by ITER13-001"): such notes go stale and do not
+help anyone maintain the code. Iteration references belong in `docs/tasks/*`, PR descriptions and
+the architecture docs that already use them.
+
 ## Tool-Specific Behavior
 
 ### Pre-commit Hooks (Auto-fix)

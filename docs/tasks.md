@@ -14,7 +14,9 @@ Lifecontour is a self-hosted personal CRM and journal with a Python FastAPI back
 
 ## Development Principles
 - **Test-First Development:** Write tests before implementation - no exceptions
-- **Reviewable PRs:** Each task creates PRs of roughly ≤ 500 changed lines (including tests)
+- **Reviewable PRs:** Aim for about 700 changed lines per PR, including tests; above 1,100 needs the maintainer's agreement. The size trades reviewability against the cost of splitting
+- **E2E with its surface:** Each phase that builds a user-visible surface ships its own E2E tests in the same PR; never plan a trailing "E2E-only" phase
+- **MCP with its API:** MCP tooling for a capability ships in the same phase and PR as the REST endpoint or service change that introduces it; no standalone "MCP parity" task at the end of an iteration
 - **Quality Gates:** All tests, linting, and type checking must pass
 - **Architecture Consistency:** Follow established patterns (Dishka DI, ARQ workers, etc.)
 - **AI-Optimized:** Design for AI assistant understanding and integration
@@ -388,7 +390,7 @@ Read these first when working on the active product-alignment streams:
 - Prepare integration points for Strava and Immich
 
 **Development Guidelines:**
-- Each task creates reviewable PRs (roughly ≤ 500 changed lines including tests; split larger work into smaller phases)
+- Each task creates reviewable PRs (aim for about 700 changed lines including tests; above 1,100 needs the maintainer's agreement; split larger work into smaller phases)
 - All tests, linting, and type checking must pass before completion
 - Follow established architecture patterns (Dishka DI, ARQ workers, FastMCP v2)
 - Maintain comprehensive test coverage across all layers
