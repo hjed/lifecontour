@@ -30,4 +30,6 @@ DO NOT make commit names such as "fix pr comments", the commit message should re
 # Handling the precomit hook output/failures
 After implementing changes, run all tests, pre-commit hooks (ruff, prettier), and quality gates before raising a PR; re-stage any files reformatted by hooks.
 
+If the `typescript check (frontend)` hook fails with `Cannot find module '../../../src/app/<route>/page.js'`, the cause is a stale `frontend/.next/dev/types/validator.ts`. `next dev`, started by Playwright, writes that file, and it imports every route page it saw. So E2E run on a higher stack layer breaks the check on a lower one. The failure aborts the commit or amend. Run `rm -rf frontend/.next/dev/types`, commit again, and check with `git log -1` that the commit actually landed.
+
 If the lock files are changed, they should be committed

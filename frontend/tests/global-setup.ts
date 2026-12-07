@@ -151,10 +151,15 @@ function execCommand(
   }
 }
 
-function printServiceLogs(dockerComposeCmd: string, projectRoot: string): void {
+function printServiceLogs(
+  dockerComposeCmd: string,
+  projectRoot: string,
+  env: NodeJS.ProcessEnv
+): void {
   execSync(`${dockerComposeCmd} --profile test logs --tail=50`, {
     stdio: 'inherit',
     cwd: projectRoot,
+    env,
   });
 }
 
@@ -272,7 +277,8 @@ function removeExistingContainers(): void {
  */
 function areServicesRunning(
   dockerComposeCmd: string,
-  projectRoot: string
+  projectRoot: string,
+  env: NodeJS.ProcessEnv
 ): boolean {
   try {
     const result = execSync(
@@ -281,6 +287,7 @@ function areServicesRunning(
         encoding: 'utf8',
         stdio: 'pipe',
         cwd: projectRoot,
+        env,
       }
     );
 
@@ -349,7 +356,8 @@ async function ensureLocalDockerServices(
 ): Promise<void> {
   const servicesRunning = dependencies.areServicesRunning(
     dockerComposeCmd,
-    projectRoot
+    projectRoot,
+    dockerTestEnv
   );
   const backendConfigMatches = servicesRunning
     ? dependencies.hasExpectedBackendConfig(FRONTEND_TEST_URL, projectRoot)
@@ -424,7 +432,8 @@ function handleGlobalSetupFailure(
   dependencies: GlobalSetupDependencies,
   error: unknown,
   dockerComposeCmd: string,
-  projectRoot: string
+  projectRoot: string,
+  dockerTestEnv: NodeJS.ProcessEnv
 ): never | void {
   dependencies.logger.error('❌ Global setup failed:', error);
 
@@ -438,7 +447,7 @@ function handleGlobalSetupFailure(
 
   try {
     dependencies.logger.log('📋 Docker service logs:');
-    dependencies.printServiceLogs(dockerComposeCmd, projectRoot);
+    dependencies.printServiceLogs(dockerComposeCmd, projectRoot, dockerTestEnv);
   } catch (logError) {
     dependencies.logger.error('Failed to retrieve logs:', logError);
   }
@@ -498,7 +507,8 @@ export async function runGlobalSetup(
       dependencies,
       error,
       dockerComposeCmd,
-      projectRoot
+      projectRoot,
+      dockerTestEnv
     );
   }
 }

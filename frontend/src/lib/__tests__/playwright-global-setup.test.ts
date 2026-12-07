@@ -18,7 +18,10 @@ describe('runGlobalSetup', () => {
   const testEnv: NodeJS.ProcessEnv = { NODE_ENV: 'test' };
   const waitForService = jest.fn<Promise<void>, [string]>();
   const getDockerComposeCommand = jest.fn(() => 'docker compose');
-  const areServicesRunning = jest.fn<boolean, [string, string]>();
+  const areServicesRunning = jest.fn<
+    boolean,
+    [string, string, NodeJS.ProcessEnv]
+  >();
   const removeExistingContainers = jest.fn();
   const execCommand = jest.fn<
     void,
@@ -29,7 +32,7 @@ describe('runGlobalSetup', () => {
       { env?: NodeJS.ProcessEnv; ignoreError?: boolean }?,
     ]
   >();
-  const printServiceLogs = jest.fn();
+  const printServiceLogs = jest.fn<void, [string, string, NodeJS.ProcessEnv]>();
   const hasExpectedBackendConfig = jest.fn<boolean, [string, string]>();
   const hasExpectedOAuthClientRedirect = jest.fn<
     Promise<boolean>,
@@ -223,5 +226,59 @@ describe('runGlobalSetup', () => {
       MCP_TEST_CALLBACK_URL,
     ]);
     expect(removeExistingContainers).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks for running services in this workspace's compose project", async () => {
+    areServicesRunning.mockReturnValue(true);
+
+    await runGlobalSetup({
+      env: testEnv,
+      cwd: () => '/workspace/frontend',
+      chdir,
+      logger,
+      waitForService,
+      getDockerComposeCommand,
+      areServicesRunning,
+      removeExistingContainers,
+      execCommand,
+      printServiceLogs,
+      hasExpectedBackendConfig,
+      hasExpectedOAuthClientRedirect,
+    });
+
+    expect(areServicesRunning).toHaveBeenCalledWith(
+      'docker compose',
+      '/workspace',
+      expectedDockerEnv
+    );
+  });
+
+  it("prints this workspace's service logs when local setup fails", async () => {
+    areServicesRunning.mockReturnValue(true);
+    const failure = new Error('backend never became ready');
+    waitForService.mockRejectedValue(failure);
+
+    await expect(
+      runGlobalSetup({
+        env: testEnv,
+        cwd: () => '/workspace/frontend',
+        chdir,
+        logger,
+        waitForService,
+        getDockerComposeCommand,
+        areServicesRunning,
+        removeExistingContainers,
+        execCommand,
+        printServiceLogs,
+        hasExpectedBackendConfig,
+        hasExpectedOAuthClientRedirect,
+      })
+    ).rejects.toBe(failure);
+
+    expect(printServiceLogs).toHaveBeenCalledWith(
+      'docker compose',
+      '/workspace',
+      expectedDockerEnv
+    );
   });
 });

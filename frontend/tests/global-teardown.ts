@@ -7,6 +7,8 @@
 
 import { execSync } from 'child_process';
 
+import { workspaceEnv } from './e2e/utils/frontend-test-config';
+
 /**
  * Detect the correct Docker Compose command (v2 plugin vs standalone)
  */
@@ -31,13 +33,18 @@ function getDockerComposeCommand(): string {
 /**
  * Execute shell command with error handling
  */
-function execCommand(command: string, description: string): void {
+function execCommand(
+  command: string,
+  description: string,
+  env: NodeJS.ProcessEnv
+): void {
   console.log(`🔧 ${description}...`);
   try {
     execSync(command, {
       stdio: 'inherit',
       // globalTeardown() chdir's to project root; keep exec cwd consistent
       cwd: process.cwd(),
+      env,
     });
     console.log(`✅ ${description} completed`);
   } catch (error) {
@@ -46,51 +53,78 @@ function execCommand(command: string, description: string): void {
   }
 }
 
-async function globalTeardown() {
-  console.log('🧹 Starting Playwright Global Teardown...');
+type GlobalTeardownDependencies = {
+  env: NodeJS.ProcessEnv;
+  cwd: () => string;
+  chdir: (directory: string) => void;
+  logger: Pick<Console, 'log' | 'error'>;
+  getDockerComposeCommand: typeof getDockerComposeCommand;
+  execCommand: typeof execCommand;
+};
+
+function createDefaultDependencies(): GlobalTeardownDependencies {
+  return {
+    env: process.env,
+    cwd: () => process.cwd(),
+    chdir: directory => process.chdir(directory),
+    logger: console,
+    getDockerComposeCommand,
+    execCommand,
+  };
+}
+
+export async function runGlobalTeardown(
+  dependencies: GlobalTeardownDependencies = createDefaultDependencies()
+): Promise<void> {
+  const { env, logger } = dependencies;
+  logger.log('🧹 Starting Playwright Global Teardown...');
 
   // Change to project root directory
-  const projectRoot = process.cwd().replace(/[/\\]frontend$/, '');
-  process.chdir(projectRoot);
+  const projectRoot = dependencies.cwd().replace(/[/\\]frontend$/, '');
+  dependencies.chdir(projectRoot);
 
   // Only cleanup in CI or when CLEANUP_AFTER_TESTS is set
-  const shouldCleanup =
-    process.env.CI || process.env.CLEANUP_AFTER_TESTS === 'true';
+  const shouldCleanup = env.CI || env.CLEANUP_AFTER_TESTS === 'true';
 
   if (!shouldCleanup) {
-    console.log(
+    logger.log(
       '🏠 Local development mode - keeping services running for faster subsequent test runs'
     );
-    console.log('💡 Set CLEANUP_AFTER_TESTS=true to force cleanup');
+    logger.log('💡 Set CLEANUP_AFTER_TESTS=true to force cleanup');
     return;
   }
 
   try {
-    console.log('🛑 Stopping Docker services...');
+    logger.log('🛑 Stopping Docker services...');
 
     // Detect the correct Docker Compose command
-    const dockerComposeCmd = getDockerComposeCommand();
-    console.log(`🐳 Using Docker Compose command: ${dockerComposeCmd}`);
+    const dockerComposeCmd = dependencies.getDockerComposeCommand();
+    logger.log(`🐳 Using Docker Compose command: ${dockerComposeCmd}`);
+    const dockerTestEnv = { ...env, ...workspaceEnv };
 
     // Stop and remove containers, networks, and volumes
-    execCommand(
+    dependencies.execCommand(
       `${dockerComposeCmd} --profile test --env-file .env.test down --volumes --remove-orphans`,
-      'Stopping and cleaning up Docker services'
+      'Stopping and cleaning up Docker services',
+      dockerTestEnv
     );
 
     // Optional: Clean up any dangling images (only in CI)
-    if (process.env.CI) {
-      execCommand(
+    if (env.CI) {
+      dependencies.execCommand(
         'docker image prune -f',
-        'Cleaning up dangling Docker images'
+        'Cleaning up dangling Docker images',
+        dockerTestEnv
       );
     }
 
-    console.log('✅ Global teardown completed successfully!');
+    logger.log('✅ Global teardown completed successfully!');
   } catch (error) {
-    console.error('❌ Global teardown encountered errors:', error);
+    logger.error('❌ Global teardown encountered errors:', error);
     // Don't fail the test run due to cleanup issues
   }
 }
 
-export default globalTeardown;
+export default function globalTeardown(): Promise<void> {
+  return runGlobalTeardown();
+}
