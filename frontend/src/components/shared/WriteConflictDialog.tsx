@@ -23,6 +23,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import {
   dismissWriteConflict,
@@ -53,16 +54,23 @@ export function WriteConflictDialog() {
   return <ConflictPrompt key={conflict.id} conflict={conflict} />;
 }
 
+interface PromptProps {
+  readonly conflict: WriteConflict;
+  readonly onCloseAutoFocus: (event: Event) => void;
+}
+
+/** One focus return across both prompts: a retry swaps one for the other. */
 function ConflictPrompt({ conflict }: { conflict: WriteConflict }) {
+  const returnFocus = useReturnFocus(true);
   return conflict.refreshed ? (
-    <ChoosePrompt conflict={conflict} />
+    <ChoosePrompt conflict={conflict} onCloseAutoFocus={returnFocus} />
   ) : (
-    <RetryReadPrompt conflict={conflict} />
+    <RetryReadPrompt conflict={conflict} onCloseAutoFocus={returnFocus} />
   );
 }
 
 /** The record changed, but the latest version could not be loaded. */
-function RetryReadPrompt({ conflict }: { conflict: WriteConflict }) {
+function RetryReadPrompt({ conflict, onCloseAutoFocus }: PromptProps) {
   const [isLoading, setIsLoading] = useState(false);
 
   const tryAgain = async () => {
@@ -78,7 +86,10 @@ function RetryReadPrompt({ conflict }: { conflict: WriteConflict }) {
         if (!open) dismissWriteConflict(conflict.id);
       }}
     >
-      <AlertDialogContent data-testid='write-conflict-dialog'>
+      <AlertDialogContent
+        data-testid='write-conflict-dialog'
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>Your change wasn’t saved</AlertDialogTitle>
           <AlertDialogDescription>
@@ -103,7 +114,7 @@ function RetryReadPrompt({ conflict }: { conflict: WriteConflict }) {
 }
 
 /** The latest version is showing: keep it, or re-apply the change on top. */
-function ChoosePrompt({ conflict }: { conflict: WriteConflict }) {
+function ChoosePrompt({ conflict, onCloseAutoFocus }: PromptProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
 
@@ -128,7 +139,10 @@ function ChoosePrompt({ conflict }: { conflict: WriteConflict }) {
         if (!open && !isSaving) dismissWriteConflict(conflict.id);
       }}
     >
-      <AlertDialogContent data-testid='write-conflict-dialog'>
+      <AlertDialogContent
+        data-testid='write-conflict-dialog'
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>Your change wasn’t saved</AlertDialogTitle>
           <AlertDialogDescription>

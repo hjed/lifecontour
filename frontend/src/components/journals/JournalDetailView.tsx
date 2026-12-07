@@ -138,6 +138,7 @@ export function JournalDetailView({
   className,
 }: JournalDetailViewProps) {
   const mergeTriggerRef = useRef<HTMLButtonElement>(null);
+  const contactsLabelRef = useRef<HTMLDivElement>(null);
   // Mutations
   const updateJournal = useUpdateJournal(journal.id);
   const adoptChild = useAdoptChildJournal(journal.id);
@@ -570,7 +571,13 @@ export function JournalDetailView({
 
             {/* Contacts */}
             <div className='space-y-2'>
-              <div className='text-sm font-medium'>Contacts</div>
+              <div
+                ref={contactsLabelRef}
+                tabIndex={-1}
+                className='text-sm font-medium'
+              >
+                Contacts
+              </div>
               <JournalContactBadge
                 contacts={journal.contacts}
                 onContactAdd={handleContactAdd}
@@ -578,7 +585,10 @@ export function JournalDetailView({
                 onRelationshipUpdate={handleContactUpdate}
                 defaultStatus={defaultStatus}
               />
-              <StravaUnmatchedAthletesBadge journalId={journal.id} />
+              <StravaUnmatchedAthletesBadge
+                journalId={journal.id}
+                returnFocusTo={() => contactsLabelRef.current}
+              />
             </div>
 
             {/* Tags. A fieldset/legend rather than a div + aria-labelledby:

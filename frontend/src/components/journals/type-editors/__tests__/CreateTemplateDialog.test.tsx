@@ -5,6 +5,8 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { useState } from 'react';
+import userEvent from '@testing-library/user-event';
 import { CreateTemplateDialog } from '../CreateTemplateDialog';
 import { ActivityTemplateType } from '@/types/journals';
 import * as templatesApi from '@/lib/api/templates';
@@ -283,6 +285,63 @@ describe('CreateTemplateDialog', () => {
         expect(templatesApi.createTemplate).not.toHaveBeenCalled();
         expect(handleCreated).toHaveBeenCalledWith(mockResponse.data);
       });
+    });
+  });
+
+  describe('focus on close', () => {
+    function Editor({ withOpener }: { readonly withOpener: boolean }) {
+      const [open, setOpen] = useState(false);
+      return (
+        <QueryClientProvider client={queryClient}>
+          {withOpener && (
+            <button type='button' onClick={() => setOpen(true)}>
+              Create new template
+            </button>
+          )}
+          <input aria-label='Template' />
+          <CreateTemplateDialog
+            open={open}
+            onOpenChange={setOpen}
+            defaultTemplateType={ActivityTemplateType.CANYONING}
+            onCreated={jest.fn()}
+            returnFocusTo={() =>
+              screen.getByRole('textbox', { name: 'Template', hidden: true })
+            }
+          />
+        </QueryClientProvider>
+      );
+    }
+
+    it('returns focus to the control that opened it', async () => {
+      const user = userEvent.setup();
+      render(<Editor withOpener />);
+      const opener = screen.getByRole('button', {
+        name: 'Create new template',
+      });
+
+      await user.click(opener);
+      await screen.findByRole('dialog');
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(opener).toHaveFocus());
+    });
+
+    it('gives focus to the fallback when the opener has gone', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<Editor withOpener />);
+
+      await user.click(
+        screen.getByRole('button', { name: 'Create new template' })
+      );
+      await screen.findByRole('dialog');
+      rerender(<Editor withOpener={false} />);
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() =>
+        expect(screen.getByRole('textbox', { name: 'Template' })).toHaveFocus()
+      );
     });
   });
 });

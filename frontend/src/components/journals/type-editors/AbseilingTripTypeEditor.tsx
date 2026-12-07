@@ -261,6 +261,7 @@ export function AbseilingTripTypeEditor({
         <CreateTemplateDialog
           open={selectTemplateCreateOpen}
           onOpenChange={setSelectTemplateCreateOpen}
+          returnFocusTo={() => document.getElementById(templateSelectorId)}
           defaultTemplateType={effectiveTemplateTypes[0]}
           onCreated={handleTemplateSelection}
         />

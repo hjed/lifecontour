@@ -5,6 +5,7 @@ import { Copy, KeyRound, Link2, RefreshCw, Webhook } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import {
   Tooltip,
   TooltipContent,
@@ -52,6 +53,7 @@ export function IntegrationActions({
   connected,
 }: IntegrationActionsProps) {
   const [webhookUrlDialogOpen, setWebhookUrlDialogOpen] = useState(false);
+  const returnFocusFromWebhookUrl = useReturnFocus(webhookUrlDialogOpen);
 
   const { mutate: reregisterWebhooks, isPending: reregisterPending } =
     useReregisterWebhooks(integrationId);
@@ -167,7 +169,10 @@ export function IntegrationActions({
           open={webhookUrlDialogOpen}
           onOpenChange={setWebhookUrlDialogOpen}
         >
-          <DialogContent className='max-w-lg'>
+          <DialogContent
+            className='max-w-lg'
+            onCloseAutoFocus={returnFocusFromWebhookUrl}
+          >
             <DialogHeader>
               <DialogTitle className='flex items-center gap-2'>
                 <Link2 className='h-5 w-5' />
