@@ -6,6 +6,7 @@ import {
   useCreateStravaMapping,
 } from '@/lib/api/integrations';
 import { Button } from '@/components/ui/button';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import {
   Dialog,
   DialogContent,
@@ -23,10 +24,12 @@ import { invalidateAfterMutation } from '@/lib/api/invalidate-after-mutation';
 
 interface StravaUnmatchedAthletesBadgeProps {
   readonly journalId: string;
+  readonly returnFocusTo?: (() => HTMLElement | null) | undefined;
 }
 
 export function StravaUnmatchedAthletesBadge({
   journalId,
+  returnFocusTo,
 }: StravaUnmatchedAthletesBadgeProps) {
   const queryClient = useQueryClient();
   const { data, isLoading } = useJournalUnmatchedStravaAthletes(journalId);
@@ -36,67 +39,80 @@ export function StravaUnmatchedAthletesBadge({
     id: string;
     name: string;
   } | null>(null);
+  const [isLinking, setIsLinking] = useState(false);
+  const returnFocus = useReturnFocus(selectedAthlete !== null, returnFocusTo);
+  const athletes = isLoading ? [] : (data?.data ?? []);
 
-  if (isLoading || !data?.data || data.data.length === 0) {
-    return null;
-  }
-
-  const handleLinkParticipant = (contact: ContactResource) => {
-    if (!selectedAthlete) return;
-
-    createMapping.mutate(
-      {
-        strava_athlete_id: selectedAthlete.id,
-        strava_athlete_name: selectedAthlete.name,
+  const linkParticipant = async (
+    athlete: { id: string; name: string },
+    contact: ContactResource
+  ) => {
+    setIsLinking(true);
+    try {
+      await createMapping.mutateAsync({
+        strava_athlete_id: athlete.id,
+        strava_athlete_name: athlete.name,
         contact_id: Number(contact.id),
-      },
-      {
-        onSuccess: () => {
-          setSelectedAthlete(null);
-          // Invalidate the unmatched athletes list
-          void invalidateAfterMutation(
-            queryClient,
-            { queryKey: ['integrations', 'strava', 'unmatched', journalId] },
-            // Invalidate journal details since a participant was likely added
-            { queryKey: journalKeys.detail(journalId) }
-          );
-        },
-      }
-    );
+      });
+      await invalidateAfterMutation(
+        queryClient,
+        { queryKey: ['integrations', 'strava', 'unmatched', journalId] },
+        // Invalidate journal details since a participant was likely added
+        { queryKey: journalKeys.detail(journalId) }
+      );
+      setSelectedAthlete(null);
+    } catch {
+      // useCreateStravaMapping reports the failure.
+    } finally {
+      setIsLinking(false);
+    }
   };
 
   return (
-    <div className='flex flex-col gap-2'>
-      <div className='text-muted-foreground text-sm font-medium'>
-        Unmatched Strava Athletes
-      </div>
-      <div className='flex flex-wrap gap-2'>
-        {data.data.map(athlete => (
-          <Badge
-            key={athlete.id}
-            variant='secondary'
-            className='hover:bg-secondary/80 flex cursor-pointer items-center gap-1.5'
-            onClick={() =>
-              setSelectedAthlete({
-                id: athlete.attributes.strava_athlete_id,
-                name: athlete.attributes.strava_athlete_name,
-              })
-            }
-          >
-            <Activity className='h-3 w-3' />
-            {athlete.attributes.strava_athlete_name}
-            <span className='text-primary ml-1 text-xs underline underline-offset-2'>
-              Link
-            </span>
-          </Badge>
-        ))}
-      </div>
+    <>
+      {athletes.length > 0 && (
+        <div className='flex flex-col gap-2'>
+          <div className='text-muted-foreground text-sm font-medium'>
+            Unmatched Strava Athletes
+          </div>
+          <div className='flex flex-wrap gap-2'>
+            {athletes.map(athlete => (
+              <Badge
+                key={athlete.id}
+                variant='secondary'
+                className='hover:bg-secondary/80 flex h-auto min-h-11 max-w-full cursor-pointer items-center gap-1.5 sm:min-h-0'
+                asChild
+              >
+                <button
+                  type='button'
+                  onClick={() =>
+                    setSelectedAthlete({
+                      id: athlete.attributes.strava_athlete_id,
+                      name: athlete.attributes.strava_athlete_name,
+                    })
+                  }
+                >
+                  <Activity className='h-3 w-3 shrink-0' />
+                  <span className='truncate'>
+                    {athlete.attributes.strava_athlete_name}
+                  </span>
+                  <span className='text-primary ml-1 text-xs underline underline-offset-2'>
+                    Link
+                  </span>
+                </button>
+              </Badge>
+            ))}
+          </div>
+        </div>
+      )}
 
       <Dialog
         open={!!selectedAthlete}
-        onOpenChange={open => !open && setSelectedAthlete(null)}
+        onOpenChange={open => {
+          if (!open && !isLinking) setSelectedAthlete(null);
+        }}
       >
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={returnFocus}>
           <DialogHeader>
             <DialogTitle>Link Strava Athlete</DialogTitle>
             <DialogDescription>
@@ -108,18 +124,27 @@ export function StravaUnmatchedAthletesBadge({
 
           <div className='py-4'>
             <ContactSearchCombobox
-              onSelect={handleLinkParticipant}
+              onSelect={contact => {
+                if (selectedAthlete) {
+                  void linkParticipant(selectedAthlete, contact);
+                }
+              }}
               placeholder='Search contacts...'
+              disabled={isLinking}
             />
           </div>
 
           <div className='flex justify-end'>
-            <Button variant='outline' onClick={() => setSelectedAthlete(null)}>
+            <Button
+              variant='outline'
+              disabled={isLinking}
+              onClick={() => setSelectedAthlete(null)}
+            >
               Cancel
             </Button>
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }

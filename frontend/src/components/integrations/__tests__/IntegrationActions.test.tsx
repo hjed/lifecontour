@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IntegrationActions } from '../IntegrationActions';
 import {
@@ -96,6 +96,17 @@ describe('IntegrationActions Snipe-IT webhook URL dialog', () => {
       'h-4',
       'w-4',
       'animate-spin'
+    );
+  });
+
+  it('returns focus to the Webhook URL button when it closes', async () => {
+    const user = await openWebhookUrlDialog();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByTestId('get-webhook-url-snipeit')).toHaveFocus()
     );
   });
 });

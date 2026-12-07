@@ -152,4 +152,56 @@ describe('WriteConflictDialog', () => {
     expect(dismiss).toHaveBeenCalledWith(7);
     expect(reapply).not.toHaveBeenCalled();
   });
+
+  describe('focus on close', () => {
+    function Page() {
+      return (
+        <>
+          <button type='button'>Save nickname</button>
+          <WriteConflictDialog />
+        </>
+      );
+    }
+
+    async function settleConflict(rerender: (ui: React.ReactElement) => void) {
+      await userEvent.keyboard('{Escape}');
+      expect(dismiss).toHaveBeenCalledWith(7);
+      conflicts = [];
+      rerender(<Page />);
+      await waitFor(() =>
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      );
+    }
+
+    it('gives focus back to what had it when the conflict appeared', async () => {
+      conflicts = [];
+      const { rerender } = render(<Page />);
+      const save = screen.getByRole('button', { name: 'Save nickname' });
+      save.focus();
+
+      conflicts = [conflict()];
+      rerender(<Page />);
+      await screen.findByRole('alertdialog');
+      await settleConflict(rerender);
+
+      await waitFor(() => expect(save).toHaveFocus());
+    });
+
+    it('gives focus back after the latest version loads on retry', async () => {
+      conflicts = [];
+      const { rerender } = render(<Page />);
+      const save = screen.getByRole('button', { name: 'Save nickname' });
+      save.focus();
+
+      conflicts = [conflict({ refreshed: false })];
+      rerender(<Page />);
+      await screen.findByRole('button', { name: 'Try again' });
+      conflicts = [conflict()];
+      rerender(<Page />);
+      await screen.findByRole('button', { name: 'Keep mine' });
+      await settleConflict(rerender);
+
+      await waitFor(() => expect(save).toHaveFocus());
+    });
+  });
 });

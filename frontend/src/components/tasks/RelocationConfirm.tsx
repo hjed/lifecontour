@@ -12,6 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 
 export interface RelocationConfirmProps {
   readonly open: boolean;
@@ -41,6 +42,7 @@ export function RelocationConfirm({
   onConfirm,
   onKeep,
 }: RelocationConfirmProps) {
+  const returnFocus = useReturnFocus(open);
   return (
     <AlertDialog
       open={open}
@@ -48,7 +50,7 @@ export function RelocationConfirm({
         if (!next) onKeep();
       }}
     >
-      <AlertDialogContent data-task-id={taskId}>
+      <AlertDialogContent data-task-id={taskId} onCloseAutoFocus={returnFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription asChild>

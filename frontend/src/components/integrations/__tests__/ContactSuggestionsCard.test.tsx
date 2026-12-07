@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ContactSuggestionsCard } from '../ContactSuggestionsCard';
 import {
@@ -284,5 +284,74 @@ describe('ContactSuggestionsCard', () => {
     );
 
     expect(unignoreMutate).toHaveBeenCalledWith('noisy@x.com');
+  });
+
+  describe('focus on close', () => {
+    const heading = () =>
+      screen.getByRole('heading', { name: 'Contact suggestions' });
+
+    async function acceptWithListEmptied() {
+      const [, { onSuccess }] = acceptMutate.mock.calls[0] as [
+        unknown,
+        { onSuccess: () => void },
+      ];
+      mockLists([]);
+      act(() => onSuccess());
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+
+    it.each([
+      ['Create contact for jane@x.com', 'Create contact'],
+      ['Add jane@x.com to an existing contact', 'Add to existing contact'],
+    ])(
+      'returns focus to "%s" when its dialog is dismissed',
+      async (opener, dialog) => {
+        const user = userEvent.setup();
+        mockLists([suggestion('jane@x.com', 'Jane Smith', 6)]);
+        render(<ContactSuggestionsCard />);
+        const button = screen.getByRole('button', { name: opener });
+
+        await user.click(button);
+        await screen.findByRole('dialog', { name: dialog });
+        await user.keyboard('{Escape}');
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(() => expect(button).toHaveFocus());
+      }
+    );
+
+    it('gives focus to the card title once a created contact removes its row', async () => {
+      const user = userEvent.setup();
+      mockLists([suggestion('jane@x.com', 'Jane Smith', 6)]);
+      render(<ContactSuggestionsCard />);
+
+      await user.click(
+        screen.getByRole('button', { name: 'Create contact for jane@x.com' })
+      );
+      await user.click(
+        await screen.findByRole('button', { name: /^Create contact$/ })
+      );
+      await acceptWithListEmptied();
+
+      await waitFor(() => expect(heading()).toHaveFocus());
+    });
+
+    it('gives focus to the card title once a linked email removes its row', async () => {
+      const user = userEvent.setup();
+      mockLists([suggestion('jane@x.com', 'Jane Smith', 6)]);
+      render(<ContactSuggestionsCard />);
+
+      await user.click(
+        screen.getByRole('button', {
+          name: 'Add jane@x.com to an existing contact',
+        })
+      );
+      await user.click(
+        within(await screen.findByRole('dialog')).getByLabelText('Contact')
+      );
+      await acceptWithListEmptied();
+
+      await waitFor(() => expect(heading()).toHaveFocus());
+    });
   });
 });

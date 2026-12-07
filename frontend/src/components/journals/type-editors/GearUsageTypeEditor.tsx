@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useId } from 'react';
+import { useGearItemSelectorFocus } from './useGearItemSelectorFocus';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Wrench, Plus, ChevronsUpDown, X, Check } from 'lucide-react';
 import { Label } from '@/components/ui/label';
@@ -88,6 +89,8 @@ export function GearUsageTypeEditor({
   const baseId = useId();
   const [openCombobox, setOpenCombobox] = useState(false);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const { selectorRef, returnFocusFromCreate } =
+    useGearItemSelectorFocus(createDialogOpen);
   const [newGearItemName, setNewGearItemName] = useState('');
   const [isCreatingGearItem, setIsCreatingGearItem] = useState(false);
 
@@ -312,6 +315,7 @@ export function GearUsageTypeEditor({
               <Button
                 id={`${baseId}-add-gear-item`}
                 variant='outline'
+                ref={selectorRef}
                 role='combobox'
                 aria-expanded={openCombobox && editable}
                 disabled={!editable}
@@ -378,7 +382,7 @@ export function GearUsageTypeEditor({
       </GenericTypeEditorLayout>
 
       <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={returnFocusFromCreate}>
           <DialogHeader>
             <DialogTitle>Create Gear Item</DialogTitle>
             <DialogDescription>

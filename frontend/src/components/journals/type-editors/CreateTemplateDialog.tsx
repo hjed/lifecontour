@@ -16,6 +16,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import {
   Form,
   FormControl,
@@ -61,6 +62,8 @@ interface CreateTemplateDialogProps {
   readonly onCreated: (template: ActivityTemplateResource) => void;
   readonly initialPitches?: TemplatePitch[];
   readonly template?: ActivityTemplateResource;
+  /** Where focus goes on close when the control that opened it has gone. */
+  readonly returnFocusTo?: (() => HTMLElement | null) | undefined;
 }
 
 /**
@@ -78,7 +81,9 @@ export function CreateTemplateDialog({
   onCreated,
   initialPitches = [],
   template,
+  returnFocusTo,
 }: CreateTemplateDialogProps) {
+  const returnFocus = useReturnFocus(open, returnFocusTo);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open && (
@@ -88,6 +93,7 @@ export function CreateTemplateDialog({
           template={template}
           onCreated={onCreated}
           onClose={() => onOpenChange(false)}
+          onCloseAutoFocus={returnFocus}
         />
       )}
     </Dialog>
@@ -100,6 +106,7 @@ interface CreateTemplateDialogContentProps {
   readonly template?: ActivityTemplateResource;
   readonly onCreated: (template: ActivityTemplateResource) => void;
   readonly onClose: () => void;
+  readonly onCloseAutoFocus: (event: Event) => void;
 }
 
 /**
@@ -112,6 +119,7 @@ function CreateTemplateDialogContent({
   template,
   onCreated,
   onClose,
+  onCloseAutoFocus,
 }: CreateTemplateDialogContentProps) {
   const queryClient = useQueryClient();
   const isEditing = template != null;
@@ -187,7 +195,10 @@ function CreateTemplateDialogContent({
   };
 
   return (
-    <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-[600px]'>
+    <DialogContent
+      className='max-h-[90vh] overflow-y-auto sm:max-w-[600px]'
+      onCloseAutoFocus={onCloseAutoFocus}
+    >
       <DialogHeader>
         <DialogTitle>
           {isEditing ? 'Edit Template' : 'Create Template'}

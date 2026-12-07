@@ -22,6 +22,7 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 
 const newContactSchema = z.object({
   first_name: z
@@ -51,6 +52,8 @@ interface CreateContactFromSuggestionDialogProps {
   readonly isSaving: boolean;
   readonly onCreate: (names: NewContactNames) => void;
   readonly onClose: () => void;
+  /** Where focus goes on close once the suggestion's row has gone. */
+  readonly returnFocusTo?: (() => HTMLElement | null) | undefined;
 }
 
 /**
@@ -63,7 +66,9 @@ export function CreateContactFromSuggestionDialog({
   isSaving,
   onCreate,
   onClose,
+  returnFocusTo,
 }: CreateContactFromSuggestionDialogProps) {
+  const returnFocus = useReturnFocus(true, returnFocusTo);
   const form = useForm<NewContactNames>({
     resolver: zodResolver(newContactSchema),
     defaultValues: namesFromDisplayName(displayName),
@@ -71,7 +76,7 @@ export function CreateContactFromSuggestionDialog({
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={returnFocus}>
         <DialogHeader>
           <DialogTitle>Create contact</DialogTitle>
           <DialogDescription>

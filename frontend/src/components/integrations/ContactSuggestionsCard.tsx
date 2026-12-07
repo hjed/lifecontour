@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AlertCircle, ChevronDown, UserPlus } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { ContactSearchCombobox } from '@/components/contacts/ContactSearchCombobox';
 import {
   AcceptContactSuggestionVariables,
@@ -56,6 +57,11 @@ export function ContactSuggestionsCard() {
   const ignore = useIgnoreContactSuggestion();
   const unignore = useUnignoreContactSuggestion();
   const [pending, setPending] = useState<PendingAction | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const returnFocusFromLink = useReturnFocus(
+    pending?.kind === 'link',
+    () => titleRef.current
+  );
 
   // Close the dialog only if it is still the accepted suggestion's: the user
   // may have dismissed it and opened another while the request was in flight.
@@ -75,7 +81,11 @@ export function ContactSuggestionsCard() {
   return (
     <Card data-testid='contact-suggestions'>
       <CardHeader>
-        <CardTitle className='flex items-center gap-2'>
+        <CardTitle
+          ref={titleRef}
+          tabIndex={-1}
+          className='flex items-center gap-2'
+        >
           <UserPlus className='h-5 w-5' />
           Contact suggestions
         </CardTitle>
@@ -162,6 +172,7 @@ export function ContactSuggestionsCard() {
           email={pending.suggestion.attributes.email}
           displayName={pending.suggestion.attributes.display_name}
           isSaving={accept.isPending}
+          returnFocusTo={() => titleRef.current}
           onClose={() => setPending(null)}
           onCreate={({ first_name, last_name }: NewContactNames) =>
             acceptAndClose({
@@ -178,7 +189,7 @@ export function ContactSuggestionsCard() {
 
       {pending?.kind === 'link' && (
         <Dialog open onOpenChange={open => !open && setPending(null)}>
-          <DialogContent>
+          <DialogContent onCloseAutoFocus={returnFocusFromLink}>
             <DialogHeader>
               <DialogTitle>Add to existing contact</DialogTitle>
               <DialogDescription>
