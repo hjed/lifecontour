@@ -26,6 +26,7 @@
     "Table": { "cardMode": "column" },
     "TableSkeleton": { "cardMode": "column" },
     "Header": { "cardMode": "column" },
+    "Sortable": { "cardMode": "column" },
     "DesktopSidebar": { "cardMode": "single", "primaryStory": "InAppLayout" },
     "UserMenu": { "cardMode": "single", "primaryStory": "OpenMenu" },
     "Toaster": { "cardMode": "single", "primaryStory": "Variants" },

@@ -370,18 +370,25 @@ moved, which is why `canary` is `null` and no `[SPOT_CHECK]` sheets appear.
   sheet. The card leaves out the tab bar: the harness presents every card on
   `/journals`, so the bar would mark Journals rather than More.
   Its Dark theme switch writes the `.dark` class on the preview's <html>, so
-  clicking it repaints the whole preview page. Not yet published: run
-  `/design-sync`.
+  clicking it repaints the whole preview page.
 - `TagTreeSheet` is a section's Tags control on a phone: a trigger that opens
   the tag tree in a bottom sheet. Its open state is private, so its
   phone-width card clicks the real trigger on mount.
   It takes its trigger as an element: `TagsSheetButton` (exported beside it)
   on the section pages, a row on the More page.
   The tree inside it (`TagTree`) is not carded on its own: it shows in this
-  card and in the `DesktopSidebar` card. Moving it out of `Sidebar.tsx` changed
-  the source hash behind the `DesktopSidebar` card, so the next `/design-sync`
-  re-verifies it. Not yet published: run
-  `/design-sync`.
+  card and in the `DesktopSidebar` card. `TagTreeSheet` and `MoreMenu` were
+  published at the 2026-12-07 sync, which was built from a checkout from before
+  the hamburger removal above. So the artifact still holds the `MobileSidebar`
+  and `Sidebar` cards and the old `Header` and `DesktopSidebar`. Run
+  `/design-sync` to bring it up to date with this tree.
+- `Sortable` (Dice UI, `ui/sortable.tsx`) is carded with a vertical list and a
+  two-column grid. Its grid rendered wider than a grid cell (`[GRID_OVERFLOW]`),
+  so its override is `cardMode: column`. The card shows the drag handles only:
+  dragging needs a pointer or keyboard, which a static capture can't show.
+- `ActivityItem` has `ListTaskRecord` and `ArchivedListTaskRecord` cells: a
+  contact's task record labelled "On <list>" (a link), and an archived list's
+  record with the outline Archived badge, both through `TaskListLabel`.
 - Preview cards that drive real controls (`TagTreeSheet`, `UserMenu`,
   `ActivityItem`, `ContextMenu`) depend on current DOM structure and Radix event
   semantics; they are the first to break on a Radix upgrade.
