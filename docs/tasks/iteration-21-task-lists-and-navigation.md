@@ -4849,12 +4849,17 @@ This phase delivers the ITER21-003 criterion *the hamburger sheet is gone on pho
 
 #### Phase 6: Summary refresh triggers
 
+**Status:** 🚧 IN PROGRESS — planned as a two-PR stack: (1) a task's old due date and a task leaving a list, ≈ 310 buffered; (2) archiving, unarchiving and renaming a list, ≈ 590 buffered.
 **Prerequisites:** Phase 4.
 **Estimated diff:** ~110 production → **~750 tracked**
 
 **Acceptance Criteria:**
 
 - [ ] Due-date change, list move, archive, unarchive.
+
+**Progress:**
+- **Layer 1 (task changes) — implemented.** `_targets_for_task_event` reads both sides of a due-date edit's `changed_fields["due_date"]` pair (`_due_date_pair` replaces `_new_due_date`), so a re-dated, cleared or journal-swapped list task marks the days of the date it left — its past day and today — as well as the new one. A `TaskListMembershipChanged` whose pair shows the task was on a list (`_left_a_list`) treats it as a list task, so leaving a list while overdue in an ended journal (and so lapsing) marks today. Tests: unit `TestTheDaysATaskLeaves`, `TestATaskLeavingAList`; integration `TestAListTaskLeavingTheBriefing`.
+- **Layer 2 (archive, unarchive, rename a list)** — next.
 
 ---
 
