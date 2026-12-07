@@ -148,14 +148,16 @@ job. This is deliberate to save Actions budget — do not remove it.
   `always()`) no longer skips with its dependencies, so it must also require
   `needs.changes.result == 'success'` (or success of a job that needs `changes`), as the
   E2E jobs do.
-- Run CI on an upper layer by hand with `gh workflow run ci.yml --ref <branch>`. The
-  path filter diffs against the merge-base with `main`, so the run covers the layers below.
+- The maintainer runs CI on an upper layer by hand: `gh workflow run ci.yml --ref <branch>`.
+  Agents never trigger it (see [AGENTS.md](../AGENTS.md#ci-for-pr-stacks)). The path filter
+  diffs against the merge-base with `main`, so the run covers the layers below.
   Re-running the skipped PR run does not work: it replays the same event.
 - When the PR below merges, the retarget fires no CI event; the new bottom layer runs
-  on its next push, or dispatch it manually.
+  on its next push, or the maintainer dispatches it.
 - **No stack layer merges without a passing `secret-scan` run on its head**, either as
-  the bottom layer or through `gh workflow run ci.yml --ref <branch>`. A dispatched run
-  scans the branch's full history, so it covers every layer below it too. The pre-commit
+  the bottom layer or through a run the maintainer dispatches
+  (`gh workflow run ci.yml --ref <branch>`). A dispatched run scans the branch's full
+  history, so it covers every layer below it too. The pre-commit
   hook (and GitHub push protection once the repository is public) are backstops that do
   not depend on CI.
 - Fork PRs are never upper layers: a PR's base must be an upstream branch, so every fork PR
@@ -271,7 +273,8 @@ that is `ghcr.io/hjed/lifecontour-*`, e.g. `ghcr.io/hjed/lifecontour-backend:v1.
 - `config.yml` disables blank issues and sends security reports to `SECURITY.md`
 
 ### Pull Request Template
-- Linked issue, diff size (≤500 lines) and tests run
+- Linked issue, diff size (aim for about 700 lines; above 1,100 needs the maintainer's agreement)
+  and tests run
 - AI-assistance disclosure and CLA acknowledgement
 - Maintainer check that `secret-scan` passed on the head ([Stacked PRs](#stacked-prs))
 

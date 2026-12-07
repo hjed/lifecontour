@@ -28,7 +28,8 @@ Other approaches you considered, and why you prefer this one.
 
 - Areas affected (backend, frontend, an integration worker, MCP, docs):
 - Estimated size in changed lines, tests included:
-- If it is over 500 lines, how would you split it into a series of pull requests?
+- If it is over about 700 lines, how would you split it into a series of pull requests? (Above
+  1,100 needs the maintainer's agreement.)
 
 ## Acceptance Criteria
 

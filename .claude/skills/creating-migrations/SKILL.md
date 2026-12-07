@@ -23,3 +23,7 @@ When creating new database migrations using Alembic, you must follow the project
    Change `revision: str = '285cd30b6c39'` to `revision: str = '0029'`
 
 6. If you are creating multiple migrations at once, ensure you also update the `down_revision` of the subsequent migrations to point to the new sequence number of the previous migration.
+
+7. After every rebase onto `main`, check that no other migration has taken your revision number. This prints nothing when the numbers are clean:
+   `grep -ho '^revision[^=]*= *"[^"]*"' backend/app/migrations/versions/*.py | grep -o '"[^"]*"' | sort | uniq -d`
+   If it prints your number, renumber your migration: the file name, `revision`, and your own `down_revision`, which must now point at the other migration because it is the new head on `main`. Git reports no conflict here; Alembic fails with "Multiple head revisions" and every backend integration test errors at setup.

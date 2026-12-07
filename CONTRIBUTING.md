@@ -44,8 +44,9 @@ Open an issue before you write code:
 
 ## 2. Keep pull requests small
 
-- A pull request changes **at most 500 lines** (additions plus deletions, tests included), so it
-  can be reviewed properly. Check with `git diff --shortstat main...HEAD`.
+- A pull request aims for **about 700 changed lines** (additions plus deletions, tests included);
+  above **1,100** needs the maintainer's agreement. The target trades reviewability against the
+  cost of splitting. Check with `git diff --shortstat main...HEAD`.
 - Split larger work into a series of pull requests, each green and deployable on its own.
   - **Contributors working from a fork:** submit dependent changes as **sequential** pull requests
     against `main`. Open the next one once the previous one has merged. A fork cannot build a stack

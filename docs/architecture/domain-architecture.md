@@ -939,6 +939,13 @@ yesterday and runs until tomorrow is **past**, however much of it is still ahead
 user's local date, resolved through `UserSettingsRepository.get_timezone` + `resolve_timezone`,
 **never** UTC-today.
 
+The same holds for **any** feature that computes "today", day boundaries or rolling date windows —
+dashboards, summaries, date-window queries: anchor them in the user's configured zone, which
+`resolve_timezone` (`backend/app/core/settings/timezone_utils.py`) turns into a `ZoneInfo`, falling back
+to UTC when it is unset or invalid. `OutdoorDashboardService` takes the zone from
+`JournalDateResolver.timezone_for`; `DailySummaryInputAssembler.assemble` is passed the zone name and
+calls `resolve_timezone` itself. A UTC "today" lags an Australian user's local day by up to 11 hours.
+
 `backend/app/core/journal/services/journal_date_resolver.py` holds this in two layers:
 
 - **Pure functions** taking a `ZoneInfo` — `local_date`, `journal_date`, `today_in`, `is_future_dated`

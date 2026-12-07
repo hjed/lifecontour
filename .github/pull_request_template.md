@@ -26,7 +26,8 @@ Closes #<!-- issue number. Required unless this is a typo or docs-only fix. -->
 Changed lines (additions + deletions, tests included; `git diff --shortstat main...HEAD`):
 <!-- e.g. 3 files changed, 210 insertions(+), 40 deletions(-) -->
 
-- [ ] This PR changes at most 500 lines, or I have explained below why it cannot be split
+- [ ] This PR changes about 700 lines or fewer, or I explain below why it should not be split
+- [ ] If it changes more than 1,100 lines, I have linked the maintainer's agreement below
 
 ## Tests Run
 
