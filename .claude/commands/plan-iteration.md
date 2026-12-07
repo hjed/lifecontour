@@ -123,7 +123,8 @@ any of the following.
 **Stale cache and error states**
 
 - A listing or count not invalidated after a write that changes it.
-- A failed refresh that leaves old data or "Loading…" on screen.
+- A failed refresh that leaves "Loading…" on screen, or old data with no error
+  or retry where the design does not say to keep it quietly.
 - A late response replacing newer cached data: a write that does not cancel
   in-flight reads of what it updates, or that stores its whole response over
   fields another write or a newer answer owns.
