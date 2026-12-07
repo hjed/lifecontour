@@ -6,9 +6,11 @@ include them. Without this file, a consumer starting (or stopping) to match
 ``TaskListCreated`` would be caught by nothing.
 
 **History reads every list event** since ITER21-001 Phase 7, which projects them
-under ``entity_type='task_list'`` (never the task one). Every other consumer
-still matches none; search is expected to flip deliberately when lists are
-indexed (ITER21-008). Flipping one means changing this file on purpose, which is
+under ``entity_type='task_list'`` (never the task one). **Summary
+invalidation reads** ``TaskListUpdated`` **alone** since ITER21-004 Phase 6:
+archiving, unarchiving or renaming a list changes the summaries naming its
+tasks. Every other consumer still matches none; search is expected to flip
+deliberately when lists are indexed (ITER21-008). Flipping one means changing this file on purpose, which is
 the point.
 """
 
@@ -36,9 +38,6 @@ def _consumers_that_ignore_list_events() -> list[StreamConsumer]:
     stream = _STREAM
     return [
         SearchIndexerConsumer(
-            stream_client=MagicMock(spec=StreamClient), stream_name=stream
-        ),
-        SummaryInvalidationConsumer(
             stream_client=MagicMock(spec=StreamClient), stream_name=stream
         ),
         InboundEventConsumer(
@@ -72,3 +71,16 @@ def test_no_other_consumer_matches_a_task_list_event(
 ) -> None:
     """An unmatched event is acknowledged and skipped, so it does no harm."""
     assert consumer._matches_event_type(event_type) is False
+
+
+def test_summary_invalidation_matches_only_the_list_update() -> None:
+    """Created, moved and deleted lists change no summary; the update can."""
+    consumer = SummaryInvalidationConsumer(
+        stream_client=MagicMock(spec=StreamClient), stream_name=_STREAM
+    )
+
+    assert {
+        event_type
+        for event_type in TASK_LIST_EVENT_TYPES
+        if consumer._matches_event_type(event_type)
+    } == {"TaskListUpdated"}

@@ -37,6 +37,7 @@ from core_shared.models.contacts.important_date_types import (
     ImportantDateType,
 )
 from core_shared.models.date_window import DEFAULT_UPCOMING_DAYS_AHEAD, upcoming_window
+from core_shared.models.tasks import TaskStatus
 
 from app.core.journal.models.events import parse_event_date_range
 from app.core.journal.services.daily_summary_invalidation_targets import (
@@ -124,6 +125,16 @@ TASK_DELETED_EVENT = "TaskDeleted"
 #: runs; see :meth:`_targets_for_detached_task`.
 TASK_JOURNAL_LINKS_REMOVED_EVENT = "TaskJournalLinksRemoved"
 
+#: A list's own fields changing. Only those in :data:`TASK_LIST_SUMMARY_FIELDS`
+#: change a summary.
+TASK_LIST_UPDATED_EVENT = "TaskListUpdated"
+
+#: The ``TaskListUpdated`` keys that change what a summary says about the
+#: list's tasks: a task line names its list, and an archived list's tasks are
+#: on no summary. The icon is never rendered. The journal association does not
+#: reach a summary yet, and joins this set when it does.
+TASK_LIST_SUMMARY_FIELDS = frozenset({"name", "archived_at"})
+
 #: Important-date events. ``ImportantDateAdded`` is a new date;
 #: ``ImportantDateUpdated`` is a date edited in place — by the per-date endpoint,
 #: or by a whole-contact save that matched it (#1524) — and carries the fields
@@ -176,6 +187,7 @@ HANDLED_EVENT_TYPES = frozenset(
         JOURNAL_CONTACT_EVENT,
         TASK_DELETED_EVENT,
         TASK_JOURNAL_LINKS_REMOVED_EVENT,
+        TASK_LIST_UPDATED_EVENT,
         IMPORTANT_DATE_ADDED_EVENT,
         IMPORTANT_DATE_UPDATED_EVENT,
         IMPORTANT_DATE_DELETED_EVENT,
@@ -260,6 +272,8 @@ class DailySummaryInvalidationService:
             targets = await self._targets_for_deleted_task(event_data)
         elif event_type == TASK_JOURNAL_LINKS_REMOVED_EVENT:
             targets = await self._targets_for_detached_task(event_data)
+        elif event_type == TASK_LIST_UPDATED_EVENT:
+            targets = await self._targets_for_list_change(event_data)
         elif event_type in (
             IMPORTANT_DATE_ADDED_EVENT,
             IMPORTANT_DATE_UPDATED_EVENT,
@@ -553,6 +567,73 @@ class DailySummaryInvalidationService:
             await self.date_resolver.timezone_for(str(user_id)), _utc_now()
         )
         return frozenset({InvalidationTarget.for_day(str(user_id), today)})
+
+    async def _targets_for_list_change(
+        self, event_data: Mapping[str, Any]
+    ) -> frozenset[InvalidationTarget]:
+        """The days of every dated task on a list archived, unarchived or renamed.
+
+        Each task is answered as a list task's change is: today while it is
+        open and on the briefing, and the past days it was due — by due date or
+        due journal — whatever its status. The due journals are read in one
+        batch.
+        """
+        changed_fields = event_data.get("changed_fields") or {}
+        user_id = event_data.get("user_id")
+        task_list_id = event_data.get("task_list_id")
+        if (
+            not user_id
+            or task_list_id is None
+            or not isinstance(changed_fields, dict)
+            or not TASK_LIST_SUMMARY_FIELDS & set(changed_fields)
+        ):
+            return frozenset()
+
+        tasks = await self.task_repo.find_dated_tasks_on_list(
+            int(task_list_id), str(user_id)
+        )
+        if not tasks:
+            return frozenset()
+
+        tz = await self.date_resolver.timezone_for(str(user_id))
+        today = today_in(tz, _utc_now())
+        window = upcoming_window(today, DEFAULT_UPCOMING_DAYS_AHEAD)
+        journal_ids = sorted(
+            {task.due_journal_id for task in tasks if task.due_journal_id is not None}
+        )
+        spans = (
+            {
+                journal.id: day_span_of(journal.event_date_range, tz)
+                for journal in await self.journal_repo.find_by_ids_for_user(
+                    str(user_id), journal_ids
+                )
+            }
+            if journal_ids
+            else {}
+        )
+
+        targets: set[InvalidationTarget] = set()
+        for task in tasks:
+            not_done = task.status is TaskStatus.NOT_DONE
+            if task.due_date is not None:
+                targets |= targets_for_list_task_due_date(
+                    str(user_id),
+                    task.due_date,
+                    today=today,
+                    window=window,
+                    not_done=not_done,
+                )
+            span = spans.get(task.due_journal_id)
+            if span is not None:
+                targets |= targets_for_task_due_span(
+                    str(user_id),
+                    span,
+                    today=today,
+                    window=window,
+                    stays_overdue=True,
+                    not_done=not_done,
+                )
+        return frozenset(targets)
 
     async def _targets_for_deleted_task(
         self, event_data: Mapping[str, Any]

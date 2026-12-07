@@ -1019,6 +1019,76 @@ class TestFindOpenTasksOnList:
 
 
 @pytest.mark.integration
+class TestFindDatedTasksOnList:
+    """A list's tasks that have a day — by due date or due journal — of any status."""
+
+    async def _dated_ids(self, repo: SqlTaskRepository, task_list_id: int) -> set[int]:
+        return {
+            task.id
+            for task in await repo.find_dated_tasks_on_list(task_list_id, USER_ID)
+            if task.id is not None
+        }
+
+    async def test_due_date_and_due_journal_tasks_of_every_status_are_read(
+        self,
+        async_connection: AsyncConnection,
+        repo: SqlTaskRepository,
+        list_id: int,
+        journal_ids: tuple[int, int],
+    ) -> None:
+        _, due_id = journal_ids
+        dated = {
+            await create_list_task(
+                async_connection, task_list_id=list_id, due_date=DUE_DATE, status=status
+            )
+            for status in TaskStatus
+        }
+        dated.add(
+            await create_list_task(
+                async_connection, task_list_id=list_id, due_journal_id=due_id
+            )
+        )
+
+        assert await self._dated_ids(repo, list_id) == dated
+
+    async def test_undated_tasks_and_other_lists_tasks_are_not_read(
+        self, async_connection: AsyncConnection, repo: SqlTaskRepository, list_id: int
+    ) -> None:
+        other_list = await _list_id(async_connection, "Shopping")
+        await create_list_task(async_connection, task_list_id=list_id)
+        await create_list_task(
+            async_connection, task_list_id=other_list, due_date=DUE_DATE
+        )
+
+        assert await repo.find_dated_tasks_on_list(list_id, USER_ID) == []
+
+    async def test_another_users_row_on_this_list_is_not_read(
+        self, async_connection: AsyncConnection, repo: SqlTaskRepository, list_id: int
+    ) -> None:
+        mine = await create_list_task(
+            async_connection, task_list_id=list_id, due_date=DUE_DATE
+        )
+        await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            due_date=DUE_DATE,
+            user_id=OTHER_USER_ID,
+        )
+
+        assert await self._dated_ids(repo, list_id) == {mine}
+
+    async def test_my_row_on_another_users_list_is_not_read(
+        self, async_connection: AsyncConnection, repo: SqlTaskRepository
+    ) -> None:
+        their_list = await _list_id(async_connection, "Theirs", user_id=OTHER_USER_ID)
+        await create_list_task(
+            async_connection, task_list_id=their_list, due_date=DUE_DATE
+        )
+
+        assert await repo.find_dated_tasks_on_list(their_list, USER_ID) == []
+
+
+@pytest.mark.integration
 class TestFindClosedTasksOnList:
     """A list's done and cancelled tasks, most recently closed first, in pages."""
 

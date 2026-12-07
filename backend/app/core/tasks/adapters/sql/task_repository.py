@@ -313,6 +313,18 @@ _OPEN_TASKS_ON_LIST = text(
     """
 ).bindparams(status=TaskStatus.NOT_DONE.value)
 
+_DATED_TASKS_ON_LIST = text(
+    f"""
+    SELECT {_TASK_COLUMNS}
+    FROM tasks
+    WHERE task_list_id = :task_list_id
+      AND user_id = :user_id
+      AND {_ON_OWN_LIST}
+      AND (due_date IS NOT NULL OR due_journal_id IS NOT NULL)
+    ORDER BY id
+    """
+)
+
 # Served by ``ix_tasks_task_list_id_closed_at``. ``closed_at`` is set on every
 # closed task (``ck_tasks_closed_at_matches_status``), so it is the filter too.
 _CLOSED_TASKS_ON_LIST = text(
@@ -1047,6 +1059,15 @@ class SqlTaskRepository(TaskRepository):
         """The user's not-done tasks on a list, in ``(position, id)`` order."""
         result = await self.conn.execute(
             _OPEN_TASKS_ON_LIST, {"task_list_id": task_list_id, "user_id": user_id}
+        )
+        return [_row_to_task(row) for row in result.fetchall()]
+
+    async def find_dated_tasks_on_list(
+        self, task_list_id: int, user_id: str
+    ) -> list[Task]:
+        """The user's tasks on a list with a due date or due journal, any status."""
+        result = await self.conn.execute(
+            _DATED_TASKS_ON_LIST, {"task_list_id": task_list_id, "user_id": user_id}
         )
         return [_row_to_task(row) for row in result.fetchall()]
 
