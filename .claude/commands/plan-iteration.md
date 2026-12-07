@@ -83,7 +83,8 @@ Once the plan is approved, execute it in TDD order, keeping exactly one step `in
 resending the full step list with `set_plan` as statuses change:
 
 1. Write the failing tests first and confirm they fail (red).
-2. Implement the minimum code to pass (green), then refactor.
+2. Implement the minimum code to pass (green), then refactor. While iterating, run only the
+   affected jest tests; run the full jest suite once, before the quality gates.
 3. Update the iteration doc progress as you complete each step (this is the repo's
    `docs/tasks/` doc, and is separate from the app plan). Record notes and blockers with
    `report_progress`, and refresh `report_status` after finishing each step.

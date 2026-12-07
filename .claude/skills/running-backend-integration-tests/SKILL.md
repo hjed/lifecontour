@@ -16,7 +16,7 @@ The backend `tests/integration/conftest.py` is **self-contained** — it will:
 3. Start Docker containers if needed (using `docker compose --profile test-backend`)
 4. Wait for PostgreSQL to be healthy
 5. Reset and re-migrate the test database (`personal_management_test`)
-6. Stop containers after the test session (unless they were already running)
+6. Stop the containers and remove their volumes (`down -v`) after the test session — even if they were already running when it started
 
 ### Just Run the Tests
 
@@ -46,7 +46,15 @@ eval "$(python3 scripts/workspace_env.py export)"
 docker compose --profile test-backend --env-file .env.test up -d
 ```
 
-When containers are already running, the conftest will detect them and skip the startup/teardown steps. It will still reset and re-migrate the test database each session to ensure a clean state.
+When containers are already running, the conftest detects them and skips startup. It still resets and re-migrates the test database each session. Teardown is **not** skipped: at the end of the session `stop_test_database()` runs `docker compose --profile test-backend down -v`. The only exceptions are CI and a reachable dev database (`_is_dev_database_available()`).
+
+### Run Suites One After Another
+
+The `test-backend` and E2E `test` profiles share this worktree's compose project (`COMPOSE_PROJECT_NAME`) and its database, Redis and MeiliSearch services and volumes. So a backend integration run, even of a single file, takes down a running E2E stack when it finishes.
+
+- Run backend integration, worker integration and E2E suites one after another, never overlapping.
+- Before a worker or E2E run that follows a backend run, bring the stack back up and wait until it is healthy. Playwright's global setup does this for E2E; for worker tests, see the `running-worker-integration-tests` skill.
+- A symptom of getting this wrong is "Connection refused" on the test DB port partway through a run.
 
 ### Verifying Containers Are Running
 
@@ -62,7 +70,15 @@ The conftest resolves ports in this priority order:
 2. **`workspace_env.py`** output (`DB_TEST_PORT`, `REDIS_TEST_PORT`, `MEILI_TEST_PORT`) — the default
 3. **Hardcoded fallbacks** (`5433`, `6380`, `7701`) — last resort
 
-You should **never need to set ports manually** in normal development. The `workspace_env.py` script hashes the workspace absolute path to derive a unique port offset, so multiple workspace checkouts will not conflict.
+You should **never need to set ports manually** in normal development. The `workspace_env.py` script hashes the workspace absolute path to derive `COMPOSE_PROJECT_NAME`, `CONTAINER_PREFIX` and the port offset.
+
+### Two Worktrees Can Collide
+
+The hash is not unique: two worktrees can get the same project and ports (seen: both got `pms_test_75` / `DB_TEST_PORT=6183`). Two concurrent runs then reset and tear down each other's database.
+
+- **Tell:** a full integration run fails broadly in files your diff never touched — `relation "journals" does not exist`, `InterfaceError`, connection refused, around 100 setup errors — with counts that change from run to run.
+- **Check:** compare `python3 scripts/workspace_env.py export` in both worktrees.
+- **Find a competing run** with `ps -eo args | grep venv/bin/pytest`. Do not use `pgrep -f bin/pytest`, which also matches the shells waiting on a run.
 
 ## Docker Profiles
 

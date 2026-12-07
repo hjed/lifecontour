@@ -25,7 +25,13 @@ cd frontend
 pnpm exec playwright test
 ```
 
-That's it. The global setup handles Docker orchestration automatically.
+That's it. The global setup handles Docker orchestration automatically. You don't need to export `workspace_env.py` first: the setup passes this worktree's `COMPOSE_PROJECT_NAME` to its own `docker compose` calls, so it finds and reuses a stack that is already running.
+
+### Iterating
+
+- While iterating, run only the spec you are changing (see below).
+- Run the full suite once at the end, in the background, and wait for it to finish rather than re-running it.
+- A backend integration run takes this stack down when it finishes (see the `running-backend-integration-tests` skill). Finish E2E before running backend integration tests, or expect global setup to rebuild the stack on the next E2E run. Never run them at the same time.
 
 ### Running Specific Tests
 
@@ -158,7 +164,7 @@ docker compose --profile test --env-file .env.test down -v
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `Service failed to start after 120 attempts` | Docker services didn't become healthy in time | Check `docker compose --profile test logs --tail=50` for errors. Common cause: port conflict. |
+| `Service failed to start after 120 attempts` | Docker services didn't become healthy in time | Check `eval "$(python3 scripts/workspace_env.py export)" && docker compose --profile test logs --tail=50` for errors. Common cause: port conflict. |
 | `ECONNREFUSED` on backend port | Backend container not running or unhealthy | Check `docker ps` and `docker logs <prefix>-backend` |
 | OAuth redirect mismatch | Frontend URL changed but OAuth client wasn't re-initialized | The global setup detects this and restarts services. If stuck, run `docker compose --profile test down -v` and re-run. |
 | `Port already in use` | Another process (e.g. dev server) on the same port | The workspace offset should prevent this across checkouts. Kill conflicting processes or stop other Docker profiles. |
