@@ -100,6 +100,7 @@ export function TaskListPage({ rawId }: TaskListPageProps) {
         name={name}
         icon={icon}
         tasks={tasks}
+        journal={list.data.data.attributes.associated_journal}
         actions={<TaskListActions list={list.data.data} readOnly={readOnly} />}
       />
       {readOnly && (

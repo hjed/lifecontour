@@ -5,14 +5,15 @@
  * `taskHistoryKeys` are, so a filter on a root is a statement about one kind of
  * payload. Lists therefore sit under `['task-lists']`, **not** under
  * `taskKeys.all`: that root is what every task write cancels and patches as
- * task resources, and what every journal, contact and timezone write
- * invalidates because those writes change embedded task data. A list is a
- * different aggregate — its own attributes and count, changed by its own
- * writes — and putting it there would have a status tick cancel the sidebar's
- * listing and a journal rename refetch every list. Where a list and its tasks
- * do depend on each other (a task write moves a list's `open_task_count`; a
- * list rename changes the `task_list` a task read embeds), the mutation names
- * the other root explicitly.
+ * task resources, and what every contact write invalidates because it changes
+ * embedded task data. A list is a different aggregate — its own attributes and
+ * count, changed by its own writes — and putting it there would have a status
+ * tick cancel the sidebar's listing. Where a list and its tasks do depend on
+ * each other (a task write moves a list's `open_task_count`; a list rename
+ * changes the `task_list` a task read embeds), the mutation names the other
+ * root explicitly. A list does embed its journal as `associated_journal`, so
+ * journal and timezone writes refresh both roots through
+ * `journalRefReaders()`.
  *
  * A **list's tasks** are the exception that proves the rule: they are task
  * resources, so they live under `taskKeys` (`taskKeys.onLists()`).

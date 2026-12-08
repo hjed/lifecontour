@@ -20,6 +20,7 @@ import {
 import { userSettingsKeys } from '../settings';
 import { journalKeys } from '../journal-keys';
 import { taskKeys } from '../tasks';
+import { taskListKeys } from '../task-list-keys';
 import { PALETTE_ATTRIBUTE } from '@/lib/theme/palettes';
 import type { UserSettingsResponse } from '@/types/settings';
 
@@ -265,6 +266,8 @@ describe('settings API', () => {
         );
         expect(keys).toContainEqual(journalKeys.lists());
         expect(keys).toContainEqual(taskKeys.all);
+        // Each list's journal date is resolved in the user's zone too.
+        expect(keys).toContainEqual(taskListKeys.all);
       });
     });
 

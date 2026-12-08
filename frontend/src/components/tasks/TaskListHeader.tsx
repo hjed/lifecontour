@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 
 import { openTasksSummary } from '@/lib/task-display';
 import type { TaskListAttributes } from '@/types/task-lists';
-import type { ListTaskReadResource } from '@/types/tasks';
+import type { ListTaskReadResource, TaskJournalRef } from '@/types/tasks';
+import { JournalRefLink } from './JournalRefLink';
 import { TaskIconGlyph } from './TaskIconGlyph';
 
 interface TaskListHeaderProps extends Pick<
@@ -10,6 +11,8 @@ interface TaskListHeaderProps extends Pick<
   'name' | 'icon'
 > {
   readonly tasks: readonly ListTaskReadResource[];
+  /** The list's associated journal, linked under its name; `null` for none. */
+  readonly journal: TaskJournalRef | null;
   /** The list's actions, to the right of its name. */
   readonly actions?: ReactNode;
 }
@@ -18,6 +21,7 @@ export function TaskListHeader({
   name,
   icon,
   tasks,
+  journal,
   actions,
 }: TaskListHeaderProps) {
   return (
@@ -38,6 +42,15 @@ export function TaskListHeader({
         >
           {openTasksSummary(tasks)}
         </p>
+        {journal ? (
+          <p className='text-sm'>
+            <JournalRefLink journal={journal} testId='task-list-journal' />
+          </p>
+        ) : (
+          <p className='text-muted-foreground text-sm max-sm:hidden'>
+            Not linked to a journal
+          </p>
+        )}
       </div>
       {actions}
     </div>

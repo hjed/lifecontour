@@ -1804,7 +1804,11 @@ export class TestDataManager {
   /** Rename a task list or change its icon through the API. */
   async updateTaskList(
     listId: string,
-    changes: { name?: string; icon?: TaskIcon | null }
+    changes: {
+      name?: string;
+      icon?: TaskIcon | null;
+      associated_journal_id?: number | null;
+    }
   ): Promise<void> {
     const response = await this.page.request.patch(
       `/api/task-lists/${listId}`,
@@ -1820,6 +1824,16 @@ export class TestDataManager {
         `Failed to update task list: ${response.status()} ${await response.text()}`
       );
     }
+  }
+
+  /** Associate a list with a journal through the API, or remove it with `null`. */
+  async linkTaskListToJournal(
+    listId: string,
+    journalId: string | null
+  ): Promise<void> {
+    await this.updateTaskList(listId, {
+      associated_journal_id: journalId === null ? null : Number(journalId),
+    });
   }
 
   /**
