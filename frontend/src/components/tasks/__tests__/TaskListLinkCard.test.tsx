@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createTestQueryClient } from '@/components/journals/test-helpers';
 import { mockApiResponse } from '@/test-utils';
@@ -89,6 +89,60 @@ describe('TaskListLinkCard', () => {
     ).toBeInTheDocument();
     expect(link).toHaveAccessibleDescription(
       '2 open 1 overdue Next: Water the garden · Mon 16 Nov'
+    );
+  });
+
+  it('notes its journal in place of what is next', async () => {
+    answerTasks(GUTTERS, GARDEN);
+    renderCard(
+      createMockTaskListSummary({
+        ...HOUSE.attributes,
+        id: '7',
+        associated_journal_id: 12,
+        associated_journal: {
+          id: 12,
+          title: 'Club meeting',
+          date: '2026-11-18',
+          cancelled: false,
+        },
+      })
+    );
+
+    const link = screen.getByRole('link', { name: 'House' });
+    expect(await screen.findByText('1 overdue')).toBeInTheDocument();
+    expect(screen.getByText('Club meeting · Wed 18 Nov')).toBeInTheDocument();
+    expect(link).toHaveAccessibleDescription(
+      '2 open 1 overdue Club meeting · Wed 18 Nov'
+    );
+  });
+
+  it.each([
+    ['while the rows load', () => new Promise<Response>(() => {})],
+    ["when the tasks couldn't be read", () => Promise.resolve(failure(500))],
+  ])('notes its journal %s, from the listing', async (_when, answer) => {
+    answerTasksWith(answer);
+    renderCard(
+      createMockTaskListSummary({
+        ...HOUSE.attributes,
+        id: '7',
+        associated_journal_id: 12,
+        associated_journal: {
+          id: 12,
+          title: 'Club meeting',
+          date: '2026-11-18',
+          cancelled: false,
+        },
+      })
+    );
+
+    expect(screen.getByText('Club meeting · Wed 18 Nov')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('task-list-link-card-note-loading')
+    ).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole('link', { name: 'House' })
+      ).toHaveAccessibleDescription('4 open Club meeting · Wed 18 Nov')
     );
   });
 

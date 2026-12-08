@@ -13,6 +13,7 @@ import {
   deleteTaskDescription,
   lapseWording,
   linkRemovable,
+  journalRefWording,
   listCardPreviewNote,
   openTasksSummary,
   overdueWording,
@@ -682,6 +683,30 @@ describe('listCardPreviewNote', () => {
         task({ id: '2', text: 'Fix the gate' }),
       ])
     ).toBe('Fix the gate');
+  });
+});
+
+describe('journalRefWording', () => {
+  it('names a journal by its title and day', () => {
+    expect(
+      journalRefWording({
+        id: 12,
+        title: 'Club meeting',
+        date: '2026-11-18',
+        cancelled: false,
+      })
+    ).toBe('Club meeting · Wed 18 Nov');
+  });
+
+  it('says a cancelled journal is cancelled', () => {
+    expect(
+      journalRefWording({
+        id: 12,
+        title: 'Club meeting',
+        date: '2026-11-18',
+        cancelled: true,
+      })
+    ).toBe('Club meeting · journal cancelled');
   });
 });
 

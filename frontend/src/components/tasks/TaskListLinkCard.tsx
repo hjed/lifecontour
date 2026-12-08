@@ -5,8 +5,9 @@ import Link from 'next/link';
 import type { Route } from 'next';
 import { ChevronRight } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
-import { listCardPreviewNote } from '@/lib/task-display';
+import { journalRefWording, listCardPreviewNote } from '@/lib/task-display';
 import type { TaskListSummaryResource } from '@/types/task-lists';
+import type { TaskJournalRef } from '@/types/tasks';
 import { TaskIconGlyph } from './TaskIconGlyph';
 import {
   useTaskListCardRows,
@@ -32,11 +33,20 @@ function ListIconTile({ list }: TaskListLinkCardProps) {
 
 function LinkCardNote({
   rows,
+  journal,
   id,
 }: {
   readonly rows: Exclude<TaskListCardRows, { state: 'gone' }>;
+  readonly journal: TaskJournalRef | null;
   readonly id: string;
 }) {
+  if (journal) {
+    return (
+      <span id={id} className='text-muted-foreground block truncate text-sm'>
+        {journalRefWording(journal)}
+      </span>
+    );
+  }
   switch (rows.state) {
     case 'loading':
       return (
@@ -96,7 +106,9 @@ export function TaskListLinkCard({ list }: TaskListLinkCardProps) {
   const describedBy = [
     countId,
     overdueCount > 0 ? overdueId : null,
-    rows.state === 'loading' ? null : noteId,
+    rows.state === 'loading' && !list.attributes.associated_journal
+      ? null
+      : noteId,
   ]
     .filter(Boolean)
     .join(' ');
@@ -117,7 +129,11 @@ export function TaskListLinkCard({ list }: TaskListLinkCardProps) {
             {overdueCount} overdue
           </span>
         )}
-        <LinkCardNote rows={rows} id={noteId} />
+        <LinkCardNote
+          rows={rows}
+          journal={list.attributes.associated_journal}
+          id={noteId}
+        />
       </span>
       <span aria-hidden='true' className='text-muted-foreground tabular-nums'>
         {rows.openCount}

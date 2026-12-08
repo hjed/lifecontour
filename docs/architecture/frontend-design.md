@@ -2019,14 +2019,21 @@ list, each a `SortableTaskListItem` (see *Reordering* below).
   visually hidden text names it in full ("4 more tasks on House").
   `useRowFocusHandOff` sits on the preview `<ul>`, with the name link as its
   fallback, so a keyboard tick hands focus to the next preview row.
+  A list linked to a journal shows a `JournalRefLink` (`task-list-card-journal`)
+  under the header, which goes to the journal.
 - **The phone row** (`TaskListLinkCard`, the *Mobile: Tasks tab* artboard) is
   one 72px link, with no checkboxes: on a phone this screen is for preview and
   navigation. It is named by the list's name and described by "N open", an
-  "N overdue" line and a one-line note. The note comes from `listCardPreviewNote`:
-  - the first open task, in list order, that is dated and **not overdue**,
-    reads "Next: {text} · {when}" (the overdue line already counts overdue
-    tasks);
-  - otherwise, the first three texts, with "…" when more are open.
+  "N overdue" line and a one-line note.
+  - A list linked to a journal names the journal, "Feathertop hut trip · Sat 21
+    Nov" (`journalRefWording`), as the artboard's third row does. The ref comes
+    with the listing, so the note shows at once, while the tasks load and after
+    a failed read too. The row is one link, so the journal is text here, not a
+    second link.
+  - Otherwise the note comes from `listCardPreviewNote`: the first open task,
+    in list order, that is dated and **not overdue**, reads "Next: {text} ·
+    {when}" (the overdue line already counts overdue tasks); failing that, the
+    first three texts, with "…" when more are open.
 - **One read per list.** Both cards call `useTaskListCardRows`, which wraps
   `useTaskListOpenTasks(id)`. The two share one query key, so a list costs one
   `GET /api/task-lists/{id}/tasks`. The hook counts open and overdue rows by
@@ -2182,6 +2189,11 @@ tab and the `/tasks` overview instead.
   (`/tasks/archived`), reached from the overview, marks *All lists* too, as the
   canvas *Archived lists* artboard draws it; an archived list's own page marks
   nothing, since archived lists have no entry.
+- **A linked journal** is a second, muted line under the name ("Club meeting ·
+  Wed 18 Nov", `journalRefWording`), as the Phase 8 artboard draws it, and the
+  entry's description becomes "Club meeting · Wed 18 Nov, 3 open". It is text,
+  since the entry is one link. The sidebar is desktop-only, so phones see the
+  journal on the overview row instead.
 - **Loading and failure** follow the tag trees: a disabled "Loading lists..."
   row, and nothing at all when the listing fails. *All lists* still reaches
   the overview, which says why.

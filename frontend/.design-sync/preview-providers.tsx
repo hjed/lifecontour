@@ -36,6 +36,7 @@ import { SidebarProvider } from '../src/contexts/SidebarContext';
 import { TooltipProvider } from '../src/components/ui/tooltip';
 import type { TaskIcon } from '../src/types/task-icons';
 import type { TaskListsResponse } from '../src/types/task-lists';
+import type { TaskJournalRef } from '../src/types/tasks';
 
 /**
  * The signed-in user every preview renders as. `AuthContext` is not exported
@@ -64,7 +65,8 @@ function previewList(
   id: string,
   name: string,
   icon: TaskIcon,
-  openTaskCount: number
+  openTaskCount: number,
+  associatedJournal: TaskJournalRef | null = null
 ): TaskListsResponse['data'][number] {
   return {
     type: 'task-lists',
@@ -75,8 +77,8 @@ function previewList(
       position: Number(id),
       archived: false,
       archived_at: null,
-      associated_journal_id: null,
-      associated_journal: null,
+      associated_journal_id: associatedJournal?.id ?? null,
+      associated_journal: associatedJournal,
       created_at: '2026-11-02T09:00:00Z',
       updated_at: '2026-11-02T09:00:00Z',
       open_task_count: openTaskCount,
@@ -90,7 +92,12 @@ const PREVIEW_TASK_LISTS: TaskListsResponse = {
     previewList('1', 'Groceries', 'shopping-cart', 4),
     previewList('2', 'House', 'house', 7),
     previewList('3', 'Hut trip packing', 'mountain', 12),
-    previewList('4', 'Meeting prep', 'clipboard-list', 3),
+    previewList('4', 'Meeting prep', 'clipboard-list', 3, {
+      id: 12,
+      title: 'Club meeting',
+      date: '2026-11-18',
+      cancelled: false,
+    }),
   ],
 };
 
