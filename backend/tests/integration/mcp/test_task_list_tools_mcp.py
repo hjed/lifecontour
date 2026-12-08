@@ -93,6 +93,7 @@ class TestCreateTaskListTool:
             "archived": False,
             "archived_at": None,
             "associated_journal_id": None,
+            "associated_journal": None,
             "created_at": created["created_at"],
             "updated_at": created["updated_at"],
         }
@@ -379,11 +380,13 @@ class TestAssociateTaskListTool:
                 ),
             ]
 
-        assert [answer["associated_journal_id"] for answer in answers] == [
-            first,
-            second,
-            None,
-        ]
+        assert [
+            (
+                answer["associated_journal_id"],
+                (answer["associated_journal"] or {}).get("id"),
+            )
+            for answer in answers
+        ] == [(first, first), (second, second), (None, None)]
         events = await task_list_events(clean_database, task_list_id=seeded.id)
         assert [event.payload["changed_fields"] for event in events] == [
             {"associated_journal_id": [None, first]},
@@ -393,6 +396,31 @@ class TestAssociateTaskListTool:
         assert {(e.payload["source"], e.payload["changed_by"]) for e in events} == {
             ("mcp", "mcp")
         }
+
+    async def test_the_read_and_the_listing_carry_the_resolved_journal(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        journal_id = await _journal(clean_database)
+        seeded = await seed_task_list(
+            clean_database, "Packing", associated_journal_id=journal_id
+        )
+
+        async with authenticated_lifespan_client() as client:
+            found = await _call(client, "get_task_list", task_list_id=seeded.id)
+            listed = await _call(client, "list_task_lists")
+            with_tasks = await _call(
+                client, "list_task_list_tasks", task_list_id=seeded.id
+            )
+
+        ref = found["associated_journal"]
+        assert set(ref) == {"id", "title", "date", "cancelled"}
+        assert (ref["id"], ref["title"], ref["cancelled"]) == (
+            journal_id,
+            "Trip",
+            False,
+        )
+        assert [each["associated_journal"] for each in listed["lists"]] == [ref]
+        assert with_tasks["task_list"]["associated_journal"] == ref
 
     async def test_a_journal_and_its_clear_flag_together_are_refused(
         self, authenticated_lifespan_client: Any, clean_database: AsyncConnection

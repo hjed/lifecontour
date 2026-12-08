@@ -874,10 +874,10 @@ def task_list_ref_schema(ref: TaskListRef | None) -> TaskListRefSchema | None:
 
 
 class TaskJournalRefSchema(BaseModel):
-    """One of a task's journals, as a read surface shows it.
+    """A journal as a task or task list shows it.
 
     Enough to render a link without a second request, and nothing more: a task
-    row is not a journal browser.
+    row or a list header is not a journal browser.
     """
 
     id: int = Field(..., description="The journal's id")
@@ -885,17 +885,17 @@ class TaskJournalRefSchema(BaseModel):
     date: date_type = Field(
         ...,
         description=(
-            "Its date, already resolved in your timezone. A date rather than an "
-            "instant, so a client cannot re-derive it in the browser's zone and "
-            "disagree with the rule that judged whether the task lapsed."
+            "Its first day, already resolved in your timezone. A date rather "
+            "than an instant, so a client cannot re-derive it in the browser's "
+            "zone and disagree with the server's date rules."
         ),
     )
     cancelled: bool = Field(
         ...,
         description=(
-            "Whether this is a cancelled event journal. Only the due journal's "
-            "value lapses a task, but the flag is carried on every journal so a "
-            "surface can mark one wherever it shows it."
+            "Whether this is a cancelled event journal, so a surface can mark it "
+            "wherever it shows it. On a task, only the due journal's flag lapses "
+            "the task."
         ),
     )
 
@@ -1078,8 +1078,8 @@ class JournalTasksResponse(BaseModel):
     meta: JournalTasksMeta = Field(..., description="The grouping by link role")
 
 
-def _optional_journal_ref(ref: TaskJournalRef | None) -> TaskJournalRefSchema | None:
-    """Render an anchor's ref, or null for an anchor the task does not have."""
+def optional_journal_ref(ref: TaskJournalRef | None) -> TaskJournalRefSchema | None:
+    """Render a journal ref, or null where there is no journal."""
     return None if ref is None else _journal_ref(ref)
 
 
@@ -1103,8 +1103,8 @@ def _read_attributes(model: TaskReadModel) -> dict[str, Any]:
         **task_attribute_values(
             model.task, [ref.id for ref in model.intermediate_journals]
         ),
-        "creating_journal": _optional_journal_ref(model.creating_journal),
-        "due_journal": _optional_journal_ref(model.due_journal),
+        "creating_journal": optional_journal_ref(model.creating_journal),
+        "due_journal": optional_journal_ref(model.due_journal),
         "intermediate_journals": [
             _journal_ref(ref) for ref in model.intermediate_journals
         ],

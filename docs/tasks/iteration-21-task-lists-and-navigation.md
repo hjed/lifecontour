@@ -5175,10 +5175,21 @@ UI.
 - *ITER21-007 Phase 8:* a create with an association should take the journal through the same
   owner-scoped `FOR KEY SHARE` read before it writes the list.
 
-#### Phase 4: List page and `/tasks` card: associate and link
+#### Phase 4: List page and `/tasks` card: associate and link 🚧 IN PROGRESS
 
 **Prerequisites:** Phase 3, ITER21-002 Phase 7.
-**Estimated diff:** ~150 production → **~750 tracked**
+**Estimated diff:** ~150 production → **~750 tracked** · **Planned:** ~2,270 tracked (buffered), as
+a four-PR stack: the backend ref on REST and MCP, the header link, the cards and sidebar, then the
+dialog and its actions.
+**Status:** In progress. Layer 1 (backend `associated_journal`) is implemented.
+
+**Decisions:**
+
+- **The backend resolves the list's journal** (user decision at planning, replacing Phase 3's "Phase
+  4 reads the journal itself"). Every task-list answer on REST and MCP carries `associated_journal:
+  {id, title, date, cancelled} | null`, resolved by the same function as a task's `due_journal`
+  (`resolve_journal_refs`), so the first day is in the owner's timezone and no client re-reads the
+  journal. `associated_journal_id` stays as the PATCH input.
 
 **Acceptance Criteria:**
 

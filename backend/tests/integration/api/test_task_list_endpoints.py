@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from core_shared.models.journals.event_state import EventState
 from core_shared.models.tasks import MAX_TASK_LIST_NAME_LENGTH, TaskIcon, TaskStatus
 from httpx import AsyncClient
 from sqlalchemy import text
@@ -20,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.api.common.identifiers import INT32_MAX
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
+from app.core.settings.models import UserSettings
 from app.infrastructure.config import Settings
 from app.main import create_app
 from tests.integration.tasks.task_seeding import (
@@ -28,6 +30,7 @@ from tests.integration.tasks.task_seeding import (
     count,
     create_journal,
     create_list_task,
+    mark_journal_as_event,
     seed_task_list,
     task_exists,
     task_list_events,
@@ -79,6 +82,7 @@ class TestCreateTaskListEndpoint:
             "archived": False,
             "archived_at": None,
             "associated_journal_id": None,
+            "associated_journal": None,
             "created_at": data["attributes"]["created_at"],
             "updated_at": data["attributes"]["updated_at"],
         }
@@ -445,10 +449,148 @@ class TestUpdateTaskListEndpoint:
         assert await task_list_events(async_connection) == []
 
 
-async def _journal(conn: AsyncConnection, *, user_id: str = USER_ID) -> int:
+async def _journal(
+    conn: AsyncConnection,
+    *,
+    user_id: str = USER_ID,
+    title: str = "Trip",
+    start: datetime | None = None,
+) -> int:
     return await create_journal(
-        SqlJournalRepository(conn), title="Trip", days_offset=7, user_id=user_id
+        SqlJournalRepository(conn),
+        title=title,
+        days_offset=7,
+        start=start,
+        user_id=user_id,
     )
+
+
+def _journal_ref_id(ref: dict[str, Any] | None) -> int | None:
+    return None if ref is None else int(ref["id"])
+
+
+# Midnight on 18 November in Sydney (UTC+11 in summer), still the 17th in UTC.
+SYDNEY_MIDNIGHT_18_NOV = datetime(2026, 11, 17, 13, 0, tzinfo=UTC)
+
+
+class TestTheListCarriesItsResolvedJournal:
+    """``associated_journal`` on every list answer: the journal's title, its
+    first day in the owner's timezone, and whether it is cancelled."""
+
+    async def test_the_date_is_the_owners_local_day(
+        self,
+        authenticated_client: AsyncClient,
+        async_connection: AsyncConnection,
+        user_settings_repository: Any,
+    ) -> None:
+        await user_settings_repository.save(
+            UserSettings(user_id=USER_ID, timezone="Australia/Sydney")
+        )
+        journal_id = await _journal(
+            async_connection, title="Club meeting", start=SYDNEY_MIDNIGHT_18_NOV
+        )
+        seeded = await seed_task_list(
+            async_connection, "Meeting prep", associated_journal_id=journal_id
+        )
+
+        read = await authenticated_client.get(f"/api/task-lists/{seeded.id}")
+
+        assert read.json()["data"]["attributes"]["associated_journal"] == {
+            "id": journal_id,
+            "title": "Club meeting",
+            "date": "2026-11-18",
+            "cancelled": False,
+        }
+
+    async def test_a_cancelled_event_journal_reads_cancelled(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        journal_id = await _journal(async_connection)
+        await mark_journal_as_event(
+            async_connection, journal_id, event_state=EventState.CANCELLED
+        )
+        seeded = await seed_task_list(
+            async_connection, "Packing", associated_journal_id=journal_id
+        )
+
+        read = await authenticated_client.get(f"/api/task-lists/{seeded.id}")
+
+        assert read.json()["data"]["attributes"]["associated_journal"]["cancelled"]
+
+    async def test_a_deleted_journal_leaves_the_list_unassociated(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        journal_id = await _journal(async_connection)
+        seeded = await seed_task_list(
+            async_connection, "Packing", associated_journal_id=journal_id
+        )
+
+        deleted = await authenticated_client.delete(f"/api/journals/{journal_id}")
+        read = await authenticated_client.get(f"/api/task-lists/{seeded.id}")
+
+        assert deleted.status_code == 204
+        attributes = read.json()["data"]["attributes"]
+        assert attributes["associated_journal_id"] is None
+        assert attributes["associated_journal"] is None
+
+    async def test_a_merged_journal_leaves_the_list_on_the_survivor(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        source = await _journal(async_connection, title="Hut trip draft")
+        survivor = await _journal(async_connection, title="Hut trip")
+        seeded = await seed_task_list(
+            async_connection, "Hut gear", associated_journal_id=source
+        )
+
+        merged = await authenticated_client.post(
+            f"/api/journals/{survivor}/merge",
+            json={
+                "data": {
+                    "type": "journal-merge",
+                    "attributes": {"source_journal_id": source},
+                }
+            },
+        )
+        read = await authenticated_client.get(f"/api/task-lists/{seeded.id}")
+
+        assert merged.status_code == 200
+        ref = read.json()["data"]["attributes"]["associated_journal"]
+        assert (ref["id"], ref["title"]) == (survivor, "Hut trip")
+
+    async def test_create_move_archive_and_unarchive_answer_with_it(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        journal_id = await _journal(async_connection)
+        seeded = await seed_task_list(
+            async_connection, "Packing", associated_journal_id=journal_id
+        )
+
+        created = await authenticated_client.post(
+            "/api/task-lists", json=_body(name="Shopping")
+        )
+        moved = await authenticated_client.post(
+            f"/api/task-lists/{seeded.id}/move", json=_move(1)
+        )
+        archived = await authenticated_client.post(
+            f"/api/task-lists/{seeded.id}/archive"
+        )
+        unarchived = await authenticated_client.post(
+            f"/api/task-lists/{seeded.id}/unarchive"
+        )
+
+        assert created.json()["data"]["attributes"]["associated_journal"] is None
+        assert [
+            _journal_ref_id(resource["attributes"]["associated_journal"])
+            for resource in moved.json()["data"]
+        ] == [None, journal_id]
+        for answered in (archived, unarchived):
+            assert answered.status_code == 200
+            assert (
+                _journal_ref_id(
+                    answered.json()["data"]["attributes"]["associated_journal"]
+                )
+                == journal_id
+            )
 
 
 class TestAssociateTaskListEndpoint:
@@ -472,11 +614,15 @@ class TestAssociateTaskListEndpoint:
                 json=_patch_body(seeded.id, associated_journal_id=journal_id),
             )
             assert response.status_code == 200
+            attributes = response.json()["data"]["attributes"]
             answered.append(
-                response.json()["data"]["attributes"]["associated_journal_id"]
+                (
+                    attributes["associated_journal_id"],
+                    _journal_ref_id(attributes["associated_journal"]),
+                )
             )
 
-        assert answered == [first, second, None]
+        assert answered == [(first, first), (second, second), (None, None)]
         events = await task_list_events(async_connection, task_list_id=seeded.id)
         assert [event.payload["changed_fields"] for event in events] == [
             {"associated_journal_id": [None, first]},
@@ -498,11 +644,21 @@ class TestAssociateTaskListEndpoint:
         read = await authenticated_client.get(f"/api/task-lists/{seeded.id}")
         listing = await authenticated_client.get("/api/task-lists")
 
-        assert read.json()["data"]["attributes"]["associated_journal_id"] == journal_id
+        read_attributes = read.json()["data"]["attributes"]
+        assert read_attributes["associated_journal_id"] == journal_id
+        assert set(read_attributes["associated_journal"]) == {
+            "id",
+            "title",
+            "date",
+            "cancelled",
+        }
+        assert read_attributes["associated_journal"]["id"] == journal_id
+        assert read_attributes["associated_journal"]["title"] == "Trip"
+        assert read_attributes["associated_journal"]["cancelled"] is False
         assert [
-            resource["attributes"]["associated_journal_id"]
+            resource["attributes"]["associated_journal"]
             for resource in listing.json()["data"]
-        ] == [journal_id]
+        ] == [read_attributes["associated_journal"]]
 
     async def test_another_users_journal_is_answered_as_a_missing_one(
         self, authenticated_client: AsyncClient, async_connection: AsyncConnection

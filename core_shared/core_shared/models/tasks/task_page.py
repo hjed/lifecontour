@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from .entities import Task
 from .read_model import TaskReadModel
-from .task_list import TaskList
+from .task_list import TaskListView
 
 
 @dataclass(frozen=True)
@@ -46,12 +46,12 @@ class TaskListTasks:
     """A list with its tasks: its open ones, and a page of its closed ones.
 
     Attributes:
-        task_list: The list, read once for the whole answer.
+        view: The list and its journal, read once for the whole answer.
         open_tasks: Its open tasks in manual order — every one, or a page.
         completed: A page of its done and cancelled tasks, most recently
             closed first, or ``None`` when the caller did not ask for them.
     """
 
-    task_list: TaskList
+    view: TaskListView
     open_tasks: TaskReadModelPage
     completed: TaskReadModelPage | None

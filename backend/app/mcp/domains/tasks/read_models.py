@@ -46,10 +46,10 @@ def task_mcp_fields(task: Task, intermediate_journal_ids: list[int]) -> TaskMCP:
 
 
 def _journal_ref(ref: TaskJournalRef) -> TaskJournalRefMCP:
-    """One of a task's journals, as a read tool hands it over.
+    """A task's or a list's journal, as a read tool hands it over.
 
     The date is a **date**, already resolved in the user's timezone — the same
-    one the lapse rule judged the task against. Sending an instant would invite
+    one the lapse rule judged a task against. Sending an instant would invite
     an agent to re-derive the day in UTC and disagree with the verdict beside it.
     """
     return TaskJournalRefMCP(
@@ -57,7 +57,7 @@ def _journal_ref(ref: TaskJournalRef) -> TaskJournalRefMCP:
     )
 
 
-def _optional_journal_ref(ref: TaskJournalRef | None) -> TaskJournalRefMCP | None:
+def optional_journal_ref(ref: TaskJournalRef | None) -> TaskJournalRefMCP | None:
     """An anchor's journal, or null for an anchor a list task does not have."""
     return None if ref is None else _journal_ref(ref)
 
@@ -84,8 +84,8 @@ def task_read_mcp(model: TaskReadModel) -> TaskReadMCP:
         **task_mcp_fields(
             model.task, [ref.id for ref in model.intermediate_journals]
         ).model_dump(),
-        creating_journal=_optional_journal_ref(model.creating_journal),
-        due_journal=_optional_journal_ref(model.due_journal),
+        creating_journal=optional_journal_ref(model.creating_journal),
+        due_journal=optional_journal_ref(model.due_journal),
         intermediate_journals=[
             _journal_ref(ref) for ref in model.intermediate_journals
         ],

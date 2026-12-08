@@ -7,10 +7,16 @@ boolean is a client bug, and coercing one would associate a journal nobody
 named.
 """
 
+import datetime
 from typing import Any
 
 import pytest
-from core_shared.models.tasks import TaskList
+from core_shared.models.tasks import (
+    TaskJournalRef,
+    TaskList,
+    TaskListSummary,
+    TaskListView,
+)
 from pydantic import ValidationError
 
 from app.api.common.identifiers import INT32_MAX
@@ -18,6 +24,7 @@ from app.api.tasks.task_list_schemas import (
     TaskListResource,
     TaskListUpdateAttributes,
     to_task_list_resource,
+    to_task_list_summary_resource,
 )
 from app.core.tasks.services.task_list_patch import TaskListPatch
 from app.shared.patch import UNSET
@@ -51,17 +58,52 @@ class TestTheAssociationOnAnUpdate:
             TaskListUpdateAttributes.model_validate({})
 
 
+CLUB_MEETING_DAY = datetime.date(2026, 11, 18)
+CLUB_MEETING = TaskJournalRef(
+    id=31,
+    title="Club meeting",
+    date=CLUB_MEETING_DAY,
+    last_day=datetime.date(2026, 11, 19),
+    cancelled=False,
+)
+
+
+def packing_view(journal: TaskJournalRef | None) -> TaskListView:
+    return TaskListView(
+        task_list=TaskList(
+            id=7,
+            user_id="user-1",
+            name="Packing",
+            position=0,
+            associated_journal_id=journal.id if journal else None,
+        ),
+        associated_journal=journal,
+    )
+
+
 class TestTheAssociationOnTheRead:
-    @pytest.mark.parametrize("journal_id", [31, None])
-    def test_the_list_carries_its_journal(self, journal_id: int | None) -> None:
-        resource: TaskListResource = to_task_list_resource(
-            TaskList(
-                id=7,
-                user_id="user-1",
-                name="Packing",
-                position=0,
-                associated_journal_id=journal_id,
-            )
+    def test_the_list_carries_its_journal_without_its_last_day(self) -> None:
+        resource: TaskListResource = to_task_list_resource(packing_view(CLUB_MEETING))
+
+        assert resource.attributes.associated_journal_id == 31
+        assert resource.model_dump(mode="json")["attributes"]["associated_journal"] == {
+            "id": 31,
+            "title": "Club meeting",
+            "date": "2026-11-18",
+            "cancelled": False,
+        }
+
+    def test_an_unassociated_list_carries_null(self) -> None:
+        resource = to_task_list_resource(packing_view(None))
+
+        assert resource.attributes.associated_journal_id is None
+        assert resource.attributes.associated_journal is None
+
+    def test_the_listing_carries_it_beside_the_count(self) -> None:
+        resource = to_task_list_summary_resource(
+            TaskListSummary(view=packing_view(CLUB_MEETING), open_task_count=3)
         )
 
-        assert resource.attributes.associated_journal_id == journal_id
+        assert resource.attributes.open_task_count == 3
+        assert resource.attributes.associated_journal is not None
+        assert resource.attributes.associated_journal.title == "Club meeting"

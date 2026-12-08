@@ -23,11 +23,11 @@ from typing import Annotated
 from core_shared.models.history import Provenance
 from core_shared.models.tasks import (
     TaskIcon,
-    TaskList,
     TaskListArchiveFilter,
     TaskListListing,
     TaskListPageWindow,
     TaskListValidationError,
+    TaskListView,
 )
 from fastmcp.tools import tool
 from pydantic import Field
@@ -42,7 +42,11 @@ from app.core.tasks.services.task_list_read_service import TaskListReadService
 from app.core.tasks.services.task_list_service import TaskListService
 from app.core.tasks.services.task_read_service import TaskReadService
 from app.core.tasks.services.task_service import TaskService
-from app.mcp.domains.tasks.read_models import task_mcp_fields, task_read_mcp
+from app.mcp.domains.tasks.read_models import (
+    optional_journal_ref,
+    task_mcp_fields,
+    task_read_mcp,
+)
 from app.mcp.domains.tasks.schemas import TaskHistoryEntryMCP, TaskListOrderMCP
 from app.mcp.domains.tasks.task_list_schemas import (
     CompletedTaskListTasksMCP,
@@ -84,8 +88,9 @@ def _cleared_or[T](value: T | None, *, clear: bool) -> T | None | Unset:
     return value if value is not None else UNSET
 
 
-def _task_list_fields(task_list: TaskList) -> TaskListMCP:
+def _task_list_fields(view: TaskListView) -> TaskListMCP:
     """The answer every list-returning tool gives."""
+    task_list = view.task_list
     if task_list.id is None or task_list.position is None:
         raise ValueError("A task list answer needs a persisted task list")
     return TaskListMCP(
@@ -98,6 +103,7 @@ def _task_list_fields(task_list: TaskList) -> TaskListMCP:
             task_list.archived_at.isoformat() if task_list.archived_at else None
         ),
         associated_journal_id=task_list.associated_journal_id,
+        associated_journal=optional_journal_ref(view.associated_journal),
         created_at=task_list.created_at.isoformat() if task_list.created_at else None,
         updated_at=task_list.updated_at.isoformat() if task_list.updated_at else None,
     )
@@ -116,6 +122,9 @@ async def create_task_list(
     ] = None,
     db_connection: AsyncConnection = mcp_depends(get_async_connection),
     task_list_service: TaskListService = mcp_depends(get_task_list_service),
+    task_list_read_service: TaskListReadService = mcp_depends(
+        get_task_list_read_service
+    ),
 ) -> TaskListMCP:
     """
     Create a task list: a named home for tasks, added below the user's lists.
@@ -138,7 +147,7 @@ async def create_task_list(
         source=Provenance.MCP,
         changed_by="mcp",
     )
-    return _task_list_fields(created)
+    return _task_list_fields(await task_list_read_service.view(user_id, created))
 
 
 @tool(annotations=IDEMPOTENT_WRITE)
@@ -181,6 +190,9 @@ async def update_task_list(
     ] = False,
     db_connection: AsyncConnection = mcp_depends(get_async_connection),
     task_list_service: TaskListService = mcp_depends(get_task_list_service),
+    task_list_read_service: TaskListReadService = mcp_depends(
+        get_task_list_read_service
+    ),
 ) -> TaskListMCP:
     """
     Rename one of the user's task lists, change or remove its icon, or
@@ -243,7 +255,7 @@ async def update_task_list(
         source=Provenance.MCP,
         changed_by="mcp",
     )
-    return _task_list_fields(updated)
+    return _task_list_fields(await task_list_read_service.view(user_id, updated))
 
 
 @tool(annotations=READ_ONLY)
@@ -259,17 +271,19 @@ async def get_task_list(
     ),
 ) -> TaskListMCP:
     """
-    Read one of the user's task lists: its name, icon, position and whether it
-    is archived. An archived list is read-only until it is unarchived.
+    Read one of the user's task lists: its name, icon, position, whether it is
+    archived, and its associated journal (title, first day in the user's
+    timezone and whether it is cancelled). An archived list is read-only until
+    it is unarchived.
 
     A list that does not exist and one belonging to someone else are both
     reported as not found.
     """
     user_id = await get_current_user_id()
-    task_list = await task_list_read_service.get_task_list(
+    view = await task_list_read_service.get_task_list_view(
         user_id=user_id, task_list_id=task_list_id
     )
-    return _task_list_fields(task_list)
+    return _task_list_fields(view)
 
 
 @tool(annotations=READ_ONLY)
@@ -350,7 +364,7 @@ async def list_task_lists(
     return TaskListSummariesMCP(
         lists=[
             TaskListSummaryMCP(
-                **_task_list_fields(each.task_list).model_dump(),
+                **_task_list_fields(each.view).model_dump(),
                 open_task_count=each.open_task_count,
             )
             for each in listed.summaries
@@ -383,6 +397,9 @@ async def move_task_list(
     ],
     db_connection: AsyncConnection = mcp_depends(get_async_connection),
     task_list_service: TaskListService = mcp_depends(get_task_list_service),
+    task_list_read_service: TaskListReadService = mcp_depends(
+        get_task_list_read_service
+    ),
 ) -> TaskListsMCP:
     """
     Move one of the user's task lists to a new place in their order, and answer
@@ -399,7 +416,8 @@ async def move_task_list(
         index=index,
         transaction=db_connection,
     )
-    return TaskListsMCP(lists=[_task_list_fields(each) for each in task_lists])
+    views = await task_list_read_service.views(user_id, task_lists)
+    return TaskListsMCP(lists=[_task_list_fields(view) for view in views])
 
 
 _BoundedId = Annotated[int, Field(ge=1, le=INT32_MAX), JsonIntOnly]
@@ -487,6 +505,9 @@ async def archive_task_list(
     ],
     db_connection: AsyncConnection = mcp_depends(get_async_connection),
     task_list_service: TaskListService = mcp_depends(get_task_list_service),
+    task_list_read_service: TaskListReadService = mcp_depends(
+        get_task_list_read_service
+    ),
 ) -> TaskListMCP:
     """
     Archive one of the user's task lists: the way to put away a finished list
@@ -506,7 +527,7 @@ async def archive_task_list(
         source=Provenance.MCP,
         changed_by="mcp",
     )
-    return _task_list_fields(archived)
+    return _task_list_fields(await task_list_read_service.view(user_id, archived))
 
 
 @tool(annotations=DESTRUCTIVE_WRITE)
@@ -562,6 +583,9 @@ async def unarchive_task_list(
     ],
     db_connection: AsyncConnection = mcp_depends(get_async_connection),
     task_list_service: TaskListService = mcp_depends(get_task_list_service),
+    task_list_read_service: TaskListReadService = mcp_depends(
+        get_task_list_read_service
+    ),
 ) -> TaskListMCP:
     """
     Unarchive one of the user's task lists, restoring it.
@@ -580,7 +604,7 @@ async def unarchive_task_list(
         source=Provenance.MCP,
         changed_by="mcp",
     )
-    return _task_list_fields(unarchived)
+    return _task_list_fields(await task_list_read_service.view(user_id, unarchived))
 
 
 @tool(annotations=READ_ONLY)
@@ -734,7 +758,7 @@ async def list_task_list_tasks(
         include_completed=include_completed,
     )
     return TaskListTasksMCP(
-        task_list=_task_list_fields(result.task_list),
+        task_list=_task_list_fields(result.view),
         page=page,
         limit=limit,
         open_tasks=OpenTaskListTasksMCP(

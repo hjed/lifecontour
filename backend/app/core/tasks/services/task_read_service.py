@@ -36,6 +36,7 @@ from core_shared.models.tasks import (
     TaskListNotFoundError,
     TaskListRef,
     TaskListTasks,
+    TaskListView,
     TaskNotFoundError,
     TaskReadModel,
     TaskReadModelPage,
@@ -50,13 +51,13 @@ from core_shared.models.tasks import (
 )
 
 from app.core.journal.services.journal_date_resolver import (
-    journal_date,
     journal_last_day,
     today_in,
 )
 from app.core.journal.services.journal_enrichment_service import (
     contact_display_name,
 )
+from app.core.tasks.services.journal_refs import resolve_journal_refs
 from app.core.tasks.services.upcoming_bounds import upcoming_task_bounds
 
 if TYPE_CHECKING:
@@ -593,6 +594,7 @@ class TaskReadService:
         _check_page(limit, offset)
         task_list = await self._resolve_list(user_id, task_list_id)
         zone = await self.date_resolver.timezone_for(user_id)
+        view = await self._list_view(user_id, task_list, zone)
         open_tasks = await self._open_page(
             user_id,
             task_list,
@@ -608,8 +610,20 @@ class TaskReadService:
             if include_completed
             else None
         )
-        return TaskListTasks(
-            task_list=task_list, open_tasks=open_tasks, completed=completed
+        return TaskListTasks(view=view, open_tasks=open_tasks, completed=completed)
+
+    async def _list_view(
+        self, user_id: str, task_list: TaskList, zone: ZoneInfo
+    ) -> TaskListView:
+        """The list with its associated journal, dated in ``zone``."""
+        journal_id = task_list.associated_journal_id
+        if journal_id is None:
+            return TaskListView(task_list=task_list, associated_journal=None)
+        refs = await resolve_journal_refs(
+            self.journal_repo, self.calendar_info_repo, user_id, [journal_id], zone
+        )
+        return TaskListView(
+            task_list=task_list, associated_journal=refs.get(journal_id)
         )
 
     async def _resolve_list(self, user_id: str, task_list_id: int) -> TaskList:
@@ -839,7 +853,9 @@ class TaskReadService:
                 the task does not have — a list task's — is not missing; its ref
                 is ``None``.
         """
-        journal_refs = await self._journal_refs(
+        journal_refs = await resolve_journal_refs(
+            self.journal_repo,
+            self.calendar_info_repo,
             user_id,
             _ordered_unique(
                 [
@@ -896,47 +912,6 @@ class TaskReadService:
             for task in tasks
         ]
         return models, journal_refs
-
-    async def _journal_refs(
-        self, user_id: str, journal_ids: Sequence[int], timezone: ZoneInfo
-    ) -> dict[int, TaskJournalRef]:
-        """Every one of the user's journals among ``journal_ids``, keyed by id.
-
-        Two queries for any number of journals: one owner-scoped fetch, then one
-        batch cancellation lookup over whatever came back. Ownership is enforced
-        by the first query rather than by a comparison afterwards, so another
-        user's journal is simply absent — the same property ``TaskService``
-        relies on for its anchors.
-        """
-        journals = {
-            journal.id: journal
-            for journal in await self.journal_repo.find_by_ids_for_user(
-                user_id, list(journal_ids)
-            )
-            if journal.id is not None
-        }
-        cancelled_ids = await self.calendar_info_repo.find_cancelled_journal_ids(
-            list(journals)
-        )
-        return {
-            journal_id: self._journal_ref(
-                journal_id, journal, timezone, cancelled=journal_id in cancelled_ids
-            )
-            for journal_id, journal in journals.items()
-        }
-
-    @staticmethod
-    def _journal_ref(
-        journal_id: int, journal: Journal, timezone: ZoneInfo, *, cancelled: bool
-    ) -> TaskJournalRef:
-        """One journal as a read surface sees it, dated in the user's timezone."""
-        return TaskJournalRef(
-            id=journal_id,
-            title=journal.title,
-            date=journal_date(journal, timezone),
-            last_day=journal_last_day(journal, timezone),
-            cancelled=cancelled,
-        )
 
     async def _list_refs(
         self,

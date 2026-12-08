@@ -88,10 +88,21 @@ class TaskProvider(Provider):
 
     @provide(scope=Scope.REQUEST)
     def task_list_read_service(
-        self, task_list_repo: TaskListRepository, task_repo: TaskRepository
+        self,
+        task_list_repo: TaskListRepository,
+        task_repo: TaskRepository,
+        journal_repo: JournalRepository,
+        calendar_info_repo: CalendarInfoRepository,
+        date_resolver: JournalDateResolver,
     ) -> TaskListReadService:
         """Provide the task list read service, which writes nothing."""
-        return TaskListReadService(task_list_repo=task_list_repo, task_repo=task_repo)
+        return TaskListReadService(
+            task_list_repo=task_list_repo,
+            task_repo=task_repo,
+            journal_repo=journal_repo,
+            calendar_info_repo=calendar_info_repo,
+            date_resolver=date_resolver,
+        )
 
     @provide(scope=Scope.REQUEST)
     def task_service(

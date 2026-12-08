@@ -12,25 +12,29 @@ no second list lookup is made.
 from __future__ import annotations
 
 import datetime
+from dataclasses import replace
 from unittest.mock import AsyncMock
 
 import pytest
 from core_shared.models.journals import Journal
 from core_shared.models.tasks import (
+    TaskJournalRef,
     TaskList,
     TaskListNotFoundError,
     TaskListRef,
+    TaskListView,
     TaskPage,
     TaskReadModelPage,
     TaskStatus,
 )
 
 from app.core.tasks.services.task_read_service import TaskReadService
-from tests.unit.tasks.read_service_doubles import journal_repo_knowing
+from tests.unit.tasks.read_service_doubles import journal_repo_knowing, make_journal
 from tests.unit.tasks.task_doubles import TASK_LIST_ID, USER_ID, make_list_task
 
 pytestmark = pytest.mark.unit
 
+CLUB_MEETING_DAY = datetime.date(2026, 11, 18)
 ARCHIVED_AT = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
 
 
@@ -302,13 +306,45 @@ class TestTheListWithItsTasks:
             include_completed=True,
         )
 
-        assert result.task_list.name == "Packing"
+        assert result.view.task_list.name == "Packing"
         assert [model.task.id for model in result.open_tasks.models] == [1, 2]
         assert result.completed is not None
         assert [model.task.id for model in result.completed.models] == [9]
         task_list_repo.find_by_id.assert_awaited_once_with(TASK_LIST_ID, USER_ID)
         task_list_repo.find_by_ids.assert_not_awaited()
         settings_repo.get_timezone.assert_awaited_once()
+
+    async def test_the_list_carries_its_associated_journal(
+        self,
+        read_service: TaskReadService,
+        task_list_repo: AsyncMock,
+        journal_repo: AsyncMock,
+    ) -> None:
+        club_meeting = make_journal(12, CLUB_MEETING_DAY, title="Club meeting")
+        journal_repo.find_by_ids_for_user.side_effect = None
+        journal_repo.find_by_ids_for_user.return_value = [club_meeting]
+        linked = replace(packing_list(), associated_journal_id=12)
+        task_list_repo.find_by_id.return_value = linked
+
+        result = await read_service.read_list_with_tasks(
+            USER_ID,
+            TASK_LIST_ID,
+            page=1,
+            limit=20,
+            page_open_tasks=False,
+            include_completed=False,
+        )
+
+        assert result.view == TaskListView(
+            task_list=linked,
+            associated_journal=TaskJournalRef(
+                id=12,
+                title="Club meeting",
+                date=CLUB_MEETING_DAY,
+                last_day=CLUB_MEETING_DAY,
+                cancelled=False,
+            ),
+        )
 
     async def test_the_page_pages_completed_and_leaves_open_whole_by_default(
         self, read_service: TaskReadService, task_repo: AsyncMock

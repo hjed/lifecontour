@@ -95,11 +95,13 @@ class TaskDeletedResponse(BaseModel):
 
 
 class TaskJournalRefMCP(BaseModel):
-    """One of a task's journals."""
+    """A journal as a task or task list carries it."""
 
     id: int
     title: str
-    date: datetime.date = Field(description="The journal's date in the user's timezone")
+    date: datetime.date = Field(
+        description="The journal's first day in the user's timezone"
+    )
     cancelled: bool = Field(description="Whether the journal is a cancelled event")
 
 

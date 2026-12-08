@@ -10,7 +10,11 @@ from typing import Literal
 from core_shared.models.tasks import TaskIcon
 from pydantic import BaseModel, Field
 
-from app.mcp.domains.tasks.schemas import TaskHistoryEntryMCP, TaskReadMCP
+from app.mcp.domains.tasks.schemas import (
+    TaskHistoryEntryMCP,
+    TaskJournalRefMCP,
+    TaskReadMCP,
+)
 
 
 class TaskListMCP(BaseModel):
@@ -30,6 +34,12 @@ class TaskListMCP(BaseModel):
     )
     associated_journal_id: int | None = Field(
         description="The journal the list is associated with, or null"
+    )
+    associated_journal: TaskJournalRefMCP | None = Field(
+        description=(
+            "That journal's title, first day in the user's timezone and "
+            "cancelled flag, or null when the list has none"
+        )
     )
     created_at: str | None = Field(description="ISO 8601 instant")
     updated_at: str | None = Field(description="ISO 8601 instant")

@@ -5,6 +5,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from .exceptions import TaskListArchivedError, TaskListValidationError
+from .read_model import TaskJournalRef
 from .task_icon import TaskIcon
 
 # Mirrors the ``task_lists.name`` column bound.
@@ -138,15 +139,30 @@ class TaskList:
 
 
 @dataclass(frozen=True, kw_only=True)
+class TaskListView:
+    """A list as every read surface shows it: the list, and its journal.
+
+    Attributes:
+        task_list: The list itself
+        associated_journal: Its associated journal, dated in the owner's
+            timezone; ``None`` when it has none, or when that journal was
+            deleted between reading the list and reading the journal
+    """
+
+    task_list: TaskList
+    associated_journal: TaskJournalRef | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class TaskListSummary:
     """A list as the listing shows it: the list, and how many tasks are open.
 
     Attributes:
-        task_list: The list itself
+        view: The list and its journal
         open_task_count: Its not-done tasks; zero for a list with none
     """
 
-    task_list: TaskList
+    view: TaskListView
     open_task_count: int
 
 
