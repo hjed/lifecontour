@@ -1,27 +1,8 @@
 import { test, expect } from './fixtures';
-import type { Locator } from '@playwright/test';
 import { TestDataManager } from './data-management';
+import { selectJournalInCombobox } from './utils/journal-combobox';
 
 const todayISO = new Date().toISOString();
-
-/**
- * Helper that fills the combobox, waits for results, and clicks the matching option.
- * Wrapped in expect().toPass() at the call site so the whole sequence retries
- * atomically on mobile where touch-blur races can dismiss the dropdown.
- */
-async function selectJournalInCombobox(dialog: Locator, title: string) {
-  const combobox = dialog.getByRole('combobox');
-  // Clear + fill triggers the debounced search
-  await combobox.clear();
-  await combobox.fill(title);
-
-  // Wait for and click the matching option
-  const sourceOption = dialog.locator('li[role="option"]', {
-    hasText: title,
-  });
-  await expect(sourceOption).toBeVisible({ timeout: 15000 });
-  await sourceOption.click();
-}
 
 test.describe('Journal Merge Workflow', () => {
   test('should merge a source journal into a target journal and delete the source', async ({

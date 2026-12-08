@@ -5181,8 +5181,9 @@ UI.
 **Estimated diff:** ~150 production → **~750 tracked** · **Planned:** ~2,270 tracked (buffered), as
 a four-PR stack: the backend ref on REST and MCP, the header link, the cards and sidebar, then the
 dialog and its actions.
-**Status:** In progress. Layer 1 (backend `associated_journal`) and layer 2 (the header's journal
-link, and journal and timezone writes refreshing lists) are implemented.
+**Status:** In progress. Layer 1 (backend `associated_journal`), layer 2 (the header's journal
+link, and journal and timezone writes refreshing lists) and layer 3 (the `/tasks` card link, the
+phone row's note and the sidebar's second line) are implemented.
 
 **Decisions:**
 

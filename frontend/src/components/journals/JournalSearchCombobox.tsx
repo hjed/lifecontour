@@ -41,6 +41,12 @@ interface JournalSearchComboboxProps {
    * (react-hook-form's `field.ref`).
    */
   readonly inputRef?: Ref<HTMLInputElement>;
+  /** Words a result's date from its `event_date_range.start`; "Nov 20, 2026" by default. */
+  readonly formatDate?: (start: string) => string;
+}
+
+function defaultFormatDate(start: string): string {
+  return format(parseISO(start), 'MMM d, yyyy');
 }
 
 // Debounce hook
@@ -97,6 +103,7 @@ export function JournalSearchCombobox({
   invalid = false,
   describedById,
   inputRef,
+  formatDate = defaultFormatDate,
 }: JournalSearchComboboxProps) {
   // Per instance: the New dialog mounts more than one of these at once.
   const listboxId = `${useId()}-journal-search-results`;
@@ -278,11 +285,8 @@ export function JournalSearchCombobox({
                               {journal.attributes.title}
                             </span>
                             <span className='text-muted-foreground shrink-0 text-xs'>
-                              {format(
-                                parseISO(
-                                  journal.attributes.event_date_range.start
-                                ),
-                                'MMM d, yyyy'
+                              {formatDate(
+                                journal.attributes.event_date_range.start
                               )}
                             </span>
                           </div>

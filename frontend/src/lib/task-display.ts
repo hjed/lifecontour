@@ -19,6 +19,7 @@ import type {
   ListTaskReadResource,
   TaskAttributes,
   TaskReadAttributes,
+  TaskJournalRef,
 } from '@/types/tasks';
 
 /** The two parts of a lapse marker: what it reads, and what it explains. */
@@ -432,15 +433,22 @@ export function openTasksSummary(
 /** How many of a list's open tasks a card on the Tasks overview shows. */
 export const TASK_LIST_PREVIEW_SIZE = 3;
 
+/** A journal as text, e.g. "Club meeting · Wed 18 Nov" or "Club meeting · journal cancelled". */
+export function journalRefWording(journal: TaskJournalRef): string {
+  return `${journal.title} · ${
+    journal.cancelled
+      ? 'journal cancelled'
+      : formatIsoShortWeekdayDate(journal.date)
+  }`;
+}
+
 /** A task due in a cancelled journal is undated while the journal stays cancelled. */
 function dueWording({
   due_date,
   due_journal,
 }: ListTaskReadResource['attributes']): string | null {
   if (due_journal) {
-    return due_journal.cancelled
-      ? null
-      : `${due_journal.title} · ${formatIsoShortWeekdayDate(due_journal.date)}`;
+    return due_journal.cancelled ? null : journalRefWording(due_journal);
   }
   return due_date ? formatIsoShortWeekdayDate(due_date) : null;
 }
