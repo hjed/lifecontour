@@ -130,15 +130,24 @@ export interface TaskListCreateInput {
 }
 
 /**
- * Renaming a list, setting or clearing its icon, or both.
+ * Renaming a list, setting or clearing its icon, associating it with a
+ * journal or removing that, or any of these together.
  *
  * A union so that a body naming no change — which the backend refuses — does
  * not compile. `icon: null` clears the icon; an absent `icon` keeps it. A list
- * must have a name, so `name` is never nullable.
+ * must have a name, so `name` is never nullable; `associated_journal_id: null`
+ * removes the journal.
  */
-export type TaskListUpdateInput = { listId: string } & (
-  | { name: string; icon?: TaskIcon | null }
-  | { icon: TaskIcon | null; name?: string }
+export type TaskListUpdateInput = {
+  listId: string;
+  name?: string;
+  icon?: TaskIcon | null;
+  /** The journal to associate; `null` removes the association. */
+  associated_journal_id?: number | null;
+} & (
+  | { name: string }
+  | { icon: TaskIcon | null }
+  | { associated_journal_id: number | null }
 );
 
 /**

@@ -852,6 +852,7 @@ describe('TaskListPage', () => {
       expect(await listActionItems()).toEqual([
         'Rename',
         'Change icon',
+        'Link to a journal…',
         'Archive',
         'Delete…',
         'History',
