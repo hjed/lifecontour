@@ -1761,12 +1761,37 @@ the rest of the header's actions to it.
     appeared, unless focus has already gone somewhere else.
 - **Header actions.** `TaskListActions` is a ghost `…` button named *List
   actions* (44px on phones, as are its items) opening a menu of *Rename*,
-  *Change icon*, *Archive*, *Delete…* and *History*. Rename and Change icon open the list
+  *Change icon*, *Link to a journal…* (*Change journal…* once linked),
+  *Archive*, *Delete…* and *History*. Rename and Change icon open the list
   form (below), on the name or on the chosen icon. *Archive* archives at once
   (`useArchiveTaskList`), with no confirmation: it is undone in one press from
   the notice that appears under the header, and focus goes back to the
   trigger, which stays for History. Archiving an archived list answers it
   unchanged, so a second press before the first answer needs no guard.
+- **Linking a journal.** From `sm` up an outline *Link to a journal* button
+  (*Change journal* once linked) sits left of the `…` menu, as the canvas
+  draws it; on a phone the menu item is the only way in. Neither shows on an
+  archived list. Both open `TaskListJournalDialog`, a confirmed
+  react-hook-form dialog over `useUpdateTaskList`:
+  - any of the user's journals can be linked, so the picker is the
+    all-journals search (`CreatingJournalField`), dated in the user's zone and
+    leaving out the current journal; when linked it shows *Currently linked
+    to* with the journal and a *Remove link* that sends
+    `associated_journal_id: null`;
+  - focus lands on the search on open, and goes back to the header button, or
+    to *List actions* when the menu item that opened it has gone;
+  - while a write is out the form is locked and the dialog cannot be
+    dismissed; a success closes it, and the answer and `refreshList` update
+    the header, the cards and the sidebar;
+  - `TASK_LIST_JOURNAL_NOT_FOUND` (`meta.field: associated_journal_id`) marks
+    the search "That journal no longer exists. Choose another." and focuses
+    it, with no toast: the list hooks' reporter skips that code;
+  - `TASK_LIST_ARCHIVED` toasts and closes it. Every list write (rename, icon,
+    journal, archive, unarchive) re-reads the list and its listings after a
+    4xx refusal, as delete does, so the page then shows the archived notice;
+  - any other failure toasts and keeps the dialog and the choice.
+  The search input and every button are 44px on phones; the dialog drops the
+  default 32px close button, leaving Cancel and Escape.
 - **Delete confirmation.** *Delete…* opens `DeleteTaskListDialog`, an
   `AlertDialog` titled *Delete “{name}”?*: "This can’t be undone. Its tasks,
   open and completed, are deleted with it — except any task that also has a
