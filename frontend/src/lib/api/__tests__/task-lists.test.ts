@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import {
   TASK_LIST_ARCHIVED,
   TASK_LIST_CHANGED,
+  TASK_LIST_JOURNAL_NOT_FOUND,
   useArchiveTaskList,
   useCreateTaskList,
   useDeleteTaskList,
@@ -498,6 +499,109 @@ describe('useUpdateTaskList', () => {
 
     expect((error as TaskApiError).code).toBe(TASK_LIST_ARCHIVED);
     expect((error as TaskApiError).status).toBe(409);
+  });
+});
+
+describe('useUpdateTaskList and the associated journal', () => {
+  it('sends the journal id, null to remove it, and beside a name', async () => {
+    const { wrapper } = setup();
+    mockFetch.mockResolvedValue(mockApiResponse(one(list('3', 'Trip'))));
+    const { result } = renderHook(() => useUpdateTaskList(), { wrapper });
+
+    await act(() =>
+      result.current.mutateAsync({ listId: '3', associated_journal_id: 12 })
+    );
+    expect(lastBody()).toEqual({
+      data: {
+        type: 'task-lists',
+        id: '3',
+        attributes: { associated_journal_id: 12 },
+      },
+    });
+
+    await act(() =>
+      result.current.mutateAsync({ listId: '3', associated_journal_id: null })
+    );
+    expect(lastBody()).toEqual({
+      data: {
+        type: 'task-lists',
+        id: '3',
+        attributes: { associated_journal_id: null },
+      },
+    });
+
+    await act(() =>
+      result.current.mutateAsync({
+        listId: '3',
+        name: 'Trip',
+        associated_journal_id: 12,
+      })
+    );
+    expect(lastBody()).toEqual({
+      data: {
+        type: 'task-lists',
+        id: '3',
+        attributes: { name: 'Trip', associated_journal_id: 12 },
+      },
+    });
+  });
+
+  it('carries a missing journal to the caller with its field, and toasts nothing', async () => {
+    const { wrapper } = setup();
+    mockFetch.mockResolvedValue(
+      mockApiResponse(
+        {
+          errors: [
+            {
+              status: '404',
+              code: TASK_LIST_JOURNAL_NOT_FOUND,
+              detail: 'Journal not found',
+              meta: { field: 'associated_journal_id' },
+            },
+          ],
+        },
+        { status: 404 }
+      )
+    );
+    const { result } = renderHook(() => useUpdateTaskList(), { wrapper });
+
+    let error: unknown;
+    await act(async () => {
+      error = await result.current
+        .mutateAsync({ listId: '3', associated_journal_id: 99 })
+        .catch((caught: unknown) => caught);
+    });
+
+    expect((error as TaskApiError).code).toBe(TASK_LIST_JOURNAL_NOT_FOUND);
+    expect((error as TaskApiError).meta).toEqual({
+      field: 'associated_journal_id',
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('re-reads the list and the listings after a refusal', async () => {
+    const { queryClient, wrapper } = setup();
+    const spy = jest.spyOn(queryClient, 'invalidateQueries');
+    mockFetch.mockResolvedValue(
+      apiError(409, TASK_LIST_ARCHIVED, 'Unarchive the list first')
+    );
+    const { result } = renderHook(() => useUpdateTaskList(), { wrapper });
+
+    await act(async () => {
+      await result.current
+        .mutateAsync({ listId: '3', associated_journal_id: 12 })
+        .catch(() => undefined);
+    });
+
+    await waitFor(() =>
+      expect(invalidatedKeys(spy)).toEqual(
+        expect.arrayContaining([
+          taskListKeys.detail('3'),
+          taskListKeys.listings(),
+        ])
+      )
+    );
+    expect(toast.error).toHaveBeenCalledWith('Unarchive the list first');
   });
 });
 

@@ -42,6 +42,10 @@ export interface CreatingJournalFieldProps {
    * message is not a live region, and focus is how it gets announced.
    */
   readonly inputRef?: Ref<HTMLInputElement>;
+  /** A journal not to offer, such as the one already chosen elsewhere. */
+  readonly excludeJournalId?: string;
+  /** Words a result's date; the combobox's own format by default. */
+  readonly formatDate?: (start: string) => string;
 }
 
 export function CreatingJournalField({
@@ -50,6 +54,8 @@ export function CreatingJournalField({
   onChange,
   disabled,
   inputRef,
+  excludeJournalId,
+  formatDate,
 }: CreatingJournalFieldProps) {
   const { error, formDescriptionId, formMessageId } = useFormField();
   const [query, setQuery] = useState(value?.title ?? '');
@@ -84,6 +90,8 @@ export function CreatingJournalField({
       disabled={disabled}
       invalid={Boolean(error)}
       describedById={describedBy}
+      excludeJournalId={excludeJournalId}
+      formatDate={formatDate}
       onSelect={journal => {
         const chosen = { id: journal.id, title: journal.attributes.title };
         setShownId(chosen.id);

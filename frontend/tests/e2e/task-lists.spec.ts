@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import type { TaskListsResponse } from '../../src/types/task-lists';
 import { TestDataManager, utcDayOffset } from './data-management';
+import { selectJournalInCombobox } from './utils/journal-combobox';
 import type { TestContact } from './fixtures';
 import { test, expect } from './fixtures';
 import {
@@ -2875,6 +2876,163 @@ test.describe('List journal link', () => {
       await expect(
         row.getByText(`${trip.title} · ${shortWeekdayDate(day)}`)
       ).toBeVisible();
+      await expectNoHorizontalScroll(page);
+    });
+  });
+
+  /** The journal dialog of the list named `name`, once open. */
+  function journalDialog(page: Page, name: string): Locator {
+    return page.getByRole('dialog', { name: `Link “${name}” to a journal` });
+  }
+
+  /**
+   * Choose `title` in the open dialog and link it, waiting for the PATCH to
+   * answer and the dialog to close.
+   */
+  async function linkJournal(
+    page: Page,
+    dialog: Locator,
+    listId: string,
+    title: string
+  ): Promise<void> {
+    await expect(async () => {
+      await selectJournalInCombobox(dialog, title);
+      await expect(
+        dialog.getByRole('button', { name: 'Link journal' })
+      ).toBeEnabled({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+    const saved = page.waitForResponse(
+      response =>
+        response.url().endsWith(`/api/task-lists/${listId}`) &&
+        response.request().method() === 'PATCH'
+    );
+    await dialog.getByRole('button', { name: 'Link journal' }).click();
+    expect((await saved).status()).toBe(200);
+    await expect(dialog).toBeHidden();
+  }
+
+  test.describe('linked from the header on a desktop', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('links a journal, which stays linked across a reload', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Meeting prep'));
+      const meeting = await data.createFutureJournal({
+        title: 'Club meeting',
+        daysAhead: 3,
+      });
+
+      await gotoTaskList(page, list.id);
+      await expect(page.getByText('Not linked to a journal')).toBeVisible();
+      await page.getByRole('button', { name: 'Link to a journal' }).click();
+      await linkJournal(
+        page,
+        journalDialog(page, list.name),
+        list.id,
+        meeting.title
+      );
+
+      const link = page.getByTestId('task-list-journal');
+      await expect(link).toContainText(meeting.title);
+      await expect(
+        page.getByRole('button', { name: 'Change journal' })
+      ).toBeVisible();
+      await page.reload();
+      await expect(link).toContainText(meeting.title);
+      await expect(link).toHaveAttribute('href', `/journals/${meeting.id}`);
+    });
+
+    test('changes the journal, then removes the link', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Trip'));
+      const first = await data.createFutureJournal({
+        title: 'Hut trip',
+        daysAhead: 4,
+      });
+      const second = await data.createFutureJournal({
+        title: 'Coast walk',
+        daysAhead: 6,
+      });
+      await data.linkTaskListToJournal(list.id, first.id);
+
+      await gotoTaskList(page, list.id);
+      const button = page.getByRole('button', { name: 'Change journal' });
+      await button.click();
+      const dialog = journalDialog(page, list.name);
+      await expect(
+        dialog.getByTestId('task-list-journal-current')
+      ).toContainText(first.title);
+      await linkJournal(page, dialog, list.id, second.title);
+      await expect(page.getByTestId('task-list-journal')).toContainText(
+        second.title
+      );
+
+      await button.click();
+      const removed = page.waitForResponse(
+        response =>
+          response.url().endsWith(`/api/task-lists/${list.id}`) &&
+          response.request().method() === 'PATCH'
+      );
+      await dialog.getByRole('button', { name: 'Remove link' }).click();
+      expect((await removed).status()).toBe(200);
+      await expect(dialog).toBeHidden();
+
+      await expect(page.getByText('Not linked to a journal')).toBeVisible();
+      await expect(page.getByTestId('task-list-journal')).toHaveCount(0);
+      await expect(
+        page.getByRole('button', { name: 'Link to a journal' })
+      ).toBeFocused();
+    });
+  });
+
+  test.describe('linked from the menu on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('links a journal through List actions, every target 44px', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Hut trip'));
+      const trip = await data.createFutureJournal({
+        title: 'Feathertop hut trip',
+        daysAhead: 5,
+      });
+
+      await gotoTaskList(page, list.id);
+      await expect(
+        page.getByRole('button', { name: 'Link to a journal' })
+      ).toBeHidden();
+      const menu = await openListActions(page);
+      const item = menu.getByRole('menuitem', { name: 'Link to a journal…' });
+      await expectTouchTarget(item, { retry: true });
+      await item.click();
+
+      const dialog = journalDialog(page, list.name);
+      await expect(dialog).toBeVisible();
+      await expectTouchTarget(dialog.getByRole('combobox'), { retry: true });
+      await expectTouchTarget(dialog.getByRole('button', { name: 'Cancel' }), {
+        retry: true,
+      });
+      await expectTouchTarget(
+        dialog.getByRole('button', { name: 'Link journal' }),
+        { retry: true }
+      );
+      await expectNoHorizontalScroll(page);
+      await linkJournal(page, dialog, list.id, trip.title);
+
+      const link = page.getByTestId('task-list-journal');
+      await expect(link).toContainText(trip.title);
+      await expectTouchTarget(link);
       await expectNoHorizontalScroll(page);
     });
   });
