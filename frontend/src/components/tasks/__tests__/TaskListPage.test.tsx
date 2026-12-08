@@ -39,6 +39,7 @@ const HOUSE: TaskListResponse = {
       archived: false,
       archived_at: null,
       associated_journal_id: null,
+      associated_journal: null,
       created_at: '2026-11-20T00:00:00Z',
       updated_at: '2026-11-20T00:00:00Z',
     },
@@ -55,6 +56,26 @@ const ARCHIVED_HOUSE: TaskListResponse = {
     },
   },
 };
+
+const CLUB_MEETING = {
+  id: 12,
+  title: 'Club meeting',
+  date: '2026-11-18',
+  cancelled: false,
+};
+
+function linked(list: TaskListResponse): TaskListResponse {
+  return {
+    data: {
+      ...list.data,
+      attributes: {
+        ...list.data.attributes,
+        associated_journal_id: CLUB_MEETING.id,
+        associated_journal: CLUB_MEETING,
+      },
+    },
+  };
+}
 
 const GUTTERS = createMockListTaskRead({ id: '1', text: 'Clean the gutters' });
 const PLUMBER = createMockListTaskRead({ id: '2', text: 'Book the plumber' });
@@ -582,6 +603,61 @@ describe('TaskListPage', () => {
         document.activeElement as HTMLElement
       )
     );
+  });
+
+  describe('its associated journal', () => {
+    it('links the journal from the header', async () => {
+      answerWith({
+        list: () => mockApiResponse(linked(HOUSE)),
+        openTasks: () => mockApiResponse(openTasks()),
+      });
+
+      renderPage();
+
+      expect(
+        await screen.findByRole('link', { name: 'Club meeting · Wed 18 Nov' })
+      ).toHaveAttribute('href', '/journals/12');
+    });
+
+    it('drops the link once a journal write re-reads the list without it', async () => {
+      let journalDeleted = false;
+      answerWith({
+        list: () => mockApiResponse(journalDeleted ? HOUSE : linked(HOUSE)),
+        openTasks: () => mockApiResponse(openTasks()),
+      });
+      const queryClient = renderPage();
+      await screen.findByRole('link', { name: 'Club meeting · Wed 18 Nov' });
+
+      journalDeleted = true;
+      await queryClient.invalidateQueries({ queryKey: taskListKeys.all });
+
+      await waitFor(() => {
+        expect(
+          screen.queryByRole('link', { name: /Club meeting/ })
+        ).not.toBeInTheDocument();
+      });
+      expect(screen.getByText('Not linked to a journal')).toBeInTheDocument();
+    });
+
+    it('still links it from an archived list, which offers History alone', async () => {
+      answerWith({
+        list: () => mockApiResponse(linked(ARCHIVED_HOUSE)),
+        openTasks: () => mockApiResponse(openTasks()),
+      });
+
+      renderPage();
+
+      expect(
+        await screen.findByRole('link', { name: 'Club meeting · Wed 18 Nov' })
+      ).toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'List actions' })
+      );
+      await screen.findByRole('menu');
+      expect(
+        screen.getAllByRole('menuitem').map(item => item.textContent?.trim())
+      ).toEqual(['History']);
+    });
   });
 
   describe('with its Completed group', () => {

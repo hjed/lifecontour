@@ -64,7 +64,7 @@ import {
 } from './conditional-request';
 import { invalidateAfterMutation } from './invalidate-after-mutation';
 import { homeDashboardKeys } from './home-dashboard';
-import { taskKeys } from './tasks';
+import { journalRefReaders } from './journal-ref-readers';
 import { journalKeys } from './journal-keys';
 import { unwrapResource, type Versioned } from './versioned-cache';
 import { useUserTimezone } from './settings';
@@ -1608,12 +1608,13 @@ export function useUpdateJournal(id: string) {
                 : journalKeys.details(),
           },
           { queryKey: journalKeys.lists() },
-          // A task's read shapes embed their journals — title, date, cancelled,
-          // and the lapse derived from them — so a journal write changes what a
-          // task query would answer. Moving a date into the past or cancelling
-          // the journal is what *lapses* its due tasks, and the journal detail
-          // view is showing those very tasks.
-          { queryKey: taskKeys.all },
+          // A task's read shapes and a list's `associated_journal` embed their
+          // journals — title, date, cancelled, and a task's lapse derived from
+          // them — so a journal write changes what those queries would answer.
+          // Moving a date into the past or cancelling the journal is what
+          // *lapses* its due tasks, and the journal detail view is showing
+          // those very tasks.
+          ...journalRefReaders(),
           REFRESH_HOME_DASHBOARD
         );
       }, 150);
@@ -1643,8 +1644,8 @@ export function useAdoptChildJournal(parentId: string) {
         // parent's children, so every journal detail.
         { queryKey: journalKeys.details() },
         { queryKey: journalKeys.lists() },
-        // See useUpdateJournal: a task embeds its journals.
-        { queryKey: taskKeys.all },
+        // See useUpdateJournal: tasks and lists embed their journals.
+        ...journalRefReaders(),
         REFRESH_HOME_DASHBOARD
       );
     },
@@ -1665,8 +1666,9 @@ export function useDeleteJournal() {
           queryClient,
           { queryKey: journalKeys.lists() },
           // Deleting a journal that is only an *intermediate* link is
-          // permitted, and it removes that link from every task that held it.
-          { queryKey: taskKeys.all },
+          // permitted, and it removes that link from every task that held it;
+          // it also removes the association from every list that held it.
+          ...journalRefReaders(),
           REFRESH_HOME_DASHBOARD
         );
       }, 150);
@@ -1707,9 +1709,10 @@ export function useMergeJournal() {
         { queryKey: journalKeys.detail(sourceId), refetchType: 'none' },
         { queryKey: journalKeys.lists() },
         { queryKey: reviewItemKeys.all },
-        // A merge re-points the absorbed journal's task links at the survivor,
-        // so a listing cached before it would omit the tasks that moved.
-        { queryKey: taskKeys.all },
+        // A merge re-points the absorbed journal's task links and list
+        // associations at the survivor, so a listing cached before it would
+        // omit the tasks that moved and show lists the absorbed journal.
+        ...journalRefReaders(),
         REFRESH_HOME_DASHBOARD
       );
     },
@@ -1735,9 +1738,10 @@ export function useUpdateJournalField(journalId: string) {
         queryClient,
         { queryKey: journalKeys.detail(journalId) },
         { queryKey: journalKeys.lists() },
-        // See useUpdateJournal: a task embeds its journals, so an inline field
-        // save — the date range above all — can change a task's lapse state.
-        { queryKey: taskKeys.all },
+        // See useUpdateJournal: tasks and lists embed their journals, so an
+        // inline field save — the date range above all — can change a task's
+        // lapse state and a list's journal date.
+        ...journalRefReaders(),
         REFRESH_HOME_DASHBOARD
       );
     },
@@ -1761,6 +1765,24 @@ function invalidateJournalRows(
   );
 }
 
+/**
+ * Refreshes what a write to one of the journal's types changed. An event's
+ * status is type data, and tasks and lists show when their journal is
+ * cancelled.
+ */
+function invalidateJournalTypeRows(
+  queryClient: QueryClient,
+  journalId: string
+): void {
+  void invalidateAfterMutation(
+    queryClient,
+    { queryKey: journalKeys.detail(journalId) },
+    { queryKey: journalKeys.lists() },
+    ...journalRefReaders(),
+    REFRESH_HOME_DASHBOARD
+  );
+}
+
 export function useAddJournalType(journalId: string) {
   const queryClient = useQueryClient();
 
@@ -1780,7 +1802,7 @@ export function useAddJournalType(journalId: string) {
       { bodyIsResource: true }
     ),
     onSuccess: () => {
-      invalidateJournalRows(queryClient, journalId);
+      invalidateJournalTypeRows(queryClient, journalId);
       toast.success('Journal type added successfully');
     },
     onError: toastUnlessConflict,
@@ -1801,7 +1823,7 @@ export function useRemoveJournalType(journalId: string) {
       { bodyIsResource: true }
     ),
     onSuccess: () => {
-      invalidateJournalRows(queryClient, journalId);
+      invalidateJournalTypeRows(queryClient, journalId);
       toast.success('Journal type removed successfully');
     },
     onError: toastUnlessConflict,
@@ -1827,7 +1849,7 @@ export function useUpdateTypeData(journalId: string) {
       { bodyIsResource: true }
     ),
     onSuccess: () => {
-      invalidateJournalRows(queryClient, journalId);
+      invalidateJournalTypeRows(queryClient, journalId);
       toast.success('Type data updated successfully');
     },
     onError: toastUnlessConflict,
@@ -1897,7 +1919,7 @@ export function useUpdateTypeDataBatch(journalId: string) {
     onError: toastUnlessConflict,
     // Re-read however it ended: a batch that failed part-way has still
     // changed the blocks before the failure.
-    onSettled: () => invalidateJournalRows(queryClient, journalId),
+    onSettled: () => invalidateJournalTypeRows(queryClient, journalId),
   });
 }
 
@@ -2283,8 +2305,9 @@ export function useMergeSeries() {
         // Pair merges delete source journals and rewrite the survivors.
         { queryKey: journalKeys.lists() },
         { queryKey: journalKeys.details() },
-        // ...and re-point the absorbed journals' task links.
-        { queryKey: taskKeys.all },
+        // ...and re-point the absorbed journals' task links and list
+        // associations.
+        ...journalRefReaders(),
         REFRESH_HOME_DASHBOARD
       );
       // A 200 can still carry pairs the journal merge refused: saying the
@@ -2570,6 +2593,8 @@ export function useAutoMergeReviewItems() {
         { queryKey: reviewItemKeys.all },
         { queryKey: journalKeys.lists() },
         { queryKey: journalKeys.details() },
+        // Each auto-merge is a journal merge: see useMergeJournal.
+        ...journalRefReaders(),
         REFRESH_HOME_DASHBOARD
       );
       if (merged_count > 0) {

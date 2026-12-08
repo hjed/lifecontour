@@ -33,8 +33,11 @@ import { useMoveTaskToList } from '../list-tasks';
 import { TaskStatus } from '@/types/tasks';
 import { mockApiResponse } from '@/test-utils';
 import {
+  useAdoptChildJournal,
+  useAutoMergeReviewItems,
   useDeleteJournal,
   useMergeJournal,
+  useMergeSeries,
   useUpdateJournal,
   useUpdateJournalField,
 } from '../journals';
@@ -146,6 +149,115 @@ describe('journal mutations refresh the task caches', () => {
     result.current.mutate('1');
 
     await expectTasksRefreshed(spy);
+  });
+});
+
+/**
+ * A list read carries its journal's title, first day and cancelled flag as
+ * `associated_journal`, so every journal write that refreshes the tasks'
+ * embedded journal refs must refresh the lists' too.
+ */
+describe('journal mutations refresh the lists that carry the journal', () => {
+  async function expectListsRefreshed(spy: jest.SpyInstance) {
+    await waitFor(
+      () => {
+        const keys = invalidatedKeys(spy);
+        expect(keys).toContainEqual(taskKeys.all);
+        expect(keys).toContainEqual(taskListKeys.all);
+      },
+      { timeout: 3000 }
+    );
+  }
+
+  it.each([
+    [
+      'useUpdateJournal',
+      () => {
+        const { result } = renderHook(() => useUpdateJournal('1'), {
+          wrapper: createWrapper,
+        });
+        result.current.mutate({ title: 'Club meeting' });
+      },
+    ],
+    [
+      'useUpdateJournalField',
+      () => {
+        const { result } = renderHook(() => useUpdateJournalField('1'), {
+          wrapper: createWrapper,
+        });
+        result.current.mutate({ fieldName: 'title', value: 'Club meeting' });
+      },
+    ],
+    [
+      'useDeleteJournal',
+      () => {
+        const { result } = renderHook(() => useDeleteJournal(), {
+          wrapper: createWrapper,
+        });
+        result.current.mutate('1');
+      },
+    ],
+    [
+      'useMergeJournal',
+      () => {
+        const { result } = renderHook(() => useMergeJournal(), {
+          wrapper: createWrapper,
+        });
+        result.current.mutate({ targetId: '1', sourceId: '2' });
+      },
+    ],
+    [
+      'useAdoptChildJournal',
+      () => {
+        const { result } = renderHook(() => useAdoptChildJournal('7'), {
+          wrapper: createWrapper,
+        });
+        result.current.mutate('9');
+      },
+    ],
+  ])('%s refreshes the lists', async (_name, act) => {
+    const spy = jest.spyOn(queryClient, 'invalidateQueries');
+
+    act();
+
+    await expectListsRefreshed(spy);
+  });
+
+  it('useMergeSeries refreshes the lists', async () => {
+    mockFetch.mockResolvedValue(
+      mockApiResponse({ data: { attributes: { days: [] } } })
+    );
+    const spy = jest.spyOn(queryClient, 'invalidateQueries');
+    const { result } = renderHook(() => useMergeSeries(), {
+      wrapper: createWrapper,
+    });
+
+    result.current.mutate({
+      destinationSeriesId: '1',
+      sourceSeriesId: '2',
+      policies: {} as Parameters<typeof result.current.mutate>[0]['policies'],
+      pairs: [],
+    });
+
+    await expectListsRefreshed(spy);
+  });
+
+  it('useAutoMergeReviewItems refreshes the tasks and the lists', async () => {
+    // An auto-merge runs the journal merge, which re-points both a task's
+    // journal links and a list's association at the survivor.
+    mockFetch.mockResolvedValue(
+      mockApiResponse({
+        data: { attributes: { merged_count: 1, errors: [] } },
+      })
+    );
+    const spy = jest.spyOn(queryClient, 'invalidateQueries');
+    const { result } = renderHook(() => useAutoMergeReviewItems(), {
+      wrapper: createWrapper,
+    });
+
+    result.current.mutate();
+
+    await expectListsRefreshed(spy);
   });
 });
 

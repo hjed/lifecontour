@@ -10,6 +10,7 @@
 import type { JsonApiLinks } from './api';
 import type { HistoryPaginationMeta } from './history';
 import type { TaskIcon } from './task-icons';
+import type { TaskJournalRef } from './tasks';
 
 /** Which of a user's lists the listing answers. Values must match the backend `TaskListArchiveFilter`. */
 export type TaskListArchiveFilter = 'active' | 'archived' | 'all';
@@ -28,6 +29,13 @@ export interface TaskListAttributes {
   archived_at: string | null;
   /** The one journal the list is associated with; `null` when it has none. */
   associated_journal_id: number | null;
+  /**
+   * That journal as the list shows it — title, first day in the user's
+   * timezone, cancelled — or `null`. A surface reads this, never the id: a
+   * journal deleted between the server's two reads leaves the id set and this
+   * `null`.
+   */
+  associated_journal: TaskJournalRef | null;
   created_at: string | null;
   updated_at: string | null;
 }

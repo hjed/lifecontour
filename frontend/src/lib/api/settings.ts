@@ -27,7 +27,7 @@ import { invalidateAfterMutation } from './invalidate-after-mutation';
 // `journalKeys` comes from `./journal-keys` rather than `./journals`, which
 // imports *this* module — see that file's header for the cycle it removes.
 import { journalKeys } from './journal-keys';
-import { taskKeys } from './tasks';
+import { journalRefReaders } from './journal-ref-readers';
 
 const USER_SETTINGS_ENDPOINT = '/api/user-settings';
 
@@ -282,16 +282,17 @@ export function useUpdateLocalisation() {
       // old one — including a badge for a commitment that has just lapsed.
       //
       // `journalKeys.lists()` is the reachable set on the journal side: only
-      // the list endpoint computes the count. `taskKeys.all` is the whole task
-      // side, because every task read carries `lapsed` and `lapse_reason`.
+      // the list endpoint computes the count. `journalRefReaders()` is the whole
+      // task side, because every task read carries `lapsed` and `lapse_reason`,
+      // and every task list, whose `associated_journal.date` is the zone's day.
       //
-      // One call rather than three: the key sets must all be cancelled before
+      // One call rather than several: the key sets must all be cancelled before
       // any is invalidated, or the later ones stay exposed to the #1203 race.
       void invalidateAfterMutation(
         queryClient,
         { queryKey: userSettingsKeys.all },
         { queryKey: journalKeys.lists() },
-        { queryKey: taskKeys.all }
+        ...journalRefReaders()
       );
       toast.success('Localisation settings saved');
     },

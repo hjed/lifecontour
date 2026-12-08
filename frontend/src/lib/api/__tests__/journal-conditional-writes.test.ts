@@ -22,6 +22,7 @@ import {
 } from '../journals';
 import { readEtag, type Versioned } from '../versioned-cache';
 import { taskKeys } from '../tasks';
+import { taskListKeys } from '../task-list-keys';
 import { JournalType, type JournalResponse } from '@/types/journals';
 
 globalThis.fetch = jest.fn();
@@ -203,6 +204,80 @@ describe('journal conditional writes', () => {
     expect(keys).toContainEqual(journalKeys.details());
     expect(keys).toContainEqual(taskKeys.all);
   });
+
+  // An event's status lives in its type data, and a task's due journal and a
+  // list's journal both say when that journal is cancelled.
+  it.each([
+    [
+      'useUpdateTypeData',
+      (wrapper: ReturnType<typeof seeded>['wrapper']) => {
+        const { result } = renderHook(() => useUpdateTypeData('7'), {
+          wrapper,
+        });
+        return () =>
+          result.current.mutateAsync({
+            journalType: JournalType.EVENT,
+            typeData: { event_state: 'cancelled' },
+          });
+      },
+    ],
+    [
+      'useUpdateTypeDataBatch',
+      (wrapper: ReturnType<typeof seeded>['wrapper']) => {
+        const { result } = renderHook(() => useUpdateTypeDataBatch('7'), {
+          wrapper,
+        });
+        return () =>
+          result.current.mutateAsync({
+            updates: [
+              {
+                journalType: JournalType.EVENT,
+                typeData: { event_state: 'cancelled' },
+              },
+            ],
+            successMessage: 'Saved',
+          });
+      },
+    ],
+    [
+      'useAddJournalType',
+      (wrapper: ReturnType<typeof seeded>['wrapper']) => {
+        const { result } = renderHook(() => useAddJournalType('7'), {
+          wrapper,
+        });
+        return () =>
+          result.current.mutateAsync({ journalType: JournalType.EVENT });
+      },
+    ],
+    [
+      'useRemoveJournalType',
+      (wrapper: ReturnType<typeof seeded>['wrapper']) => {
+        const { result } = renderHook(() => useRemoveJournalType('7'), {
+          wrapper,
+        });
+        return () =>
+          result.current.mutateAsync({ journalType: JournalType.EVENT });
+      },
+    ],
+  ])(
+    '%s refreshes the tasks and lists that carry the journal',
+    async (_name, render) => {
+      const { queryClient, wrapper } = seeded();
+      const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+      mockFetch.mockResolvedValue(mockApiResponse(JOURNAL, { etag: '"e2"' }));
+
+      const write = render(wrapper);
+      await act(async () => {
+        await write();
+      });
+
+      const keys = invalidate.mock.calls.map(
+        call => (call[0] as { queryKey: readonly unknown[] }).queryKey
+      );
+      expect(keys).toContainEqual(taskKeys.all);
+      expect(keys).toContainEqual(taskListKeys.all);
+    }
+  );
 
   it('useUpdateTypeDataBatch writes several type blocks as one change, each guarded by the last', async () => {
     // Applying a template writes two blocks; a conflict on either must replay

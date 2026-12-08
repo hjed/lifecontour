@@ -1,18 +1,12 @@
 import { useId } from 'react';
-import Link from 'next/link';
-import type { Route } from 'next';
-import { CalendarDays } from 'lucide-react';
 import { ContactAvatarStack } from '@/components/contacts/ContactAvatarStack';
 import { Badge } from '@/components/ui/badge';
 import { formatIsoShortWeekdayDate } from '@/lib/date-utils';
 import { useTaskWriteInFlight } from '@/lib/api/tasks';
 import { overdueWording } from '@/lib/task-display';
-import {
-  TaskStatus,
-  type ListTaskReadResource,
-  type TaskJournalRef,
-} from '@/types/tasks';
+import { TaskStatus, type ListTaskReadResource } from '@/types/tasks';
 import { DragHandle } from './DragHandle';
+import { JournalRefLink } from './JournalRefLink';
 import { SortableTaskRowItem } from './SortableTaskRowItem';
 import { TaskDetailsSheet } from './TaskDetailsSheet';
 import { TaskFlagMarker } from './TaskFlagMarker';
@@ -32,28 +26,6 @@ interface TaskRowProps {
    * dnd-kit lays out are the rows on the page.
    */
   readonly sortable?: { readonly handle: boolean };
-}
-
-function DueJournalLink({ journal }: { readonly journal: TaskJournalRef }) {
-  return (
-    <Link
-      href={`/journals/${journal.id}` as Route}
-      data-testid='task-row-due-journal'
-      className='text-foreground inline-flex max-w-full min-w-0 items-center gap-1 underline-offset-4 hover:underline max-sm:min-h-11'
-    >
-      <CalendarDays aria-hidden='true' className='size-3.5 shrink-0' />
-      <span className='min-w-0 wrap-anywhere'>
-        {journal.title} ·{' '}
-        {journal.cancelled ? (
-          'journal cancelled'
-        ) : (
-          <time dateTime={journal.date}>
-            {formatIsoShortWeekdayDate(journal.date)}
-          </time>
-        )}
-      </span>
-    </Link>
-  );
 }
 
 export function TaskRow({ task, readOnly = false, sortable }: TaskRowProps) {
@@ -115,7 +87,12 @@ export function TaskRow({ task, readOnly = false, sortable }: TaskRowProps) {
               </time>
             </Badge>
           )}
-          {due_journal && <DueJournalLink journal={due_journal} />}
+          {due_journal && (
+            <JournalRefLink
+              journal={due_journal}
+              testId='task-row-due-journal'
+            />
+          )}
           {cancelled && (
             <Badge id={cancelledId} variant='secondary'>
               Cancelled

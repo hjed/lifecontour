@@ -2751,3 +2751,63 @@ test.describe('Reordering tasks', () => {
     });
   });
 });
+
+/**
+ * A list's associated journal, as the server resolves it. The e2e user has no
+ * timezone, so the journal's day is its start's UTC day.
+ */
+test.describe('List journal link', () => {
+  function journalDay(start: string): string {
+    return start.slice(0, 10);
+  }
+
+  test('links the journal from the list header', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Meeting prep'));
+    const meeting = await data.createFutureJournal({
+      title: 'Club meeting',
+      daysAhead: 4,
+    });
+    await data.linkTaskListToJournal(list.id, meeting.id);
+
+    await gotoTaskList(page, list.id);
+
+    const link = page.getByTestId('task-list-journal');
+    await expect(link).toContainText(meeting.title);
+    await expect(link).toHaveAttribute('href', `/journals/${meeting.id}`);
+    await expect(link.locator('time')).toHaveAttribute(
+      'datetime',
+      journalDay(meeting.event_date_range.start)
+    );
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`/journals/${meeting.id}$`));
+  });
+
+  test('still links the journal from an archived list, with History its only action', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const data = new TestDataManager(page);
+    testCleanup(async () => await data.cleanup());
+    const list = await data.createTaskList(unique('Old trip'));
+    const trip = await data.createFutureJournal({
+      title: 'Hut trip',
+      daysAhead: 6,
+    });
+    await data.linkTaskListToJournal(list.id, trip.id);
+    await data.archiveTaskList(list.id);
+
+    await gotoTaskList(page, list.id);
+
+    await expect(archivedNotice(page)).toBeVisible();
+    await expect(page.getByTestId('task-list-journal')).toContainText(
+      trip.title
+    );
+    const menu = await openListActions(page);
+    await expect(menu.getByRole('menuitem')).toHaveText(['History']);
+  });
+});

@@ -367,12 +367,21 @@ send no `If-Match` and share no write scope. A new edit hook:
   embedded task data. A list is a different aggregate, so `taskListKeys`
   (`lib/api/task-list-keys.ts`) is `['task-lists']` and `taskListHistoryKeys`
   is `['task-list-history']`, following `taskHistoryKeys`: under `taskKeys.all`
-  a status tick would cancel the sidebar's listing, a journal rename would
-  refetch every list, and the task patcher would run over list payloads (whose
-  ids share no space with tasks'). A list's **tasks** are task resources, so
-  they are the fourth sibling above and a status tick patches them like any
-  other surface. `taskListKeys.listing({archived})` takes an object so later
-  filters extend it.
+  a status tick would cancel the sidebar's listing and the task patcher would
+  run over list payloads (whose ids share no space with tasks'). A list's
+  **tasks** are task resources, so they are the fourth sibling above and a
+  status tick patches them like any other surface.
+  `taskListKeys.listing({archived})` takes an object so later filters extend
+  it.
+- **A journal's refs live in two roots.** A task embeds its journals and a list
+  embeds its `associated_journal` (title, first day in the user's zone,
+  cancelled), so every journal write that changes them — update, inline field,
+  adopt, delete, merge, series merge, review-item auto-merge, and the journal
+  type writes (an event's status is type data) — and the timezone write spread `journalRefReaders()` (`lib/api/journal-ref-readers.ts`:
+  `taskKeys.all` and `taskListKeys.all`) into their single
+  `invalidateAfterMutation` call, so both roots are cancelled before either is
+  invalidated. Contact writes still name `taskKeys.all` alone: no list embeds a
+  contact.
 - **Lists and tasks name each other where one can change the other**, and
   nowhere else:
   - a task write that can move a list's `open_task_count` — a status change, a
@@ -1725,6 +1734,13 @@ the rest of the header's actions to it.
   its own `h1`, where its 16px links would miss the phone rule.
   `/journals/[id]` still shows both; other `/tasks` routes keep the layout's
   until their own phases decide.
+- **Associated journal.** Under the summary the header links the list's
+  `associated_journal` as `JournalRefLink` ("Club meeting · Wed 18 Nov", or
+  "· journal cancelled"; 44px tall on phones), the link task rows use for a
+  due journal. The server resolves the ref on every list read, so nothing
+  re-reads the journal and nothing flips once it loads. An unlinked list says
+  "Not linked to a journal" from `sm` up and nothing on phones, as the phone
+  artboard draws it; an archived list keeps its link.
 - **Header.** The icon in a 44px tile (no tile without one), the name as the
   page's `h1`, and `openTasksSummary`'s "7 open · 1 overdue". The counts are
   taken from rows with `status === not_done` rather than the row count,
