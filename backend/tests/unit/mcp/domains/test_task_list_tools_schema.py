@@ -21,6 +21,7 @@ _LIST_FIELDS = {
     "archived",
     "archived_at",
     "associated_journal_id",
+    "associated_journal",
     "created_at",
     "updated_at",
 }
@@ -227,6 +228,21 @@ class TestTheResultShapeIsPublished:
             assert _enum_values(schema, schema["properties"]["icon"]) == [
                 icon.value for icon in TaskIcon
             ]
+
+    async def test_the_list_carries_its_journal_as_a_ref(self) -> None:
+        schema = (await _tools())["get_task_list"].output_schema
+
+        assert schema is not None
+        options = schema["properties"]["associated_journal"]["anyOf"]
+        ref = _item(schema, next(o for o in options if o.get("type") != "null"))
+        assert set(ref["properties"]) == {"id", "title", "date", "cancelled"}
+
+    async def test_a_list_with_its_tasks_carries_its_journal(self) -> None:
+        schema = (await _tools())["list_task_list_tasks"].output_schema
+
+        assert schema is not None
+        task_list = _item(schema, schema["properties"]["task_list"])
+        assert set(task_list["properties"]) == _LIST_FIELDS
 
     async def test_move_answers_with_lists(self) -> None:
         schema = (await _tools())["move_task_list"].output_schema

@@ -60,6 +60,7 @@ from .task_list import (
     TaskListPageWindow,
     TaskListSummary,
     TaskListSummaryPage,
+    TaskListView,
 )
 from .task_list_order import reorder_task_lists
 from .task_page import TaskListTasks, TaskPage, TaskReadModelPage
@@ -117,6 +118,7 @@ __all__ = [
     "TaskListRef",
     "TaskListSummary",
     "TaskListSummaryPage",
+    "TaskListView",
     "TaskJournalDetachment",
     "TaskJournalRepointing",
     "TaskLinkRole",

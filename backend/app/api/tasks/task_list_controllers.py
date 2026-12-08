@@ -10,6 +10,10 @@ the field, ``TaskListNotFoundError`` as 404 ``TASK_LIST_NOT_FOUND`` and
 ``TaskListArchivedError`` as 409 ``TASK_LIST_ARCHIVED``, so the MCP tools inherit
 the same answers.
 
+Every list a write answers with is passed through ``TaskListReadService.view``
+once the write has committed, so it carries its resolved journal exactly as a
+read does.
+
 Another user's list is answered exactly as a missing one, and every
 ``{list_id}`` route is held to that by ``test_task_list_ownership.py``.
 """
@@ -77,6 +81,7 @@ async def create_task_list(
     task_list_request: TaskListCreateRequest,
     request: Request,
     task_list_service: FromDishka[TaskListService],
+    task_list_read_service: FromDishka[TaskListReadService],
     connection: FromDishka[AsyncConnection],
     user: FromDishka[SessionUser],  # Require authentication
 ) -> TaskListResponse:
@@ -98,7 +103,10 @@ async def create_task_list(
         changed_by="ui",
     )
     return TaskListResponse(
-        data=to_task_list_resource(created, get_request_base_url(request))
+        data=to_task_list_resource(
+            await task_list_read_service.view(user.id, created),
+            get_request_base_url(request),
+        )
     )
 
 
@@ -201,11 +209,11 @@ async def get_task_list(
         400: An out-of-range id.
         404: No such list, or it is not yours — indistinguishably.
     """
-    task_list = await task_list_read_service.get_task_list(
+    view = await task_list_read_service.get_task_list_view(
         user_id=user.id, task_list_id=list_id
     )
     return TaskListResponse(
-        data=to_task_list_resource(task_list, get_request_base_url(request))
+        data=to_task_list_resource(view, get_request_base_url(request))
     )
 
 
@@ -351,6 +359,7 @@ async def update_task_list(
     task_list_request: TaskListUpdateRequest,
     request: Request,
     task_list_service: FromDishka[TaskListService],
+    task_list_read_service: FromDishka[TaskListReadService],
     connection: FromDishka[AsyncConnection],
     user: FromDishka[SessionUser],  # Require authentication
 ) -> TaskListResponse:
@@ -394,7 +403,10 @@ async def update_task_list(
         changed_by="ui",
     )
     return TaskListResponse(
-        data=to_task_list_resource(updated, get_request_base_url(request))
+        data=to_task_list_resource(
+            await task_list_read_service.view(user.id, updated),
+            get_request_base_url(request),
+        )
     )
 
 
@@ -405,6 +417,7 @@ async def move_task_list(
     move_request: TaskListMoveRequest,
     request: Request,
     task_list_service: FromDishka[TaskListService],
+    task_list_read_service: FromDishka[TaskListReadService],
     connection: FromDishka[AsyncConnection],
     user: FromDishka[SessionUser],  # Require authentication
 ) -> TaskListCollectionResponse:
@@ -429,7 +442,10 @@ async def move_task_list(
     )
     base_url = get_request_base_url(request)
     return TaskListCollectionResponse(
-        data=[to_task_list_resource(task_list, base_url) for task_list in task_lists]
+        data=[
+            to_task_list_resource(view, base_url)
+            for view in await task_list_read_service.views(user.id, task_lists)
+        ]
     )
 
 
@@ -439,6 +455,7 @@ async def archive_task_list(
     list_id: DatabaseIdPath,
     request: Request,
     task_list_service: FromDishka[TaskListService],
+    task_list_read_service: FromDishka[TaskListReadService],
     connection: FromDishka[AsyncConnection],
     user: FromDishka[SessionUser],  # Require authentication
 ) -> TaskListResponse:
@@ -460,7 +477,10 @@ async def archive_task_list(
         changed_by="ui",
     )
     return TaskListResponse(
-        data=to_task_list_resource(archived, get_request_base_url(request))
+        data=to_task_list_resource(
+            await task_list_read_service.view(user.id, archived),
+            get_request_base_url(request),
+        )
     )
 
 
@@ -508,6 +528,7 @@ async def unarchive_task_list(
     list_id: DatabaseIdPath,
     request: Request,
     task_list_service: FromDishka[TaskListService],
+    task_list_read_service: FromDishka[TaskListReadService],
     connection: FromDishka[AsyncConnection],
     user: FromDishka[SessionUser],  # Require authentication
 ) -> TaskListResponse:
@@ -528,5 +549,8 @@ async def unarchive_task_list(
         changed_by="ui",
     )
     return TaskListResponse(
-        data=to_task_list_resource(unarchived, get_request_base_url(request))
+        data=to_task_list_resource(
+            await task_list_read_service.view(user.id, unarchived),
+            get_request_base_url(request),
+        )
     )

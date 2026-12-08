@@ -13,7 +13,7 @@ frontend icon picker takes the keys from there rather than a hand copy.
 from datetime import datetime
 from typing import Annotated, Literal, Self
 
-from core_shared.models.tasks import TaskIcon, TaskList, TaskListSummary
+from core_shared.models.tasks import TaskIcon, TaskListSummary, TaskListView
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.api.common.identifiers import INT32_MAX
@@ -25,6 +25,7 @@ from app.api.common.schemas import (
     JsonApiResponse,
     JsonApiUpdateRequest,
 )
+from app.api.tasks.schemas import TaskJournalRefSchema, optional_journal_ref
 from app.core.tasks.services.task_list_patch import TaskListPatch
 from app.shared.patch import UNSET
 
@@ -52,6 +53,14 @@ class TaskListAttributes(BaseModel):
     associated_journal_id: int | None = Field(
         default=None,
         description="The journal the list is associated with, or null",
+    )
+    associated_journal: TaskJournalRefSchema | None = Field(
+        default=None,
+        description=(
+            "That journal's title, first day in your timezone and cancelled "
+            "flag, so a client can link it without a second request; null when "
+            "the list has none"
+        ),
     )
     created_at: datetime | None = Field(default=None, description="Creation time")
     updated_at: datetime | None = Field(default=None, description="Last update time")
@@ -292,8 +301,9 @@ def task_list_self_link(task_list_id: int, base_url: str = "") -> str:
     return f"{base_url}/api/task-lists/{task_list_id}"
 
 
-def to_task_list_resource(task_list: TaskList, base_url: str = "") -> TaskListResource:
-    """Render a persisted task list as a JSON:API resource."""
+def to_task_list_resource(view: TaskListView, base_url: str = "") -> TaskListResource:
+    """Render a persisted task list, with its journal, as a JSON:API resource."""
+    task_list = view.task_list
     # Unreachable through the services, which only render what a repository
     # handed back — so it fails loudly rather than rendering ``id="None"``.
     if task_list.id is None or task_list.position is None:
@@ -310,6 +320,7 @@ def to_task_list_resource(task_list: TaskList, base_url: str = "") -> TaskListRe
             archived=task_list.is_archived,
             archived_at=task_list.archived_at,
             associated_journal_id=task_list.associated_journal_id,
+            associated_journal=optional_journal_ref(view.associated_journal),
             created_at=task_list.created_at,
             updated_at=task_list.updated_at,
         ),
@@ -321,7 +332,7 @@ def to_task_list_summary_resource(
     summary: TaskListSummary, base_url: str = ""
 ) -> TaskListSummaryResource:
     """Render a listed task list, with its open-task count."""
-    resource = to_task_list_resource(summary.task_list, base_url)
+    resource = to_task_list_resource(summary.view, base_url)
     return TaskListSummaryResource(
         id=resource.id,
         attributes=TaskListSummaryAttributes(

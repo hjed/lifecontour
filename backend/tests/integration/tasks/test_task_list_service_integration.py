@@ -34,6 +34,7 @@ from core_shared.models.tasks import (
     TaskListListing,
     TaskListNotFoundError,
     TaskListValidationError,
+    TaskListView,
     TaskNotFoundError,
     TaskStatus,
 )
@@ -41,6 +42,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.core.contacts.adapters.sql.contact_repository import SqlContactRepository
+from app.core.journal.adapters.sql.calendar_info_repository import (
+    SqlCalendarInfoRepository,
+)
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.settings.adapters.sql.user_settings_repository import (
@@ -85,7 +89,13 @@ def make_service(conn: AsyncConnection) -> TaskListService:
 
 def make_read_service(conn: AsyncConnection) -> TaskListReadService:
     return TaskListReadService(
-        task_list_repo=SqlTaskListRepository(conn), task_repo=SqlTaskRepository(conn)
+        task_list_repo=SqlTaskListRepository(conn),
+        task_repo=SqlTaskRepository(conn),
+        journal_repo=SqlJournalRepository(conn),
+        calendar_info_repo=SqlCalendarInfoRepository(conn),
+        date_resolver=JournalDateResolver(
+            user_settings_repo=SqlUserSettingsRepository(conn)
+        ),
     )
 
 
@@ -106,9 +116,11 @@ class TestCreateTaskList:
 
         assert created.id is not None
         assert created.position == 2
-        stored = await make_read_service(async_connection).get_task_list(
-            user_id=USER_ID, task_list_id=created.id
-        )
+        stored = (
+            await make_read_service(async_connection).get_task_list_view(
+                user_id=USER_ID, task_list_id=created.id
+            )
+        ).task_list
         assert stored == created
         assert (stored.name, stored.icon, stored.archived_at) == (
             "Packing",
@@ -218,9 +230,11 @@ class TestUpdateTaskList:
         )
 
         assert (updated.name, updated.icon) == ("Trip packing", TaskIcon.LUGGAGE)
-        stored = await make_read_service(async_connection).get_task_list(
-            user_id=USER_ID, task_list_id=seeded.id
-        )
+        stored = (
+            await make_read_service(async_connection).get_task_list_view(
+                user_id=USER_ID, task_list_id=seeded.id
+            )
+        ).task_list
         assert stored == updated
         (event,) = await task_list_events(async_connection, task_list_id=seeded.id)
         assert event.event_type == "TaskListUpdated"
@@ -1151,7 +1165,7 @@ class TestUnarchiveTaskList:
             user_id=USER_ID,
             listing=TaskListListing(archived=TaskListArchiveFilter.ACTIVE),
         )
-        assert [each.task_list.id for each in active.summaries] == [
+        assert [each.view.task_list.id for each in active.summaries] == [
             first.id,
             middle.id,
             last.id,
@@ -1254,11 +1268,11 @@ class TestGetTaskList:
         )
         assert seeded.id is not None
 
-        found = await make_read_service(async_connection).get_task_list(
+        found = await make_read_service(async_connection).get_task_list_view(
             user_id=USER_ID, task_list_id=seeded.id
         )
 
-        assert found == seeded
+        assert found == TaskListView(task_list=seeded, associated_journal=None)
 
     @pytest.mark.asyncio
     async def test_a_missing_list_is_not_found(
@@ -1267,7 +1281,7 @@ class TestGetTaskList:
         read_service = make_read_service(async_connection)
 
         with pytest.raises(TaskListNotFoundError) as missing:
-            await read_service.get_task_list(user_id=USER_ID, task_list_id=999_999)
+            await read_service.get_task_list_view(user_id=USER_ID, task_list_id=999_999)
 
         assert missing.value.task_list_id == 999_999
 
@@ -1283,7 +1297,9 @@ class TestGetTaskList:
         read_service = make_read_service(async_connection)
 
         with pytest.raises(TaskListNotFoundError) as refused:
-            await read_service.get_task_list(user_id=USER_ID, task_list_id=foreign.id)
+            await read_service.get_task_list_view(
+                user_id=USER_ID, task_list_id=foreign.id
+            )
 
         # The same words a missing id gets: nothing says the list exists.
         assert str(refused.value) == f"Task list with ID {foreign.id} not found"
@@ -1305,7 +1321,7 @@ class TestListTaskLists:
             lists = await service.list_task_lists(
                 user_id=USER_ID, listing=TaskListListing(archived=archived_filter)
             )
-            return [each.task_list.name for each in lists.summaries]
+            return [each.view.task_list.name for each in lists.summaries]
 
         assert await names(TaskListArchiveFilter.ACTIVE) == [first.name, second.name]
         assert await names(TaskListArchiveFilter.ARCHIVED) == [archived.name]
