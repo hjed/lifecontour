@@ -6,6 +6,7 @@ import type { Route } from 'next';
 import { TaskIconGlyph } from '@/components/tasks/TaskIconGlyph';
 import { Button } from '@/components/ui/button';
 import { useTaskLists } from '@/lib/api/task-lists';
+import { journalRefWording } from '@/lib/task-display';
 import { cn } from '@/lib/utils';
 import type { TaskListSummaryResource } from '@/types/task-lists';
 import type { SectionContentRenderProps } from './Sidebar';
@@ -19,8 +20,13 @@ function SidebarTaskListEntry({
 }) {
   const ids = useId();
   const nameId = `${ids}-name`;
-  const countId = `${ids}-count`;
-  const { name, icon, open_task_count: openCount } = list.attributes;
+  const descriptionId = `${ids}-description`;
+  const {
+    name,
+    icon,
+    open_task_count: openCount,
+    associated_journal: journal,
+  } = list.attributes;
 
   return (
     <li>
@@ -39,7 +45,7 @@ function SidebarTaskListEntry({
           href={`/tasks/${list.id}` as Route}
           aria-current={isActive ? 'page' : undefined}
           aria-labelledby={nameId}
-          aria-describedby={countId}
+          aria-describedby={descriptionId}
         >
           <span
             data-testid='sidebar-task-list-icon'
@@ -47,8 +53,18 @@ function SidebarTaskListEntry({
           >
             {icon && <TaskIconGlyph icon={icon} className='size-3' />}
           </span>
-          <span id={nameId} className='min-w-0 flex-1 truncate'>
-            {name}
+          <span className='min-w-0 flex-1'>
+            <span id={nameId} className='block truncate'>
+              {name}
+            </span>
+            {journal && (
+              <span
+                data-testid='sidebar-task-list-journal'
+                className='text-muted-foreground block truncate text-xs'
+              >
+                {journalRefWording(journal)}
+              </span>
+            )}
           </span>
           <span
             aria-hidden='true'
@@ -56,8 +72,10 @@ function SidebarTaskListEntry({
           >
             {openCount}
           </span>
-          <span id={countId} className='sr-only'>
-            {openCount} open
+          <span id={descriptionId} className='sr-only'>
+            {journal
+              ? `${journalRefWording(journal)}, ${openCount} open`
+              : `${openCount} open`}
           </span>
         </Link>
       </Button>

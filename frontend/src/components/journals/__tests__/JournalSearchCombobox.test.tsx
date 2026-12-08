@@ -286,4 +286,62 @@ describe('JournalSearchCombobox inside a form field', () => {
     expect(first).toHaveAttribute('aria-controls', firstList.id);
     expect(second).toHaveAttribute('aria-controls', secondList.id);
   });
+
+  describe("each result's date", () => {
+    const TRIP = {
+      type: 'journals',
+      id: '4',
+      attributes: {
+        title: 'Hut trip',
+        event_date_range: {
+          start: '2026-11-20T12:00:00Z',
+          end: '2026-11-21T12:00:00Z',
+        },
+      },
+    };
+
+    function answerSearch() {
+      globalThis.fetch = jest.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ data: [TRIP], meta: {} }),
+        })
+      ) as unknown as typeof fetch;
+    }
+
+    async function resultText(): Promise<string | null> {
+      fireEvent.change(screen.getByPlaceholderText('Search journals...'), {
+        target: { value: 'Hut' },
+      });
+      return (await screen.findByRole('option', { name: /Hut trip/ }))
+        .textContent;
+    }
+
+    it('formats it as the caller asks', async () => {
+      answerSearch();
+      const Wrapper = createWrapper();
+      render(
+        <Wrapper>
+          <JournalSearchCombobox
+            onSelect={jest.fn()}
+            formatDate={start => `day of ${start}`}
+          />
+        </Wrapper>
+      );
+
+      expect(await resultText()).toContain('day of 2026-11-20T12:00:00Z');
+    });
+
+    it('keeps its own format otherwise', async () => {
+      answerSearch();
+      const Wrapper = createWrapper();
+      render(
+        <Wrapper>
+          <JournalSearchCombobox onSelect={jest.fn()} />
+        </Wrapper>
+      );
+
+      expect(await resultText()).toContain('Nov 20, 2026');
+    });
+  });
 });
