@@ -90,6 +90,7 @@ export function createMockTaskList(
       archived: false,
       archived_at: null,
       associated_journal_id: null,
+      associated_journal: null,
       created_at: '2026-11-20T00:00:00Z',
       updated_at: '2026-11-20T00:00:00Z',
       ...attributes,

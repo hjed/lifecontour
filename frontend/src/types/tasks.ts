@@ -52,7 +52,7 @@ export enum TaskLinkRole {
   MENTIONED = 'mentioned',
 }
 
-/** One of a task's journals, resolved enough to render a link. */
+/** A task's or a list's journal, resolved enough to render a link. */
 export interface TaskJournalRef {
   id: number;
   title: string;

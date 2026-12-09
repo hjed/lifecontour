@@ -430,6 +430,7 @@ describe('useCreateListTaskOnNewList', () => {
         archived: false,
         archived_at: null,
         associated_journal_id: null,
+        associated_journal: null,
         created_at: null,
         updated_at: null,
       },
