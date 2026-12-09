@@ -326,8 +326,8 @@ class Settings(BaseSettings):
         description="Google Gemini API key for AI-assisted features",
     )
     gemini_model: str = Field(
-        default="gemini-3.5-flash-lite",
-        description="Gemini model to use for similarity assessment",
+        default="gemini-decision-1",
+        description="Gemini Decisions model that scores same-day journals as possible duplicates",
     )
     gemini_summary_model: str = Field(
         default="gemini-3.6-flash",

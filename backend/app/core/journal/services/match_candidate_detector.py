@@ -12,6 +12,7 @@ import structlog
 from core_shared.models.journals.review_item import ReviewReason
 
 from app.core.journal.services.title_similarity_assessor import (
+    ComparableEvent,
     SimilarityAssessmentError,
     TitleSimilarityAssessor,
 )
@@ -58,7 +59,9 @@ class MatchCandidateDetector:
     against existing journals on the same day.
     """
 
-    CONFIDENCE_THRESHOLD = 0.6
+    # Chosen from the gemini-decision-1 trial: every labelled duplicate scored
+    # >= 0.68 and every same-day non-duplicate <= 0.47.
+    CONFIDENCE_THRESHOLD = 0.5
     HIGH_CONFIDENCE_THRESHOLD = 0.8
 
     def __init__(self, similarity_assessor: TitleSimilarityAssessor) -> None:
@@ -106,49 +109,58 @@ class MatchCandidateDetector:
         if not same_day:
             return []
 
-        # Step 2: AI assessment for each same-day journal
-        # SimilarityAssessmentError (parse/response-shape failures) are caught
-        # and the candidate is skipped. Transport/API errors propagate so the
-        # outbox retry mechanism can handle transient outages.
+        # Step 2: one AI assessment covering every same-day journal.
+        # SimilarityAssessmentError (blocked/unusable response) skips the
+        # batch. Transport/API errors propagate so the outbox retry mechanism
+        # can handle transient outages.
+        try:
+            scores = await self._assessor.assess_candidates(
+                incoming=ComparableEvent(
+                    title=incoming_title,
+                    content=incoming_content,
+                    start=incoming_start,
+                    end=incoming_end,
+                ),
+                candidates={
+                    journal.id: ComparableEvent(
+                        title=journal.title,
+                        content=journal.content,
+                        start=journal.event_date_range_start,
+                        end=journal.event_date_range_end,
+                    )
+                    for journal in same_day
+                },
+            )
+        except SimilarityAssessmentError as error:
+            logger.warning(
+                "Unusable similarity response, skipping candidates",
+                candidate_journal_ids=[journal.id for journal in same_day],
+                error=str(error),
+            )
+            return []
+
         candidates: list[MatchCandidate] = []
         for journal in same_day:
-            try:
-                ai_score = await self._assessor.assess_similarity(
-                    title_a=incoming_title,
-                    content_a=incoming_content,
-                    start_a=incoming_start,
-                    end_a=incoming_end,
-                    title_b=journal.title,
-                    content_b=journal.content,
-                    start_b=journal.event_date_range_start,
-                    end_b=journal.event_date_range_end,
-                )
-
-                if ai_score >= self.CONFIDENCE_THRESHOLD:
-                    reason = (
-                        ReviewReason.DUPLICATE_JOURNAL
-                        if ai_score >= self.HIGH_CONFIDENCE_THRESHOLD
-                        else ReviewReason.NEEDS_REVIEW
-                    )
-
-                    candidates.append(
-                        MatchCandidate(
-                            journal_id=journal.id,
-                            reason=reason,
-                            confidence_score=ai_score,
-                            details={
-                                "ai_similarity_score": ai_score,
-                                "candidate_title": journal.title,
-                                "incoming_title": incoming_title,
-                            },
-                        )
-                    )
-            except SimilarityAssessmentError:
-                logger.warning(
-                    "Unparseable similarity response, skipping candidate",
-                    candidate_journal_id=journal.id,
-                )
+            ai_score = scores.get(journal.id)
+            if ai_score is None or ai_score < self.CONFIDENCE_THRESHOLD:
                 continue
+            reason = (
+                ReviewReason.DUPLICATE_JOURNAL
+                if ai_score >= self.HIGH_CONFIDENCE_THRESHOLD
+                else ReviewReason.NEEDS_REVIEW
+            )
+            candidates.append(
+                MatchCandidate(
+                    journal_id=journal.id,
+                    reason=reason,
+                    confidence_score=ai_score,
+                    details={
+                        "ai_similarity_score": ai_score,
+                        "candidate_title": journal.title,
+                        "incoming_title": incoming_title,
+                    },
+                )
+            )
 
         # Sort by confidence descending
         candidates.sort(key=lambda c: c.confidence_score, reverse=True)

@@ -145,7 +145,7 @@ class TestInboundEventConsumerHandleEvent:
         """Create mock Settings."""
         settings = MagicMock(spec=Settings)
         settings.gemini_api_key = "test-key"
-        settings.gemini_model = "gemini-2.5-flash"
+        settings.gemini_model = "gemini-decision-1"
         return settings
 
     @pytest.fixture
@@ -406,7 +406,7 @@ class TestInboundEventConsumerHandleEvent:
 
 
 class TestInboundEventConsumerOwnerTimezone:
-    """The title-similarity assessor renders in the event owner's timezone."""
+    """The similarity assessor gets the owner's timezone and the configured model."""
 
     OWNER_ZONES = {"owner-1": "Australia/Sydney", "other-1": "Pacific/Auckland"}
 
@@ -415,7 +415,7 @@ class TestInboundEventConsumerOwnerTimezone:
         """Create an InboundEventConsumer with Gemini configured."""
         settings = MagicMock(spec=Settings)
         settings.gemini_api_key = "test-key"
-        settings.gemini_model = "gemini-2.5-flash"
+        settings.gemini_model = "gemini-decision-1"
         return InboundEventConsumer(
             stream_client=mock_stream_client,
             container=MagicMock(),
@@ -447,7 +447,7 @@ class TestInboundEventConsumerOwnerTimezone:
             ),
             patch(processor_path, return_value=mock_processor) as processor_cls,
             patch(
-                "app.core.journal.services.title_similarity_assessor.GeminiTitleSimilarityAssessor"
+                "app.core.journal.services.title_similarity_assessor.GeminiDecisionSimilarityAssessor"
             ) as assessor_cls,
             patch(
                 "app.core.settings.adapters.sql.user_settings_repository.SqlUserSettingsRepository.get_timezone",
@@ -483,6 +483,7 @@ class TestInboundEventConsumerOwnerTimezone:
 
         get_timezone.assert_awaited_once_with("owner-1")
         assert assessor_cls.call_args.kwargs["timezone"] == "Australia/Sydney"
+        assert assessor_cls.call_args.kwargs["model"] == "gemini-decision-1"
 
     @pytest.mark.asyncio
     async def test_journal_sync_event_without_owner_builds_no_detector(
@@ -535,6 +536,7 @@ class TestInboundEventConsumerOwnerTimezone:
 
         get_timezone.assert_awaited_once_with("owner-1")
         assert assessor_cls.call_args.kwargs["timezone"] == "Australia/Sydney"
+        assert assessor_cls.call_args.kwargs["model"] == "gemini-decision-1"
 
     @pytest.mark.asyncio
     async def test_detect_matches_without_owner_fails_validation(

@@ -27,49 +27,50 @@ logger = structlog.get_logger()
 
 
 class SimilarityAssessmentError(Exception):
-    """Raised when a similarity assessment fails due to an unparseable response.
+    """Raised when the model's response cannot be used at all.
 
-    This is a non-transient error that indicates the AI model returned a response
-    that could not be interpreted as a valid similarity score. Callers should
-    catch this to skip the failed candidate while allowing transport/API errors
-    to propagate for outbox retry.
+    This is a non-transient error, such as a blocked or unparseable response.
+    Callers should catch this to skip the affected candidates while allowing
+    transport/API errors to propagate for outbox retry.
     """
+
+
+@dataclass(frozen=True)
+class ComparableEvent:
+    """The parts of a journal entry that decide whether two entries are one event."""
+
+    title: str
+    content: str
+    start: datetime
+    end: datetime
 
 
 @runtime_checkable
 class TitleSimilarityAssessor(Protocol):
-    """Protocol for assessing similarity between two calendar events.
+    """Protocol for scoring candidates against one incoming event.
 
-    Implementations compare two events using their titles, content/descriptions,
-    and date/time ranges to determine if they likely refer to the same real-world event.
+    Implementations compare events using their titles, content/descriptions,
+    and date/time ranges to determine if they likely refer to the same
+    real-world event.
     """
 
-    async def assess_similarity(
+    async def assess_candidates(
         self,
-        title_a: str,
-        content_a: str,
-        start_a: datetime,
-        end_a: datetime,
-        title_b: str,
-        content_b: str,
-        start_b: datetime,
-        end_b: datetime,
-    ) -> float:
-        """Assess similarity between two events.
+        incoming: ComparableEvent,
+        candidates: Mapping[int, ComparableEvent],
+    ) -> Mapping[int, float]:
+        """Score each candidate against the incoming event.
 
         Args:
-            title_a: Title of the first event
-            content_a: Content/description of the first event
-            start_a: Start datetime of the first event
-            end_a: End datetime of the first event
-            title_b: Title of the second event
-            content_b: Content/description of the second event
-            start_b: Start datetime of the second event
-            end_b: End datetime of the second event
+            incoming: The newly synced event
+            candidates: Candidate journals keyed by journal id
 
         Returns:
-            Float between 0.0 and 1.0 indicating confidence that the two
-            events refer to the same real-world event.
+            Probability (0.0-1.0) per journal id that it is the same real-world
+            event. Ids without a usable answer are absent.
+
+        Raises:
+            SimilarityAssessmentError: The response as a whole is unusable.
         """
         ...
 
@@ -297,16 +298,6 @@ Confidence score (0.0-1.0):"""
             return None
         except ValueError, AttributeError:
             return None
-
-
-@dataclass(frozen=True)
-class ComparableEvent:
-    """The parts of a journal entry that decide whether two entries are one event."""
-
-    title: str
-    content: str
-    start: datetime
-    end: datetime
 
 
 # Generic same-event criteria for the noul question, validated against prod

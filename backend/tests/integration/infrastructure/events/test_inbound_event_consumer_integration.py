@@ -30,7 +30,7 @@ def mock_settings() -> MagicMock:
     """Create mock Settings for the consumer."""
     settings = MagicMock(spec=Settings)
     settings.gemini_api_key = ""
-    settings.gemini_model = "gemini-3.5-flash-lite"
+    settings.gemini_model = "gemini-decision-1"
     return settings
 
 
@@ -265,7 +265,7 @@ class TestInboundEventConsumerOwnerTimezone:
 
         settings = MagicMock(spec=Settings)
         settings.gemini_api_key = "fake-key-for-test"
-        settings.gemini_model = "gemini-3.5-flash-lite"
+        settings.gemini_model = "gemini-decision-1"
         consumer = InboundEventConsumer(
             stream_client=stream_client,
             container=MagicMock(),
@@ -297,7 +297,7 @@ class TestInboundEventConsumerOwnerTimezone:
                 return_value=mock_processor,
             ),
             patch(
-                "app.core.journal.services.title_similarity_assessor.GeminiTitleSimilarityAssessor"
+                "app.core.journal.services.title_similarity_assessor.GeminiDecisionSimilarityAssessor"
             ) as assessor_cls,
         ):
             assert await consumer._process_batch() == 1
