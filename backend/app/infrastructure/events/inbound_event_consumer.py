@@ -145,7 +145,7 @@ class InboundEventConsumer(DeadLetterConsumerMixin, StreamConsumer):
             MatchCandidateDetector,
         )
         from app.core.journal.services.title_similarity_assessor import (
-            GeminiTitleSimilarityAssessor,
+            GeminiDecisionSimilarityAssessor,
         )
         from app.core.settings.adapters.sql.user_settings_repository import (
             SqlUserSettingsRepository,
@@ -153,7 +153,7 @@ class InboundEventConsumer(DeadLetterConsumerMixin, StreamConsumer):
 
         timezone = await SqlUserSettingsRepository(connection).get_timezone(owner)
         return MatchCandidateDetector(
-            similarity_assessor=GeminiTitleSimilarityAssessor(
+            similarity_assessor=GeminiDecisionSimilarityAssessor(
                 api_key=self._settings.gemini_api_key,
                 model=self._settings.gemini_model,
                 timezone=timezone,

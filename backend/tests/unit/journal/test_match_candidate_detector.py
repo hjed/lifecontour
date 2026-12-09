@@ -11,6 +11,7 @@ from app.core.journal.services.match_candidate_detector import (
     MatchCandidateDetector,
 )
 from app.core.journal.services.title_similarity_assessor import (
+    ComparableEvent,
     SimilarityAssessmentError,
     TitleSimilarityAssessor,
 )
@@ -23,7 +24,9 @@ class TestMatchCandidateDetector:
     @pytest.fixture
     def mock_assessor(self) -> AsyncMock:
         """Create a mock TitleSimilarityAssessor."""
-        return AsyncMock(spec=TitleSimilarityAssessor)
+        assessor = AsyncMock(spec=TitleSimilarityAssessor)
+        assessor.assess_candidates.return_value = {}
+        return assessor
 
     @pytest.fixture
     def detector(self, mock_assessor: AsyncMock) -> MatchCandidateDetector:
@@ -83,7 +86,7 @@ class TestMatchCandidateDetector:
 
         assert result == []
         # Should not call the assessor for different-day journals
-        mock_assessor.assess_similarity.assert_not_called()
+        mock_assessor.assess_candidates.assert_not_called()
 
     async def test_same_day_high_similarity_returns_duplicate(
         self,
@@ -93,7 +96,7 @@ class TestMatchCandidateDetector:
         base_end: datetime,
     ) -> None:
         """Test that high similarity on same day returns DUPLICATE_JOURNAL."""
-        mock_assessor.assess_similarity.return_value = 0.9
+        mock_assessor.assess_candidates.return_value = {5: 0.9}
 
         existing = CandidateJournalData(
             id=5,
@@ -124,7 +127,7 @@ class TestMatchCandidateDetector:
         base_end: datetime,
     ) -> None:
         """Test that moderate similarity on same day returns NEEDS_REVIEW."""
-        mock_assessor.assess_similarity.return_value = 0.65
+        mock_assessor.assess_candidates.return_value = {5: 0.65}
 
         existing = CandidateJournalData(
             id=5,
@@ -145,6 +148,63 @@ class TestMatchCandidateDetector:
         assert len(result) == 1
         assert result[0].reason == ReviewReason.NEEDS_REVIEW
 
+    async def test_score_at_review_threshold_needs_review(
+        self,
+        detector: MatchCandidateDetector,
+        mock_assessor: AsyncMock,
+        base_start: datetime,
+        base_end: datetime,
+    ) -> None:
+        """Test that a score of exactly 0.5 is flagged for review."""
+        mock_assessor.assess_candidates.return_value = {5: 0.5}
+
+        existing = CandidateJournalData(
+            id=5,
+            title="Weekly Sync",
+            content="",
+            event_date_range_start=base_start,
+            event_date_range_end=base_end,
+        )
+
+        result = await detector.detect_candidates(
+            incoming_title="Team Meeting",
+            incoming_content="",
+            incoming_start=base_start,
+            incoming_end=base_end,
+            existing_journals=[existing],
+        )
+
+        assert len(result) == 1
+        assert result[0].reason == ReviewReason.NEEDS_REVIEW
+
+    async def test_score_at_high_threshold_is_duplicate(
+        self,
+        detector: MatchCandidateDetector,
+        mock_assessor: AsyncMock,
+        base_start: datetime,
+        base_end: datetime,
+    ) -> None:
+        """Test that a score of exactly 0.8 is a DUPLICATE_JOURNAL."""
+        mock_assessor.assess_candidates.return_value = {5: 0.8}
+
+        existing = CandidateJournalData(
+            id=5,
+            title="Team Meeting",
+            content="",
+            event_date_range_start=base_start,
+            event_date_range_end=base_end,
+        )
+
+        result = await detector.detect_candidates(
+            incoming_title="Team Meeting",
+            incoming_content="",
+            incoming_start=base_start,
+            incoming_end=base_end,
+            existing_journals=[existing],
+        )
+
+        assert result[0].reason == ReviewReason.DUPLICATE_JOURNAL
+
     async def test_below_threshold_similarity_excluded(
         self,
         detector: MatchCandidateDetector,
@@ -152,8 +212,8 @@ class TestMatchCandidateDetector:
         base_start: datetime,
         base_end: datetime,
     ) -> None:
-        """Test that similarity below threshold produces no candidate."""
-        mock_assessor.assess_similarity.return_value = 0.3
+        """Test that a score just below 0.5 produces no candidate."""
+        mock_assessor.assess_candidates.return_value = {5: 0.49}
 
         existing = CandidateJournalData(
             id=5,
@@ -181,8 +241,7 @@ class TestMatchCandidateDetector:
         base_end: datetime,
     ) -> None:
         """Test that multiple candidates are returned sorted by confidence desc."""
-        # Return different scores for different calls
-        mock_assessor.assess_similarity.side_effect = [0.7, 0.9, 0.65]
+        mock_assessor.assess_candidates.return_value = {1: 0.7, 2: 0.9, 3: 0.65}
 
         existing = [
             CandidateJournalData(
@@ -230,7 +289,7 @@ class TestMatchCandidateDetector:
         base_end: datetime,
     ) -> None:
         """Test that only same-day journals are sent to the assessor."""
-        mock_assessor.assess_similarity.return_value = 0.8
+        mock_assessor.assess_candidates.return_value = {1: 0.8}
 
         existing = [
             CandidateJournalData(
@@ -259,8 +318,11 @@ class TestMatchCandidateDetector:
 
         assert len(result) == 1
         assert result[0].journal_id == 1
-        # Assessor called only once (for same-day journal)
-        assert mock_assessor.assess_similarity.call_count == 1
+        # Only the same-day journal is sent, in a single call
+        mock_assessor.assess_candidates.assert_awaited_once()
+        assert set(mock_assessor.assess_candidates.await_args.kwargs["candidates"]) == {
+            1
+        }
 
     async def test_candidate_includes_details(
         self,
@@ -270,7 +332,7 @@ class TestMatchCandidateDetector:
         base_end: datetime,
     ) -> None:
         """Test that match candidates include relevant details."""
-        mock_assessor.assess_similarity.return_value = 0.85
+        mock_assessor.assess_candidates.return_value = {5: 0.85}
 
         existing = CandidateJournalData(
             id=5,
@@ -300,7 +362,7 @@ class TestMatchCandidateDetector:
         base_end: datetime,
     ) -> None:
         """Test that events on the same day but different times are still assessed."""
-        mock_assessor.assess_similarity.return_value = 0.8
+        mock_assessor.assess_candidates.return_value = {5: 0.8}
 
         # Same day but 3 hours later
         existing = CandidateJournalData(
@@ -320,7 +382,7 @@ class TestMatchCandidateDetector:
         )
 
         assert len(result) == 1
-        mock_assessor.assess_similarity.assert_called_once()
+        mock_assessor.assess_candidates.assert_awaited_once()
 
     async def test_assessor_called_with_correct_parameters(
         self,
@@ -330,7 +392,7 @@ class TestMatchCandidateDetector:
         base_end: datetime,
     ) -> None:
         """Test that the assessor is called with correct title, content, and dates."""
-        mock_assessor.assess_similarity.return_value = 0.8
+        mock_assessor.assess_candidates.return_value = {5: 0.8}
 
         existing = CandidateJournalData(
             id=5,
@@ -348,30 +410,32 @@ class TestMatchCandidateDetector:
             existing_journals=[existing],
         )
 
-        mock_assessor.assess_similarity.assert_called_once_with(
-            title_a="New Meeting",
-            content_a="New content",
-            start_a=base_start,
-            end_a=base_end,
-            title_b="Existing Meeting",
-            content_b="Existing content",
-            start_b=base_start + timedelta(hours=1),
-            end_b=base_end + timedelta(hours=1),
+        mock_assessor.assess_candidates.assert_awaited_once_with(
+            incoming=ComparableEvent(
+                title="New Meeting",
+                content="New content",
+                start=base_start,
+                end=base_end,
+            ),
+            candidates={
+                5: ComparableEvent(
+                    title="Existing Meeting",
+                    content="Existing content",
+                    start=base_start + timedelta(hours=1),
+                    end=base_end + timedelta(hours=1),
+                )
+            },
         )
 
-    async def test_assessment_error_skips_candidate_processes_rest(
+    async def test_unanswered_candidate_skipped_processes_rest(
         self,
         detector: MatchCandidateDetector,
         mock_assessor: AsyncMock,
         base_start: datetime,
         base_end: datetime,
     ) -> None:
-        """Test that SimilarityAssessmentError skips the candidate but processes rest."""
-        # First call raises parse error, second returns valid score
-        mock_assessor.assess_similarity.side_effect = [
-            SimilarityAssessmentError("unparseable"),
-            0.9,
-        ]
+        """Test that a candidate without a score is skipped and the rest kept."""
+        mock_assessor.assess_candidates.return_value = {2: 0.9}
 
         existing = [
             CandidateJournalData(
@@ -398,9 +462,39 @@ class TestMatchCandidateDetector:
             existing_journals=existing,
         )
 
-        # First candidate skipped due to parse error, second processed
+        # First candidate has no score, second processed
         assert len(result) == 1
         assert result[0].journal_id == 2
+
+    async def test_assessment_error_returns_no_candidates(
+        self,
+        detector: MatchCandidateDetector,
+        mock_assessor: AsyncMock,
+        base_start: datetime,
+        base_end: datetime,
+    ) -> None:
+        """Test that an unusable response skips the batch without failing."""
+        mock_assessor.assess_candidates.side_effect = SimilarityAssessmentError(
+            "Decision request blocked: safety"
+        )
+
+        existing = CandidateJournalData(
+            id=1,
+            title="Event A",
+            content="",
+            event_date_range_start=base_start,
+            event_date_range_end=base_end,
+        )
+
+        result = await detector.detect_candidates(
+            incoming_title="Team Meeting",
+            incoming_content="",
+            incoming_start=base_start,
+            incoming_end=base_end,
+            existing_journals=[existing],
+        )
+
+        assert result == []
 
     async def test_transport_error_propagates_for_retry(
         self,
@@ -410,7 +504,7 @@ class TestMatchCandidateDetector:
         base_end: datetime,
     ) -> None:
         """Test that transport/API errors propagate for outbox retry."""
-        mock_assessor.assess_similarity.side_effect = ConnectionError(
+        mock_assessor.assess_candidates.side_effect = ConnectionError(
             "Gemini API unavailable"
         )
 
@@ -446,7 +540,9 @@ class TestStravaMatchScenarios:
 
     @pytest.fixture
     def mock_assessor(self) -> AsyncMock:
-        return AsyncMock(spec=TitleSimilarityAssessor)
+        assessor = AsyncMock(spec=TitleSimilarityAssessor)
+        assessor.assess_candidates.return_value = {}
+        return assessor
 
     @pytest.fixture
     def detector(self, mock_assessor: AsyncMock) -> MatchCandidateDetector:
@@ -463,7 +559,7 @@ class TestStravaMatchScenarios:
         Calendar event (e.g., 'Saturday Bushwalk'). The match detector should
         flag this as a potential duplicate so the user can merge them.
         """
-        mock_assessor.assess_similarity.return_value = 0.88
+        mock_assessor.assess_candidates.return_value = {50: 0.88}
 
         google_event_journal = CandidateJournalData(
             id=50,
@@ -498,7 +594,7 @@ class TestStravaMatchScenarios:
         (recording restart). When both import, the second should be flagged as
         a potential match for the first.
         """
-        mock_assessor.assess_similarity.return_value = 0.92
+        mock_assessor.assess_candidates.return_value = {60: 0.92}
 
         first_part = CandidateJournalData(
             id=60,
@@ -547,7 +643,7 @@ class TestStravaMatchScenarios:
         )
 
         assert candidates == []
-        mock_assessor.assess_similarity.assert_not_called()
+        mock_assessor.assess_candidates.assert_not_called()
 
     async def test_strava_activity_matches_mixed_sources(
         self,
@@ -559,7 +655,7 @@ class TestStravaMatchScenarios:
         When there are both Google and Strava journals on the same day,
         matches should be returned for all similar ones.
         """
-        mock_assessor.assess_similarity.side_effect = [0.85, 0.3, 0.75]
+        mock_assessor.assess_candidates.return_value = {80: 0.85, 81: 0.3, 82: 0.75}
 
         google_journal = CandidateJournalData(
             id=80,

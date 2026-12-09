@@ -260,7 +260,7 @@ When a Strava activity is imported, the system uses the existing `MatchCandidate
 1. The Strava worker creates a `journal_event.created` outbox event with the transformed activity data.
 2. The inbound event processor creates the journal.
 3. The inbound event processor emits a `journal_review.detect_matches` event (same as Google Calendar flow).
-4. The match detection processor finds same-day journals and runs AI similarity assessment.
+4. The match detection processor finds same-day journals and scores them all in one `gemini-decision-1` request, as the probability that each is the same real-world event. A score of 0.5 or more creates a review item (`NEEDS_REVIEW`), and 0.8 or more marks it as a likely duplicate (`DUPLICATE_JOURNAL`).
 5. If matches are found, `ReviewItem` entries are created for user review.
 6. The user resolves matches through the existing review queue UI (merge, dismiss, or keep separate).
 
@@ -272,7 +272,7 @@ A hike may be recorded as two Strava activities (e.g. multi-day trip, recording 
 
 #### Merge with Google Calendar events
 
-A Strava activity may correspond to a Google Calendar event that was already imported as an EVENT journal (e.g. "Saturday Bushwalk"). The match detector will identify the overlap via title similarity and date range. When the user merges them:
+A Strava activity may correspond to a Google Calendar event that was already imported as an EVENT journal (e.g. "Saturday Bushwalk"). The match detector will identify the overlap via AI same-event assessment and date range. When the user merges them:
 - The target journal gains FITNESS and activity type data from Strava
 - The Google Calendar external event link is preserved
 - The Strava reference (via `strava_activity_id`) is preserved in fitness data

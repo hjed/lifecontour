@@ -15,10 +15,10 @@ class TestGeminiModels:
 
         assert settings.gemini_summary_model == "gemini-3.6-flash"
 
-    def test_similarity_model_defaults_to_flash_lite(self):
+    def test_similarity_model_defaults_to_decision_1(self):
         settings = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
 
-        assert settings.gemini_model == "gemini-3.5-flash-lite"
+        assert settings.gemini_model == "gemini-decision-1"
 
 
 class TestCorsAllowOrigins:
