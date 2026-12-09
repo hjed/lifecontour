@@ -39,7 +39,10 @@ const RENAMED: HistoryResource = {
   },
 };
 
-function renderActions({ readOnly = false }: { readOnly?: boolean } = {}) {
+function renderActions({
+  readOnly = false,
+  list = PACKING,
+}: { readOnly?: boolean; list?: typeof PACKING } = {}) {
   const fetchMock = jest.fn((url: string) =>
     Promise.resolve(
       url.startsWith('/api/task-lists/7/history')
@@ -56,13 +59,14 @@ function renderActions({ readOnly = false }: { readOnly?: boolean } = {}) {
   const actions = (isReadOnly: boolean) => (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <TaskListActions list={PACKING} readOnly={isReadOnly} />
+        <TaskListActions list={list} readOnly={isReadOnly} />
       </TooltipProvider>
     </QueryClientProvider>
   );
   const { rerender } = render(actions(readOnly));
   const becomeReadOnly = () => rerender(actions(true));
-  return { user, fetchMock, becomeReadOnly };
+  const becomeEditable = () => rerender(actions(false));
+  return { user, fetchMock, becomeReadOnly, becomeEditable };
 }
 
 const trigger = () => screen.getByRole('button', { name: 'List actions' });
@@ -77,7 +81,7 @@ async function choose(
 }
 
 describe('TaskListActions', () => {
-  it('offers Rename, Change icon, Archive, Delete… and History from a menu named List actions', async () => {
+  it('offers Rename, Change icon, Link to a journal…, Archive, Delete… and History from a menu named List actions', async () => {
     const { user } = renderActions();
 
     expect(trigger()).toHaveAttribute('aria-haspopup', 'menu');
@@ -85,7 +89,14 @@ describe('TaskListActions', () => {
 
     expect(
       screen.getAllByRole('menuitem').map(item => item.textContent?.trim())
-    ).toEqual(['Rename', 'Change icon', 'Archive', 'Delete…', 'History']);
+    ).toEqual([
+      'Rename',
+      'Change icon',
+      'Link to a journal…',
+      'Archive',
+      'Delete…',
+      'History',
+    ]);
   });
 
   async function openDelete(user: ReturnType<typeof userEvent.setup>) {
@@ -127,6 +138,9 @@ describe('TaskListActions', () => {
     expect(
       screen.getAllByRole('menuitem').map(item => item.textContent?.trim())
     ).toEqual(['History']);
+    expect(
+      screen.queryByRole('button', { name: 'Link to a journal' })
+    ).not.toBeInTheDocument();
   });
 
   it('opens the list’s own history, worded as a list’s', async () => {
@@ -218,6 +232,19 @@ describe('TaskListActions', () => {
     await waitFor(() => expect(trigger()).toHaveFocus());
   });
 
+  it('does not reopen the form when the list is unarchived again', async () => {
+    const { user, becomeReadOnly, becomeEditable } = renderActions();
+
+    await choose(user, 'Rename');
+    becomeReadOnly();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    becomeEditable();
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('gives focus back to List actions after a save', async () => {
     const { user, fetchMock } = renderActions();
 
@@ -230,5 +257,94 @@ describe('TaskListActions', () => {
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(trigger()).toHaveFocus();
+  });
+
+  describe('the journal link', () => {
+    const LINKED = createMockTaskList({
+      name: 'Packing',
+      associated_journal_id: 12,
+      associated_journal: {
+        id: 12,
+        title: 'Club meeting',
+        date: '2026-11-18',
+        cancelled: false,
+      },
+    });
+
+    it('offers Change journal once the list is linked, beside the menu and in it', async () => {
+      const { user } = renderActions({ list: LINKED });
+
+      expect(
+        screen.getByRole('button', { name: 'Change journal' })
+      ).toBeInTheDocument();
+      await user.click(trigger());
+      expect(
+        screen.getByRole('menuitem', { name: 'Change journal…' })
+      ).toBeInTheDocument();
+    });
+
+    it('opens from the header button and gives focus back to it', async () => {
+      const { user } = renderActions();
+      const button = screen.getByRole('button', { name: 'Link to a journal' });
+
+      await user.click(button);
+      await screen.findByRole('dialog', {
+        name: 'Link “Packing” to a journal',
+      });
+      await user.keyboard('{Escape}');
+
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      );
+      expect(button).toHaveFocus();
+    });
+
+    it('opens from the menu and gives focus back to List actions', async () => {
+      const { user } = renderActions();
+
+      await user.click(trigger());
+      await user.click(
+        await screen.findByRole('menuitem', { name: 'Link to a journal…' })
+      );
+      await screen.findByRole('dialog', {
+        name: 'Link “Packing” to a journal',
+      });
+      await user.keyboard('{Escape}');
+
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      );
+      expect(trigger()).toHaveFocus();
+    });
+
+    it('does not reopen the picker when the list is unarchived again', async () => {
+      const { user, becomeReadOnly, becomeEditable } = renderActions();
+
+      await user.click(
+        screen.getByRole('button', { name: 'Link to a journal' })
+      );
+      await screen.findByRole('dialog', {
+        name: 'Link “Packing” to a journal',
+      });
+      becomeReadOnly();
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      );
+      becomeEditable();
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('hands focus to List actions when the list turns read-only under the header button', () => {
+      const { becomeReadOnly } = renderActions();
+      screen.getByRole('button', { name: 'Link to a journal' }).focus();
+
+      becomeReadOnly();
+
+      expect(
+        screen.queryByRole('button', { name: 'Link to a journal' })
+      ).not.toBeInTheDocument();
+      expect(trigger()).toHaveFocus();
+    });
   });
 });

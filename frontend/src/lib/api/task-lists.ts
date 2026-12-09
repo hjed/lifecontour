@@ -81,6 +81,12 @@ export const TASK_LIST_ARCHIVED = 'TASK_LIST_ARCHIVED';
 export const TASK_LIST_CHANGED = 'TASK_LIST_CHANGED';
 
 /**
+ * The journal chosen for the list does not exist, or is not the user's. The
+ * error's `meta.field` is `associated_journal_id`, for the form to mark.
+ */
+export const TASK_LIST_JOURNAL_NOT_FOUND = 'TASK_LIST_JOURNAL_NOT_FOUND';
+
+/**
  * The key every list move carries. Its count of pending moves is how a move's
  * answer knows a newer move has been made since, and must not be applied over
  * it.
@@ -193,6 +199,7 @@ async function updateTaskList({
   listId,
   name,
   icon,
+  associated_journal_id,
 }: TaskListUpdateInput): Promise<TaskListResponse> {
   const response = await fetch(API_ENDPOINTS.TASK_LISTS.BY_ID(listId), {
     method: 'PATCH',
@@ -208,6 +215,9 @@ async function updateTaskList({
         attributes: {
           ...(name !== undefined ? { name } : {}),
           ...(icon !== undefined ? { icon } : {}),
+          ...(associated_journal_id !== undefined
+            ? { associated_journal_id }
+            : {}),
         },
       },
     }),
@@ -309,6 +319,9 @@ const listWriteScope = (listId: string) => `task-list:${listId}`;
  * answer is stored, and if writes overlapped the last to settle re-reads the
  * list — answer order cannot say which committed last (`move-sequence.ts`).
  * A lone write stores its answer with no re-read.
+ *
+ * A refusal re-reads the list and the listings: the list may since have been
+ * archived, changed or deleted, and the page should say so.
  */
 function listWriteCallbacks<TVariables>(
   queryClient: QueryClient,
@@ -338,15 +351,39 @@ function listWriteCallbacks<TVariables>(
       void refreshList(queryClient, listId);
       toast.success(wording);
     },
-    onError: reportFailure,
+    onError: reportListWriteFailure,
     onSettled: (
       _answer: TaskListResponse | undefined,
-      _error: Error | null,
+      error: Error | null,
       variables: TVariables
     ) => {
-      settleListWrite(queryClient, listIdOf(variables));
+      const listId = listIdOf(variables);
+      const detailReread = settleListWrite(queryClient, listId);
+      if (!isRefusal(error)) return;
+      void invalidateAfterMutation(
+        queryClient,
+        ...listChangeFilters(listId),
+        ...(detailReread ? [] : [{ queryKey: taskListKeys.detail(listId) }])
+      );
     },
   };
+}
+
+/** The server turned the write away (a 4xx), rather than failing to answer. */
+function isRefusal(error: Error | null): boolean {
+  return (
+    error instanceof TaskApiError && error.status >= 400 && error.status < 500
+  );
+}
+
+/** A refused missing journal is marked on the form's field, so it has no toast. */
+function reportListWriteFailure(error: Error): void {
+  if (
+    error instanceof TaskApiError &&
+    error.code === TASK_LIST_JOURNAL_NOT_FOUND
+  )
+    return;
+  reportFailure(error);
 }
 
 /**
@@ -500,7 +537,7 @@ export function useCreateTaskList() {
   });
 }
 
-/** Renames a list, sets or clears its icon, or both. */
+/** Renames a list, sets or clears its icon or its journal, or several at once. */
 export function useUpdateTaskList() {
   const queryClient = useQueryClient();
 

@@ -5175,15 +5175,32 @@ UI.
 - *ITER21-007 Phase 8:* a create with an association should take the journal through the same
   owner-scoped `FOR KEY SHARE` read before it writes the list.
 
-#### Phase 4: List page and `/tasks` card: associate and link 🚧 IN PROGRESS
+#### Phase 4: List page and `/tasks` card: associate and link ✅ COMPLETE
 
 **Prerequisites:** Phase 3, ITER21-002 Phase 7.
 **Estimated diff:** ~150 production → **~750 tracked** · **Planned:** ~2,270 tracked (buffered), as
-a four-PR stack: the backend ref on REST and MCP, the header link, the cards and sidebar, then the
-dialog and its actions.
-**Status:** In progress. Layer 1 (backend `associated_journal`), layer 2 (the header's journal
-link, and journal and timezone writes refreshing lists) and layer 3 (the `/tasks` card link, the
-phone row's note and the sidebar's second line) are implemented.
+a four-PR stack · **Actual:** ~3,340 changed lines across the stack: backend ref ~1,000, header link
+588, cards and sidebar 582, dialog and actions ~1,170. Most of the growth over the iteration
+estimate is the backend ref and MCP parity (the planning decision below) and per-case tests.
+**Status:** Complete.
+
+**What landed:**
+
+- **Backend.** `resolve_journal_refs` (extracted from the task read) resolves a list's journal;
+  `TaskListView` pairs a list with it, and `TaskListSummary` wraps a view. Every task-list answer on
+  REST and MCP (get, listing, create, update, move, archive, unarchive, `list_task_list_tasks`)
+  carries `associated_journal: {id, title, date, cancelled} | null`, resolved after the write commits.
+- **List page.** The header links the journal under its summary (`JournalRefLink`), or says "Not
+  linked to a journal" from `sm` up; an archived list keeps its link. *Link to a journal* (*Change
+  journal* once linked) is a header button from `sm` up and a `…` menu item at every width, opening
+  `TaskListJournalDialog`: the all-journals search dated in the user's zone, *Remove link*, a lock
+  while the write is out, `TASK_LIST_JOURNAL_NOT_FOUND` on the field, and `TASK_LIST_ARCHIVED`
+  closing it. Every list write re-reads the list and listings after a 4xx refusal.
+- **`/tasks` and sidebar.** The desktop card links the journal; the phone row's note names it
+  (`journalRefWording`); the sidebar entry gains a second line and the description "{journal}, N
+  open". The sidebar is desktop-only, so phones see the journal on the overview row.
+- **Freshness.** Journal writes (update, field, adopt, delete, merge, series merge, review-item
+  auto-merge) and the timezone write invalidate tasks and lists together (`journalRefReaders()`).
 
 **Decisions:**
 
@@ -5192,10 +5209,25 @@ phone row's note and the sidebar's second line) are implemented.
   {id, title, date, cancelled} | null`, resolved by the same function as a task's `due_journal`
   (`resolve_journal_refs`), so the first day is in the owner's timezone and no client re-reads the
   journal. `associated_journal_id` stays as the PATCH input.
+- **Any of the user's journals can be linked**, past, future or cancelled, through the all-journals
+  search; the desktop overview artboard's date range is drawn as the first day, as task refs give it.
+- **Not done:** skipping the timezone read when no list in a read is linked (review nit). Task reads
+  pay the same lookup; left for a later read-path pass.
+
+**Tests:** backend unit (resolver wiring, schemas, MCP fields) and integration (Sydney local day,
+cancelled event, journal delete → `null`, merge → survivor, every write response, MCP reads);
+Jest (cache freshness for the eight writes, `JournalRefLink`, header, page, cards, sidebar,
+combobox `formatDate`, the dialog's 11 cases, actions); Playwright "List journal link" (header link,
+archived, `/tasks` card and sidebar, phone note, link, change and remove, phone menu with 44px
+targets) on Firefox and Mobile Chrome.
+
+**Notes for later phases:** Phases 5–6 and ITER21-008 can read `associated_journal` from any list
+answer; Phase 6's Lists card can reuse `JournalRefLink` and `TaskListJournalDialog`'s update path,
+and Phase 8's row can reuse `journalRefWording`.
 
 **Acceptance Criteria:**
 
-- [ ] Header action with the journal picker; links to the journal.
+- [x] Header action with the journal picker; links to the journal.
 
 #### Phase 5: A journal's lists
 
