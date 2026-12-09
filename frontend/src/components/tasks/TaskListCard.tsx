@@ -9,6 +9,7 @@ import { useRowFocusHandOff } from '@/hooks/useRowFocusHandOff';
 import { TASK_LIST_PREVIEW_SIZE } from '@/lib/task-display';
 import type { TaskListSummaryResource } from '@/types/task-lists';
 import type { ListTaskReadResource } from '@/types/tasks';
+import { JournalRefLink } from './JournalRefLink';
 import { TaskIconGlyph } from './TaskIconGlyph';
 import { TaskRow } from './TaskRow';
 import { useTaskListCardRows } from './useTaskListCardRows';
@@ -107,7 +108,7 @@ export function TaskListCard({ list }: TaskListCardProps) {
   const rows = useTaskListCardRows(list);
   const headingId = useId();
   const nameLink = useRef<HTMLAnchorElement>(null);
-  const { name, icon } = list.attributes;
+  const { name, icon, associated_journal } = list.attributes;
 
   return (
     <article
@@ -146,6 +147,12 @@ export function TaskListCard({ list }: TaskListCardProps) {
           </Badge>
         )}
       </div>
+      {associated_journal && rows.state !== 'gone' && (
+        <JournalRefLink
+          journal={associated_journal}
+          testId='task-list-card-journal'
+        />
+      )}
       {rows.state === 'loading' && <TaskListCardLoading name={name} />}
       {rows.state === 'failed' && (
         <p className='text-muted-foreground text-sm'>

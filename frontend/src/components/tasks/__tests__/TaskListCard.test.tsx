@@ -158,6 +158,39 @@ describe('TaskListCard', () => {
     expect(screen.getByTestId('task-list-card-icon')).toBeInTheDocument();
   });
 
+  it('links its journal under its name', async () => {
+    answerTasks(...tasks(1));
+    renderCard(
+      createMockTaskListSummary({
+        id: '7',
+        name: 'House',
+        associated_journal_id: 12,
+        associated_journal: {
+          id: 12,
+          title: 'Club meeting',
+          date: '2026-11-18',
+          cancelled: false,
+        },
+      })
+    );
+
+    const journal = await within(card()).findByRole('link', {
+      name: 'Club meeting · Wed 18 Nov',
+    });
+    expect(journal).toHaveAttribute('href', '/journals/12');
+    expect(journal).toHaveAttribute('data-testid', 'task-list-card-journal');
+  });
+
+  it('draws no journal line for a list without one', async () => {
+    answerTasks(...tasks(1));
+    renderCard();
+
+    expect(await screen.findByRole('checkbox')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('task-list-card-journal')
+    ).not.toBeInTheDocument();
+  });
+
   it('draws no icon tile for a list without an icon', async () => {
     answerTasks(...tasks(1));
     renderCard(createMockTaskListSummary({ id: '7', name: 'House' }));

@@ -197,7 +197,8 @@ through the session request the provider makes on mount, so the harness stubs
 It also answers the sidebar's task-lists listing
 (`/api/task-lists?archived=active`) with the four lists the canvas's _Sidebar
 with Tasks section_ artboard draws, so the `DesktopSidebar` card shows a
-populated Tasks section. Everything else falls
+populated Tasks section. _Meeting prep_ is linked to a journal ("Club meeting ·
+Wed 18 Nov"), so the card shows the entry's second line. Everything else falls
 through to the real `fetch`.
 
 ## Authoring preview cards — accumulated technique

@@ -130,6 +130,14 @@ function listBreadcrumb(page: Page) {
   return page.getByRole('navigation', { name: 'Breadcrumb' });
 }
 
+/** `TaskRow`'s short date, "Sat 5 Dec", for a UTC calendar date. */
+function shortWeekdayDate(isoDate: string): string {
+  const date = new Date(`${isoDate}T12:00:00Z`);
+  const part = (option: Intl.DateTimeFormatOptions) =>
+    date.toLocaleDateString('en-US', { ...option, timeZone: 'UTC' });
+  return `${part({ weekday: 'short' })} ${date.getUTCDate()} ${part({ month: 'short' })}`;
+}
+
 test.describe('Task list page', () => {
   test('names the list in its header and breadcrumb', async ({
     authenticatedPage: page,
@@ -1045,14 +1053,6 @@ test.describe('List history', () => {
 test.describe('Tasks overview', () => {
   /** The calendar date `days` from today, as the backend judges days: UTC. */
   const utcIsoDate = (days: number) => utcDayOffset(days).slice(0, 10);
-
-  /** `TaskRow`'s short date, "Sat 5 Dec", for a UTC calendar date. */
-  const shortWeekdayDate = (isoDate: string) => {
-    const date = new Date(`${isoDate}T12:00:00Z`);
-    const part = (option: Intl.DateTimeFormatOptions) =>
-      date.toLocaleDateString('en-US', { ...option, timeZone: 'UTC' });
-    return `${part({ weekday: 'short' })} ${date.getUTCDate()} ${part({ month: 'short' })}`;
-  };
 
   test.describe('on a desktop', () => {
     test.use({ viewport: { width: 1280, height: 800 } });
@@ -2809,5 +2809,73 @@ test.describe('List journal link', () => {
     );
     const menu = await openListActions(page);
     await expect(menu.getByRole('menuitem')).toHaveText(['History']);
+  });
+
+  test.describe('on the overview from a desktop', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test("links the journal from the list's card, and the sidebar notes it", async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Meeting prep'));
+      const meeting = await data.createFutureJournal({
+        title: 'Club meeting',
+        daysAhead: 3,
+      });
+      await data.linkTaskListToJournal(list.id, meeting.id);
+      const day = journalDay(meeting.event_date_range.start);
+
+      await gotoTasksOverview(page);
+
+      const wording = `${meeting.title} · ${shortWeekdayDate(day)}`;
+      const card = listCard(page, list.id);
+      await waitForCardsReady(page, card);
+      const link = card.getByTestId('task-list-card-journal');
+      await expect(link).toHaveText(wording);
+      const sidebar = desktopSidebar(page);
+      await waitForSidebarSettled(sidebar);
+      const entry = sidebarListLink(sidebarTasksSection(sidebar), list.name);
+      await expect(entry.getByTestId('sidebar-task-list-journal')).toHaveText(
+        wording
+      );
+      await expect(entry).toHaveAccessibleDescription(`${wording}, 0 open`);
+      await link.click();
+      await expect(page).toHaveURL(new RegExp(`/journals/${meeting.id}$`));
+    });
+  });
+
+  test.describe('on the overview from a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test("notes the journal on the list's row", async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const list = await data.createTaskList(unique('Hut trip'));
+      await data.createListTask({
+        taskListId: list.id,
+        text: unique('Pack the stove'),
+      });
+      const trip = await data.createFutureJournal({
+        title: 'Feathertop hut trip',
+        daysAhead: 5,
+      });
+      await data.linkTaskListToJournal(list.id, trip.id);
+      const day = journalDay(trip.event_date_range.start);
+
+      await gotoTasksOverview(page);
+
+      const row = listLinkCard(page, list.id);
+      await waitForCardsReady(page, row);
+      await expect(
+        row.getByText(`${trip.title} · ${shortWeekdayDate(day)}`)
+      ).toBeVisible();
+      await expectNoHorizontalScroll(page);
+    });
   });
 });

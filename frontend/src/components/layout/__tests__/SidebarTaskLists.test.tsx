@@ -88,6 +88,39 @@ describe('SidebarTaskLists', () => {
     expect(groceries).toHaveTextContent('Groceries0');
   });
 
+  it('shows a linked journal as a second line, described before the count', async () => {
+    answerListing(
+      listing(
+        createMockTaskListSummary({
+          id: '3',
+          name: 'Meeting prep',
+          open_task_count: 3,
+          associated_journal_id: 12,
+          associated_journal: {
+            id: 12,
+            title: 'Club meeting',
+            date: '2026-11-18',
+            cancelled: false,
+          },
+        }),
+        HOUSE
+      )
+    );
+    renderLists();
+
+    const meeting = await screen.findByRole('link', { name: 'Meeting prep' });
+    expect(meeting).toHaveAccessibleDescription(
+      'Club meeting · Wed 18 Nov, 3 open'
+    );
+    expect(
+      within(meeting).getByTestId('sidebar-task-list-journal')
+    ).toHaveTextContent('Club meeting · Wed 18 Nov');
+    const house = screen.getByRole('link', { name: 'House' });
+    expect(
+      within(house).queryByTestId('sidebar-task-list-journal')
+    ).not.toBeInTheDocument();
+  });
+
   it("draws a list's icon as decoration, and keeps a blank slot without one", async () => {
     answerListing(listing(HOUSE, GROCERIES));
     renderLists();
