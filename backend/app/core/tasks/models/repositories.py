@@ -792,6 +792,29 @@ class TaskRepository(ABC):
             ``.get(task_list_id, 0)``.
         """
 
+    @abstractmethod
+    async def find_open_tasks_on_lists(
+        self, task_list_ids: Sequence[int], user_id: str
+    ) -> dict[int, list[Task]]:
+        """Several lists' not-done tasks in one statement, keyed by list id.
+
+        For a journal's page, which shows every list it holds at once. Each
+        list's tasks come in ``(position, id)`` order and are owner-scoped as in
+        :meth:`find_open_tasks_on_list`. An empty ``task_list_ids`` reads
+        nothing, and a list with no open task is absent.
+        """
+
+    @abstractmethod
+    async def count_closed_tasks_by_list(
+        self, task_list_ids: Sequence[int], user_id: str
+    ) -> dict[int, int]:
+        """How many done and cancelled tasks each of these lists holds.
+
+        One statement, owner-scoped as in :meth:`find_closed_tasks_on_list`.
+        As in :meth:`count_open_tasks_by_list`, lists with none are absent and
+        an empty ``task_list_ids`` reads nothing.
+        """
+
 
 class TaskAnchorRepository(ABC):
     """The tasks a journal anchors, for the journal domain's two anchor rules.
@@ -1141,6 +1164,18 @@ class TaskListRepository(ABC):
         For a read surface labelling a page of tasks with their lists. Archived
         lists are included — a task on one still reads. An id that does not
         exist, or is another user's list, is simply absent.
+        """
+
+    @abstractmethod
+    async def find_associated_with_journal(
+        self, journal_id: int, user_id: str
+    ) -> list[TaskList]:
+        """The user's lists associated with a journal, archived ones included.
+
+        For that journal's page: active lists first, then archived ones, each in
+        the user's order, ``(position, id)``. Another user's journal, or one
+        holding no list of the user's, reads as empty; callers check the journal
+        themselves to tell the two apart.
         """
 
     @abstractmethod

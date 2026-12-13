@@ -1267,6 +1267,122 @@ class TestCountOpenTasksByList:
         assert await repo.count_open_tasks_by_list([], USER_ID) == {}
 
 
+@pytest.mark.integration
+class TestFindOpenTasksOnLists:
+    """Several lists' open tasks in one read, each list in the manual order."""
+
+    async def test_open_tasks_are_grouped_per_list_in_position_then_id_order(
+        self, async_connection: AsyncConnection, repo: SqlTaskRepository, list_id: int
+    ) -> None:
+        other_list = await _list_id(async_connection, "Shopping")
+        last = await create_list_task(
+            async_connection, task_list_id=list_id, position=4
+        )
+        tie_first = await create_list_task(
+            async_connection, task_list_id=list_id, position=1
+        )
+        tie_second = await create_list_task(
+            async_connection, task_list_id=list_id, position=1
+        )
+        milk = await create_list_task(async_connection, task_list_id=other_list)
+
+        found = await repo.find_open_tasks_on_lists([list_id, other_list], USER_ID)
+
+        assert {key: [task.id for task in tasks] for key, tasks in found.items()} == {
+            list_id: [tie_first, tie_second, last],
+            other_list: [milk],
+        }
+
+    async def test_closed_tasks_are_not_read_and_a_list_without_open_ones_is_absent(
+        self, async_connection: AsyncConnection, repo: SqlTaskRepository, list_id: int
+    ) -> None:
+        closed_list = await _list_id(async_connection, "Done already")
+        open_id = await create_list_task(async_connection, task_list_id=list_id)
+        for status in (TaskStatus.DONE, TaskStatus.CANCELLED):
+            await create_list_task(
+                async_connection, task_list_id=list_id, position=1, status=status
+            )
+            await create_list_task(
+                async_connection, task_list_id=closed_list, status=status
+            )
+
+        found = await repo.find_open_tasks_on_lists([list_id, closed_list], USER_ID)
+
+        assert {key: [task.id for task in tasks] for key, tasks in found.items()} == {
+            list_id: [open_id]
+        }
+
+    async def test_other_owners_rows_are_not_read(
+        self, async_connection: AsyncConnection, repo: SqlTaskRepository, list_id: int
+    ) -> None:
+        their_list = await _list_id(async_connection, "Theirs", user_id=OTHER_USER_ID)
+        await create_list_task(
+            async_connection, task_list_id=their_list, user_id=OTHER_USER_ID
+        )
+        await create_list_task(
+            async_connection, task_list_id=list_id, user_id=OTHER_USER_ID
+        )
+        await create_list_task(async_connection, task_list_id=their_list)
+
+        assert await repo.find_open_tasks_on_lists([list_id, their_list], USER_ID) == {}
+
+    async def test_no_lists_read_nothing(self, repo: SqlTaskRepository) -> None:
+        assert await repo.find_open_tasks_on_lists([], USER_ID) == {}
+
+
+@pytest.mark.integration
+class TestCountClosedTasksByList:
+    """Done and cancelled task counts for several lists in one read."""
+
+    async def test_closed_tasks_are_counted_per_list(
+        self, async_connection: AsyncConnection, repo: SqlTaskRepository, list_id: int
+    ) -> None:
+        other_list = await _list_id(async_connection, "Shopping")
+        open_only = await _list_id(async_connection, "Still to do")
+        for status in (TaskStatus.DONE, TaskStatus.CANCELLED, TaskStatus.DONE):
+            await create_list_task(
+                async_connection, task_list_id=list_id, status=status
+            )
+        await create_list_task(async_connection, task_list_id=list_id)
+        await create_list_task(
+            async_connection, task_list_id=other_list, status=TaskStatus.CANCELLED
+        )
+        await create_list_task(async_connection, task_list_id=open_only)
+
+        counts = await repo.count_closed_tasks_by_list(
+            [list_id, other_list, open_only], USER_ID
+        )
+
+        assert counts == {list_id: 3, other_list: 1}
+
+    async def test_other_owners_rows_are_not_counted(
+        self, async_connection: AsyncConnection, repo: SqlTaskRepository, list_id: int
+    ) -> None:
+        their_list = await _list_id(async_connection, "Theirs", user_id=OTHER_USER_ID)
+        await create_list_task(
+            async_connection,
+            task_list_id=their_list,
+            status=TaskStatus.DONE,
+            user_id=OTHER_USER_ID,
+        )
+        await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            status=TaskStatus.DONE,
+            user_id=OTHER_USER_ID,
+        )
+        await create_list_task(
+            async_connection, task_list_id=their_list, status=TaskStatus.DONE
+        )
+
+        assert (
+            await repo.count_closed_tasks_by_list([list_id, their_list], USER_ID) == {}
+        )
+
+    async def test_no_lists_count_nothing(self, repo: SqlTaskRepository) -> None:
+        assert await repo.count_closed_tasks_by_list([], USER_ID) == {}
+
+
 # --- Concurrency -------------------------------------------------------------
 
 

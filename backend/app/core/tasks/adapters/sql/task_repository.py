@@ -366,6 +366,31 @@ _COUNT_OPEN_BY_LIST = text(
 ).bindparams(status=TaskStatus.NOT_DONE.value)
 
 
+_OPEN_TASKS_ON_LISTS = text(
+    f"""
+    SELECT {_TASK_COLUMNS}
+    FROM tasks
+    WHERE task_list_id = ANY(CAST(:ids AS integer[]))
+      AND user_id = :user_id
+      AND {_ON_OWN_LIST}
+      AND status = :status
+    ORDER BY task_list_id, position, id
+    """
+).bindparams(status=TaskStatus.NOT_DONE.value)
+
+_COUNT_CLOSED_BY_LIST = text(
+    f"""
+    SELECT task_list_id, COUNT(*) AS closed_count
+    FROM tasks
+    WHERE task_list_id = ANY(CAST(:ids AS integer[]))
+      AND user_id = :user_id
+      AND {_ON_OWN_LIST}
+      AND closed_at IS NOT NULL
+    GROUP BY task_list_id
+    """
+)
+
+
 def _row_to_task(row: Any) -> Task:
     """Map a ``tasks`` row to a :class:`Task` entity."""
     return Task(
@@ -1103,6 +1128,35 @@ class SqlTaskRepository(TaskRepository):
             {"ids": list(dict.fromkeys(task_list_ids)), "user_id": user_id},
         )
         return {int(row.task_list_id): int(row.open_count) for row in result}
+
+    async def find_open_tasks_on_lists(
+        self, task_list_ids: Sequence[int], user_id: str
+    ) -> dict[int, list[Task]]:
+        """Several lists' not-done tasks, keyed by list, each in manual order."""
+        if not task_list_ids:
+            return {}
+
+        result = await self.conn.execute(
+            _OPEN_TASKS_ON_LISTS,
+            {"ids": list(dict.fromkeys(task_list_ids)), "user_id": user_id},
+        )
+        by_list: dict[int, list[Task]] = {}
+        for row in result.fetchall():
+            by_list.setdefault(int(row.task_list_id), []).append(_row_to_task(row))
+        return by_list
+
+    async def count_closed_tasks_by_list(
+        self, task_list_ids: Sequence[int], user_id: str
+    ) -> dict[int, int]:
+        """How many closed tasks each list holds; lists with none are absent."""
+        if not task_list_ids:
+            return {}
+
+        result = await self.conn.execute(
+            _COUNT_CLOSED_BY_LIST,
+            {"ids": list(dict.fromkeys(task_list_ids)), "user_id": user_id},
+        )
+        return {int(row.task_list_id): int(row.closed_count) for row in result}
 
     async def _share_list(self, task_list_id: int, user_id: str) -> None:
         """Share-lock one of the user's lists — a reorder's or a removal's first lock."""
