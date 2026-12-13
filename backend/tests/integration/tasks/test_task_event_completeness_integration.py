@@ -925,6 +925,10 @@ PORT_READ_METHODS = frozenset(
         # The journal delete preview's count (ITER21-001 Phase 16): how many
         # list tasks a delete would detach. A count, so nothing to announce.
         "count_list_tasks_linked_to_journal",
+        # A journal page's lists: every list's open tasks and closed counts in
+        # one statement each. Current rows only, no write, no event.
+        "find_open_tasks_on_lists",
+        "count_closed_tasks_by_list",
     }
 )
 

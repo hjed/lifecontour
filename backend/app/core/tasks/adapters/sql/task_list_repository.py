@@ -209,6 +209,17 @@ _FIND_BY_IDS = text(
     """
 )
 
+# Served by ``ix_task_lists_associated_journal_id``'s partial index; archived
+# lists sort below the active ones, as the journal page draws them.
+_FIND_ASSOCIATED_WITH_JOURNAL = text(
+    f"""
+    SELECT {_TASK_LIST_COLUMNS}
+    FROM task_lists
+    WHERE associated_journal_id = :journal_id AND user_id = :user_id
+    ORDER BY (archived_at IS NOT NULL), position, id
+    """
+)
+
 # Both owners are checked: a task row naming another owner's list must not
 # reveal that list's name.
 _FIND_FOR_TASKS = text(
@@ -353,6 +364,16 @@ class SqlTaskListRepository(TaskListRepository):
         return {
             task_list.id: task_list for task_list in found if task_list.id is not None
         }
+
+    async def find_associated_with_journal(
+        self, journal_id: int, user_id: str
+    ) -> list[TaskList]:
+        """The user's lists on a journal, active before archived."""
+        result = await self.conn.execute(
+            _FIND_ASSOCIATED_WITH_JOURNAL,
+            {"journal_id": journal_id, "user_id": user_id},
+        )
+        return [_row_to_task_list(row) for row in result.fetchall()]
 
     async def find_for_tasks(
         self, task_ids: Sequence[int], user_id: str

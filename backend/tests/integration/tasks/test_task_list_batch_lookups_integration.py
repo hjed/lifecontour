@@ -1,11 +1,14 @@
-"""Integration tests for the task list repository's two batch lookups.
+"""Integration tests for the task list repository's batch lookups.
 
-Both serve read surfaces that label tasks with their list:
+Two serve read surfaces that label tasks with their list:
 
 - ``find_by_ids`` resolves the lists a page of tasks names, in one statement,
   for the task read model;
 - ``find_for_tasks`` resolves the list each of a page of task ids sits on, for
   a contact's history feed, whose rows carry only a task id.
+
+The third, ``find_associated_with_journal``, reads the lists a journal holds,
+for that journal's page.
 
 Owner scoping is asserted against a second owner's *real* rows, never an absent
 id: a query that forgot its ``user_id`` filter still finds nothing for an id
@@ -14,7 +17,8 @@ that does not exist.
 
 import pytest
 import pytest_asyncio
-from core_shared.models.tasks import TaskIcon
+from core_shared.models.tasks import TaskIcon, TaskList
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
@@ -176,3 +180,99 @@ class TestFindForTasks:
         self, repository: SqlTaskListRepository
     ) -> None:
         assert await repository.find_for_tasks([], USER_ID) == {}
+
+
+async def _set_position(
+    conn: AsyncConnection, task_list: TaskList, position: int
+) -> None:
+    await conn.execute(
+        text("UPDATE task_lists SET position = :position WHERE id = :list_id"),
+        {"position": position, "list_id": task_list.id},
+    )
+
+
+class TestFindAssociatedWithJournal:
+    """The owner's lists on one journal, active before archived, archived included."""
+
+    @pytest_asyncio.fixture
+    async def journal_id(self, async_connection: AsyncConnection) -> int:
+        return await create_journal(SqlJournalRepository(async_connection))
+
+    async def test_active_lists_come_before_archived_each_in_position_then_id_order(
+        self,
+        async_connection: AsyncConnection,
+        repository: SqlTaskListRepository,
+        journal_id: int,
+    ) -> None:
+        archived = await seed_task_list(
+            async_connection,
+            "Old kit",
+            archived_at=ARCHIVED_AT,
+            associated_journal_id=journal_id,
+        )
+        last = await seed_task_list(
+            async_connection, "Last", associated_journal_id=journal_id
+        )
+        tie_first = await seed_task_list(
+            async_connection, "Tie first", associated_journal_id=journal_id
+        )
+        tie_second = await seed_task_list(
+            async_connection, "Tie second", associated_journal_id=journal_id
+        )
+        await _set_position(async_connection, archived, 0)
+        await _set_position(async_connection, last, 5)
+        await _set_position(async_connection, tie_first, 1)
+        await _set_position(async_connection, tie_second, 1)
+
+        found = await repository.find_associated_with_journal(journal_id, USER_ID)
+
+        assert [task_list.id for task_list in found] == [
+            tie_first.id,
+            tie_second.id,
+            last.id,
+            archived.id,
+        ]
+        assert found[-1].is_archived is True
+
+    async def test_another_journals_lists_are_absent(
+        self,
+        async_connection: AsyncConnection,
+        repository: SqlTaskListRepository,
+        journal_id: int,
+    ) -> None:
+        other_journal = await create_journal(
+            SqlJournalRepository(async_connection), days_offset=2
+        )
+        mine = await seed_task_list(
+            async_connection, "Packing", associated_journal_id=journal_id
+        )
+        await seed_task_list(
+            async_connection, "Elsewhere", associated_journal_id=other_journal
+        )
+        await seed_task_list(async_connection, "Unassociated")
+
+        assert await repository.find_associated_with_journal(journal_id, USER_ID) == [
+            mine
+        ]
+
+    async def test_another_owners_list_on_their_journal_is_absent(
+        self, async_connection: AsyncConnection, repository: SqlTaskListRepository
+    ) -> None:
+        their_journal = await create_journal(
+            SqlJournalRepository(async_connection), user_id=OTHER_USER_ID
+        )
+        await seed_task_list(
+            async_connection,
+            "Theirs",
+            user_id=OTHER_USER_ID,
+            associated_journal_id=their_journal,
+        )
+
+        assert (
+            await repository.find_associated_with_journal(their_journal, USER_ID) == []
+        )
+
+    async def test_a_journal_without_lists_finds_nothing(
+        self, repository: SqlTaskListRepository, journal_id: int
+    ) -> None:
+        assert await repository.find_associated_with_journal(journal_id, USER_ID) == []
