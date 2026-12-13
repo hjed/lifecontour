@@ -934,7 +934,8 @@ owner-checked; reads check it with an `EXISTS` on `task_lists`.
 Migration `0150` gives a task an optional **recurrence setting** and, on a copy, the task it came
 from (spec *Recurring Tasks*). NULL `recurrence_mode` means the task does not recur. The interval is
 kept as a count and a unit, as entered ("2 weeks"): a PostgreSQL `interval` would normalise it, and
-month and year steps need the domain's month-end rule.
+month and year steps need the domain's
+[month-end rule](domain-architecture.md#recurrence-intervals).
 
 | Constraint | Expression | Rule |
 |---|---|---|

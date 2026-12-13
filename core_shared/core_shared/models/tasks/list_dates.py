@@ -34,24 +34,13 @@ import datetime
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from .calendar_day import require_calendar_day
 from .exceptions import TaskDueDateInPastError
 from .lapse import LapseReason, derive_lapse_reason
 from .task_status import TaskStatus
 
 if TYPE_CHECKING:
     from .entities import Task
-
-
-def _require_day(name: str, value: object) -> None:
-    """Refuse anything but a calendar date, ``datetime`` included.
-
-    ``datetime`` subclasses ``date``, so it is refused by name, as
-    ``Task._validate_due_date`` does: an instant here means a caller skipped
-    converting into the user's timezone, and comparing it with a ``date`` would
-    raise anyway — later, and further from the mistake.
-    """
-    if isinstance(value, datetime.datetime) or not isinstance(value, datetime.date):
-        raise TypeError(f"{name} must be a calendar date, got {value!r}")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -72,8 +61,8 @@ class DueJournalDays:
 
     def __post_init__(self) -> None:
         """Refuse instants, and a span that ends before it starts."""
-        _require_day("first_day", self.first_day)
-        _require_day("last_day", self.last_day)
+        require_calendar_day("first_day", self.first_day)
+        require_calendar_day("last_day", self.last_day)
         if self.last_day < self.first_day:
             raise ValueError(
                 f"last_day {self.last_day} must not precede first_day {self.first_day}"
@@ -134,7 +123,7 @@ def list_task_due(
     if due_date is not None and due_journal is not None:
         raise ValueError("A task cannot have both a due date and a due journal")
     if due_date is not None:
-        _require_day("due_date", due_date)
+        require_calendar_day("due_date", due_date)
         return ListTaskDue(day=due_date, overdue_after=due_date)
     if due_journal is None or due_journal.cancelled:
         return None
@@ -166,8 +155,8 @@ def is_due_date_allowed(due_date: datetime.date, today: datetime.date) -> bool:
     Raises:
         TypeError: Either argument is not a calendar date.
     """
-    _require_day("due_date", due_date)
-    _require_day("today", today)
+    require_calendar_day("due_date", due_date)
+    require_calendar_day("today", today)
     return due_date >= today
 
 

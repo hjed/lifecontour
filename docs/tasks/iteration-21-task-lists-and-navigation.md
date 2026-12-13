@@ -5367,14 +5367,58 @@ pre-existing MeiliSearch skips) and pre-commit.
   `recurrence_of_task_id`, which forgets a deleted original.
 - *ITER21-007 Phase 15:* invariant 6's ordinary-list half is still to add.
 
-#### Phase 2: Interval arithmetic and the suggested interval
+#### Phase 2: Interval arithmetic and the suggested interval ✅ DONE
 
+**Status:** ✅ Done — one PR.
 **Prerequisites:** Phase 1.
-**Estimated diff:** ~90 production → **~540 tracked** (×6)
+**Estimated diff:** ~90 production → **~540 tracked** (×6) · **Actual:** ~120 production →
+**~330 tracked** (330 insertions + deletions: production 117 — `task_recurrence.py` 72,
+`calendar_day.py` 21, `list_dates.py` 23 moved out; tests 139; docs 77). Under the plan's ~360
+buffered: the round-trip sweep was replaced by one example per rule.
 
 **Acceptance Criteria:**
 
-- [ ] Days, weeks, months, years including month ends; suggestion from the creation → due gap.
+- [x] Days, weeks, months, years including month ends; suggestion from the creation → due gap.
+
+**Delivered:**
+- `RecurrenceInterval.after(day)`: the day a copy completed on `day` is due. Days and weeks step by
+  `timedelta`; a month step keeps the day of the month or ends a month too short for it (31 Jan + 1
+  month = end of February), and a year is twelve months (29 Feb + 1 year = 28 Feb). Stdlib
+  `calendar.monthrange`, no new dependency.
+- `RecurrenceInterval.suggested_between(created_on, due_on)`: the gap in the largest unit whose step
+  from `created_on` lands exactly on `due_on` — years, months, weeks, days (1 Nov → 15 Nov = 2 weeks;
+  1 Feb → 1 Mar = 1 month). `None` when the task is not due after its creation day.
+- `calendar_day.require_calendar_day`: `list_dates._require_day` moved and made public; both methods
+  refuse a `datetime` through it. The month-end rule is documented in
+  [Domain Architecture → Recurrence intervals](../architecture/domain-architecture.md#recurrence-intervals).
+  No REST, MCP, event, schema or UI change; nothing calls either method yet.
+
+**Tests:** unit `tests/unit/tasks/test_task_recurrence.py` — `TestIntervalAfter` (each unit; month
+ends incl. leap Februaries, 30-day months, year crossings; years from a leap day; instant refused),
+`TestSuggestedInterval` (one example per rule: weeks, days, months over weeks, 29/30/31 Jan → 28 Feb,
+past the month end, no end-of-month anchor, months over a year, years, leap day; each example
+re-dated by `after` to its due day; same day and before creation → `None`; instant refused). The
+moved guard stays covered by `test_list_task_dates*.py`. No integration or E2E: pure logic, no
+surface.
+
+**Decisions (recorded during implementation):**
+- **Methods on the value object**, not a separate module.
+- **Exact suggestion, largest unit wins**, never rounded: the pre-fill re-dates the task to the day
+  the user chose. Only the calendar month difference can land a month step on the due day, so the
+  month check is a single comparison.
+- **No overflow handling.** `after` is only called with today's completion day; Python's own error
+  past `date.max` stands as a programming error until Phase 8 bounds the count.
+
+**Notes for later phases:**
+- *Phase 3:* date an interval copy with `recurrence.interval.after(completion day in the user's
+  timezone)` (`today_in`). With a count ≥ 1 the result is after today, so it passes
+  `ensure_due_date_allowed`.
+- *Phase 8:* bound the interval count on REST and MCP so `after(today)` cannot pass `date.max`
+  (e.g. ≤ 1,000 of any unit). Expose the suggestion — `RecurrenceInterval.suggested_between(local
+  creation day, task.due().day)`, the creation day through `local_date(created_at, tz)` — on the task
+  read model and its REST/MCP serialisations, so Phase 9 does not restate the rule in TypeScript.
+  `due().day` counts a due journal's first day as well as a due date.
+- *Phase 9:* pre-fill the interval from that field when recurrence is switched on.
 
 #### Phase 3: Completion creates the next copy
 
