@@ -1260,6 +1260,31 @@ Day boundaries are pinned in `tests/unit/tasks/test_list_task_dates_day_boundari
 the rules from UTC instants through `today_in`, `journal_date` and `journal_last_day` in Sydney, New
 York and across a daylight-saving change; the rules alone are in `test_list_task_dates.py`.
 
+### Recurrence intervals
+
+A recurring task in *interval after completion* mode stores its interval as entered — a
+`RecurrenceInterval(count, unit)` of days, weeks, months or years
+([spec](../product-specifications/task-lists-and-navigation-product-specification.md#recurring-tasks))
+— and the value object does its own arithmetic in `core_shared/models/tasks/task_recurrence.py`. Like
+the list-task date rules it is pure and takes calendar days already resolved in the user's timezone;
+both methods refuse a `datetime` through `require_calendar_day` (`calendar_day.py`), the guard the
+list-task date rules share.
+
+- **`interval.after(day)`** — the day a copy completed on `day` is due. Days and weeks are fixed
+  steps. **The month-end rule:** a month step keeps the day of the month, or lands on the last day of a
+  month too short for it (31 Jan + 1 month = 28 or 29 Feb, 31 Mar + 1 month = 30 Apr), and a year is
+  twelve months, so 29 Feb + 1 year = 28 Feb. There is no end-of-month anchor: each copy steps from
+  its own completion day, so nothing drifts.
+- **`RecurrenceInterval.suggested_between(created_on, due_on)`** — the interval pre-filled when
+  recurrence is switched on for a dated task: the gap in the **largest unit that lands exactly** on
+  the due day, trying years, then months, then weeks, then days (1 Nov → 15 Nov = 2 weeks; 1 Feb →
+  1 Mar = 1 month, not 4 weeks; 31 Jan → 28 Feb = 1 month; 28 Feb → 31 Mar = 31 days). Exact, never
+  rounded, so the suggestion always re-dates the task to the day the user chose. `None` when the task
+  is not due after its creation day.
+
+The interval count has no upper bound in the value object; the surface that sets it bounds it so
+`after(today)` stays inside `date.max`.
+
 ### A list's tasks
 
 `TaskReadService.read_models_on_list` and `read_closed_models_on_list` answer the list page: the

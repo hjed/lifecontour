@@ -2,9 +2,11 @@
 
 A recurrence setting is one of three modes (spec *Recurring Tasks*), each its
 own type so a mode can never carry another mode's data. Only the interval has
-rules of its own; whether a series exists and is the user's needs other rows.
+rules of its own: its arithmetic, its suggestion, and its refusals. Whether a
+series exists and is the user's needs other rows.
 """
 
+from datetime import date, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -62,6 +64,141 @@ class TestRecurrenceInterval:
             RecurrenceInterval(count=2, unit="week")  # type: ignore[arg-type]
 
         assert exc_info.value.field == "recurrence"
+
+
+_DAY = RecurrenceIntervalUnit.DAY
+_WEEK = RecurrenceIntervalUnit.WEEK
+_MONTH = RecurrenceIntervalUnit.MONTH
+_YEAR = RecurrenceIntervalUnit.YEAR
+
+
+class TestIntervalAfter:
+    """A copy is due the completion day plus the interval."""
+
+    @pytest.mark.parametrize(
+        ("count", "unit", "expected"),
+        [
+            (3, _DAY, date(2026, 11, 4)),
+            (2, _WEEK, date(2026, 11, 15)),
+            (1, _MONTH, date(2026, 12, 1)),
+            (1, _YEAR, date(2027, 11, 1)),
+        ],
+    )
+    def test_each_unit_steps_from_an_ordinary_day(
+        self, count: int, unit: RecurrenceIntervalUnit, expected: date
+    ) -> None:
+        interval = RecurrenceInterval(count=count, unit=unit)
+
+        assert interval.after(date(2026, 11, 1)) == expected
+
+    @pytest.mark.parametrize(
+        ("day", "months", "expected"),
+        [
+            (date(2026, 1, 31), 1, date(2026, 2, 28)),
+            (date(2024, 1, 31), 1, date(2024, 2, 29)),
+            (date(2026, 3, 31), 1, date(2026, 4, 30)),
+            (date(2026, 8, 31), 6, date(2027, 2, 28)),
+            (date(2026, 11, 30), 3, date(2027, 2, 28)),
+            (date(2026, 12, 15), 1, date(2027, 1, 15)),
+            (date(2026, 12, 15), 13, date(2028, 1, 15)),
+        ],
+    )
+    def test_a_month_step_keeps_the_day_or_ends_the_month(
+        self, day: date, months: int, expected: date
+    ) -> None:
+        """A day the target month lacks lands on that month's last day."""
+        interval = RecurrenceInterval(count=months, unit=_MONTH)
+
+        assert interval.after(day) == expected
+
+    @pytest.mark.parametrize(
+        ("years", "expected"),
+        [(1, date(2025, 2, 28)), (4, date(2028, 2, 29))],
+    )
+    def test_a_year_from_a_leap_day_follows_the_month_rule(
+        self, years: int, expected: date
+    ) -> None:
+        """A year is twelve months, so 29 Feb ends February when it must."""
+        interval = RecurrenceInterval(count=years, unit=_YEAR)
+
+        assert interval.after(date(2024, 2, 29)) == expected
+
+    def test_an_instant_is_refused(self) -> None:
+        """An instant means the caller skipped the user's timezone."""
+        interval = RecurrenceInterval(count=1, unit=_DAY)
+
+        with pytest.raises(TypeError):
+            interval.after(datetime(2026, 11, 1, 9, 0))
+
+
+_SUGGESTIONS = [
+    pytest.param(date(2026, 11, 1), date(2026, 11, 15), 2, _WEEK, id="spec-example"),
+    pytest.param(date(2026, 11, 1), date(2026, 11, 20), 19, _DAY, id="days"),
+    pytest.param(date(2026, 11, 1), date(2026, 11, 8), 1, _WEEK, id="one-week"),
+    pytest.param(
+        date(2026, 2, 1), date(2026, 3, 1), 1, _MONTH, id="month-over-four-weeks"
+    ),
+    pytest.param(date(2026, 1, 29), date(2026, 2, 28), 1, _MONTH, id="29-jan"),
+    pytest.param(date(2026, 1, 30), date(2026, 2, 28), 1, _MONTH, id="30-jan"),
+    pytest.param(date(2026, 1, 31), date(2026, 2, 28), 1, _MONTH, id="31-jan"),
+    pytest.param(
+        date(2026, 1, 31), date(2026, 3, 1), 29, _DAY, id="past-the-month-end"
+    ),
+    pytest.param(
+        date(2026, 2, 28), date(2026, 3, 31), 31, _DAY, id="no-end-of-month-anchor"
+    ),
+    pytest.param(date(2026, 1, 15), date(2026, 3, 15), 2, _MONTH, id="months"),
+    pytest.param(
+        date(2026, 1, 15), date(2027, 3, 15), 14, _MONTH, id="months-over-a-year"
+    ),
+    pytest.param(date(2026, 11, 1), date(2028, 11, 1), 2, _YEAR, id="years"),
+    pytest.param(date(2024, 2, 29), date(2025, 2, 28), 1, _YEAR, id="leap-day"),
+]
+
+
+class TestSuggestedInterval:
+    """The creation → due gap, in the largest unit that lands on the due day."""
+
+    @pytest.mark.parametrize(("created_on", "due_on", "count", "unit"), _SUGGESTIONS)
+    def test_the_gap_is_suggested_in_its_largest_exact_unit(
+        self,
+        created_on: date,
+        due_on: date,
+        count: int,
+        unit: RecurrenceIntervalUnit,
+    ) -> None:
+        suggestion = RecurrenceInterval.suggested_between(created_on, due_on)
+
+        assert suggestion == RecurrenceInterval(count=count, unit=unit)
+
+    @pytest.mark.parametrize(("created_on", "due_on", "count", "unit"), _SUGGESTIONS)
+    def test_the_suggestion_dates_a_copy_on_the_due_day(
+        self,
+        created_on: date,
+        due_on: date,
+        count: int,
+        unit: RecurrenceIntervalUnit,
+    ) -> None:
+        """Pre-filled, the interval re-dates the task to the day the user chose."""
+        suggestion = RecurrenceInterval.suggested_between(created_on, due_on)
+
+        assert suggestion is not None
+        assert suggestion.after(created_on) == due_on
+
+    @pytest.mark.parametrize(
+        "due_on",
+        [date(2026, 11, 1), date(2026, 10, 31)],
+        ids=["same-day", "before-creation"],
+    )
+    def test_no_gap_suggests_nothing(self, due_on: date) -> None:
+        assert RecurrenceInterval.suggested_between(date(2026, 11, 1), due_on) is None
+
+    def test_an_instant_is_refused(self) -> None:
+        """The creation time must be converted to the user's day first."""
+        with pytest.raises(TypeError):
+            RecurrenceInterval.suggested_between(
+                datetime(2026, 11, 1, 9, 0), date(2026, 11, 15)
+            )
 
 
 class TestRecurrenceModes:
