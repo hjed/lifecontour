@@ -50,6 +50,8 @@ from app.mcp.domains.tasks.read_models import (
 from app.mcp.domains.tasks.schemas import TaskHistoryEntryMCP, TaskListOrderMCP
 from app.mcp.domains.tasks.task_list_schemas import (
     CompletedTaskListTasksMCP,
+    JournalTaskListMCP,
+    JournalTaskListsMCP,
     OpenTaskListTasksMCP,
     TaskListDeletedResponse,
     TaskListHistoryResponse,
@@ -774,4 +776,45 @@ async def list_task_list_tasks(
                 tasks=[task_read_mcp(model) for model in result.completed.models],
             )
         ),
+    )
+
+
+@tool(annotations=READ_ONLY)
+@mcp_unified_error_handler("list_journal_task_lists", "journal")
+async def list_journal_task_lists(
+    journal_id: Annotated[
+        int,
+        Field(ge=1, le=INT32_MAX, description="The id of the journal to read."),
+        JsonIntOnly,
+    ],
+    task_read_service: TaskReadService = mcp_depends(get_task_read_service),
+) -> JournalTaskListsMCP:
+    """
+    Read the task lists associated with one of the user's journals.
+
+    Every associated list comes back, active ones first and then archived ones
+    (marked ``archived``, read-only until unarchived), each group in the user's
+    order of lists. Each list carries every open task in the user's manual
+    order, with the fields ``get_task`` answers with, plus
+    ``open_task_count`` and ``completed_task_count``. Its done and cancelled
+    tasks themselves are read with ``list_task_list_tasks``. Not paged.
+
+    The lists and their tasks are read one after the other, so a task moved
+    between lists in between can be missed. A journal with no lists answers
+    an empty ``task_lists``. A journal that does not exist and one belonging
+    to someone else are both reported as not found.
+    """
+    user_id = await get_current_user_id()
+    entries = await task_read_service.read_lists_for_journal(user_id, journal_id)
+    return JournalTaskListsMCP(
+        journal_id=journal_id,
+        task_lists=[
+            JournalTaskListMCP(
+                task_list=_task_list_fields(entry.view),
+                open_task_count=len(entry.open_tasks),
+                completed_task_count=entry.completed_count,
+                open_tasks=[task_read_mcp(model) for model in entry.open_tasks],
+            )
+            for entry in entries
+        ],
     )

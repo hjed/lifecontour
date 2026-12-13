@@ -2,8 +2,8 @@
 
 Covers ``create_task_list``, ``get_task_list``, ``list_task_lists``,
 ``update_task_list``, ``move_task_list``, ``archive_task_list``,
-``unarchive_task_list``, ``delete_task_list``, ``get_task_list_history`` and
-``list_task_list_tasks``.
+``unarchive_task_list``, ``delete_task_list``, ``get_task_list_history``,
+``list_task_list_tasks`` and ``list_journal_task_lists``.
 
 The rules are proven against the services in
 ``tests/integration/tasks/test_task_list_service_integration.py``. These tests
@@ -1811,3 +1811,116 @@ class TestReorderListTasksTool:
 
         assert '"isError":true' in response.text
         assert await stored_positions(clean_database, ids) == [0, 1, 2, 3]
+
+
+class TestListJournalTaskListsTool:
+    """``list_journal_task_lists``: a journal's lists, each with its open tasks
+    and counts; another user's journal is answered as a missing one."""
+
+    async def test_answers_each_list_with_its_open_tasks_and_counts(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        journal_id = await create_journal(
+            SqlJournalRepository(clean_database), title="The trip"
+        )
+        old_kit = await seed_task_list(
+            clean_database,
+            "Old kit",
+            archived_at=ARCHIVED_AT,
+            associated_journal_id=journal_id,
+        )
+        packing = await seed_task_list(
+            clean_database, "Packing", associated_journal_id=journal_id
+        )
+        await seed_task_list(clean_database, "Unassociated")
+        assert old_kit.id is not None and packing.id is not None
+        second = await create_list_task(
+            clean_database, task_list_id=packing.id, position=2
+        )
+        first = await create_list_task(
+            clean_database, task_list_id=packing.id, position=1
+        )
+        await _closed_task(clean_database, packing.id, TaskStatus.DONE, minutes=1)
+        await _closed_task(clean_database, old_kit.id, TaskStatus.CANCELLED, minutes=2)
+
+        async with authenticated_lifespan_client() as client:
+            result = await _call(
+                client, "list_journal_task_lists", journal_id=journal_id
+            )
+
+        assert result["journal_id"] == journal_id
+        packing_entry, old_kit_entry = result["task_lists"]
+        assert packing_entry["task_list"]["name"] == "Packing"
+        assert packing_entry["task_list"]["associated_journal_id"] == journal_id
+        assert packing_entry["task_list"]["associated_journal"]["title"] == "The trip"
+        assert _task_ids({"tasks": packing_entry["open_tasks"]}) == [first, second]
+        assert packing_entry["open_tasks"][0]["task_list"]["name"] == "Packing"
+        assert (
+            packing_entry["open_task_count"],
+            packing_entry["completed_task_count"],
+        ) == (2, 1)
+        assert old_kit_entry["task_list"]["archived"] is True
+        assert old_kit_entry["open_tasks"] == []
+        assert (
+            old_kit_entry["open_task_count"],
+            old_kit_entry["completed_task_count"],
+        ) == (0, 1)
+
+    async def test_a_journal_without_lists_answers_none(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        journal_id = await create_journal(SqlJournalRepository(clean_database))
+
+        async with authenticated_lifespan_client() as client:
+            result = await _call(
+                client, "list_journal_task_lists", journal_id=journal_id
+            )
+
+        assert result == {"journal_id": journal_id, "task_lists": []}
+
+    async def test_another_users_journal_is_indistinguishable_from_a_missing_one(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        """A real journal of theirs, holding a list with a task, leaks nothing."""
+        their_journal = await create_journal(
+            SqlJournalRepository(clean_database), user_id=OTHER_USER_ID
+        )
+        their_list = await seed_task_list(
+            clean_database,
+            "Their packing",
+            user_id=OTHER_USER_ID,
+            associated_journal_id=their_journal,
+        )
+        assert their_list.id is not None
+        await create_list_task(
+            clean_database,
+            task_list_id=their_list.id,
+            user_id=OTHER_USER_ID,
+            text="their secret errand",
+        )
+
+        async with authenticated_lifespan_client() as client:
+            refused = await _refused(
+                client, "list_journal_task_lists", journal_id=their_journal
+            )
+            missing = await _refused(
+                client, "list_journal_task_lists", journal_id=999_999
+            )
+
+        assert refused["error"] == missing["error"] == "Journal not found"
+        assert refused["message"].replace(str(their_journal), "X") == missing[
+            "message"
+        ].replace("999999", "X")
+        assert "Their packing" not in str(refused)
+        assert "secret errand" not in str(refused)
+
+    async def test_a_string_journal_id_is_refused(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        async with authenticated_lifespan_client() as client:
+            response = await _raw_call(
+                client, "list_journal_task_lists", {"journal_id": "1"}
+            )
+
+        assert '"isError":true' in response.text
+        assert "must be a JSON integer" in response.text

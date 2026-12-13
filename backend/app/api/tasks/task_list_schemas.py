@@ -13,7 +13,12 @@ frontend icon picker takes the keys from there rather than a hand copy.
 from datetime import datetime
 from typing import Annotated, Literal, Self
 
-from core_shared.models.tasks import TaskIcon, TaskListSummary, TaskListView
+from core_shared.models.tasks import (
+    AssociatedListTasks,
+    TaskIcon,
+    TaskListSummary,
+    TaskListView,
+)
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.api.common.identifiers import INT32_MAX
@@ -25,7 +30,12 @@ from app.api.common.schemas import (
     JsonApiResponse,
     JsonApiUpdateRequest,
 )
-from app.api.tasks.schemas import TaskJournalRefSchema, optional_journal_ref
+from app.api.tasks.schemas import (
+    TaskJournalRefSchema,
+    TaskReadResource,
+    optional_journal_ref,
+    to_task_read_resource,
+)
 from app.core.tasks.services.task_list_patch import TaskListPatch
 from app.shared.patch import UNSET
 
@@ -262,7 +272,7 @@ class TaskListSummaryAttributes(TaskListAttributes):
         ...,
         description=(
             "How many of the list's tasks are not done. Zero for a list with "
-            "none. Only the listing carries it."
+            "none. The listing and a journal's lists carry it."
         ),
     )
 
@@ -340,4 +350,75 @@ def to_task_list_summary_resource(
             open_task_count=summary.open_task_count,
         ),
         links=resource.links,
+    )
+
+
+class JournalTaskListAttributes(TaskListSummaryAttributes):
+    """A list as a journal's page shows it: the list, its counts and its open
+    tasks."""
+
+    completed_task_count: int = Field(
+        ..., description="How many of the list's tasks are done or cancelled."
+    )
+    open_tasks: list[TaskReadResource] = Field(
+        ...,
+        description=(
+            "Every open task on the list, in manual order. The completed ones "
+            "are read from the list's own completed tasks."
+        ),
+    )
+
+
+class JournalTaskListResource(BaseModel):
+    """A list associated with a journal, with its open tasks."""
+
+    type: Literal["task-lists"] = Field(
+        default=TASK_LIST_RESOURCE_TYPE, description=RESOURCE_TYPE_DESC
+    )
+    id: str = Field(..., description="Task list ID")
+    attributes: JournalTaskListAttributes = Field(
+        ..., description="Task list attributes, with its counts and open tasks"
+    )
+    links: JsonApiLinks | None = Field(default=None, description="Resource links")
+
+
+class JournalTaskListsMeta(BaseModel):
+    """How many lists the journal holds; the answer is never paged."""
+
+    total: int = Field(..., description="How many lists are associated")
+
+
+class JournalTaskListsResponse(BaseModel):
+    """The lists associated with a journal: active first, then archived."""
+
+    data: list[JournalTaskListResource] = Field(
+        ..., description="The lists, active before archived, each in your order"
+    )
+    meta: JournalTaskListsMeta = Field(..., description="The list count")
+
+
+def to_journal_task_lists_response(
+    entries: list[AssociatedListTasks], base_url: str = ""
+) -> JournalTaskListsResponse:
+    """Render a journal's lists, each with its counts and open tasks."""
+    resources = []
+    for entry in entries:
+        resource = to_task_list_resource(entry.view, base_url)
+        resources.append(
+            JournalTaskListResource(
+                id=resource.id,
+                attributes=JournalTaskListAttributes(
+                    **resource.attributes.model_dump(),
+                    open_task_count=len(entry.open_tasks),
+                    completed_task_count=entry.completed_count,
+                    open_tasks=[
+                        to_task_read_resource(model, base_url)
+                        for model in entry.open_tasks
+                    ],
+                ),
+                links=resource.links,
+            )
+        )
+    return JournalTaskListsResponse(
+        data=resources, meta=JournalTaskListsMeta(total=len(resources))
     )

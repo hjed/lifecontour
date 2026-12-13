@@ -309,6 +309,10 @@ COVERED_ELSEWHERE: dict[tuple[str, str], str] = {
         "asserted by test_task_endpoints.py — the task domain's reads are "
         "owner-scoped in SQL"
     ),
+    ("GET", "/api/journals/{journal_id}/task-lists"): (
+        "asserted by test_journal_task_lists_endpoints.py, against a real list "
+        "of the other user's on their own journal"
+    ),
     ("POST", JOURNAL_TASKS): (
         "asserted by test_task_endpoints.py — creating against another user's "
         "journal is refused as an absent anchor"

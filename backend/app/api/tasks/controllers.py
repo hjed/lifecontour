@@ -99,6 +99,10 @@ from app.api.tasks.schemas import (
     to_task_read_resource,
     to_upcoming_tasks_response,
 )
+from app.api.tasks.task_list_schemas import (
+    JournalTaskListsResponse,
+    to_journal_task_lists_response,
+)
 from app.core.history.services.task_history_service import TaskHistoryService
 from app.core.tasks.services.task_read_service import TaskReadService
 from app.core.tasks.services.task_service import TaskService
@@ -375,6 +379,37 @@ async def list_journal_tasks(
         user.id, journal_id, role=role
     )
     return to_journal_tasks_response(groups, get_request_base_url(request))
+
+
+@router.get("/journals/{journal_id}/task-lists")
+@inject
+async def list_journal_task_lists(
+    journal_id: DatabaseIdPath,
+    request: Request,
+    task_read_service: FromDishka[TaskReadService],
+    user: FromDishka[SessionUser],  # Require authentication
+) -> JournalTaskListsResponse:
+    """List the task lists associated with a journal, each with its open tasks.
+
+    Every associated list is returned, **archived ones included** and marked,
+    after the active ones; each group is in your order of lists. A list carries
+    every open task in manual order, its `open_task_count` and its
+    `completed_task_count`. Its completed tasks themselves are read from
+    `GET /api/task-lists/{list_id}/tasks/completed`.
+
+    This is additive: the journal's own task groups
+    (`GET /api/journals/{journal_id}/tasks`) still include list tasks.
+
+    Unpaginated: a journal's lists are bounded by the journal.
+
+    Raises:
+        400: A path id that is not an integer, or one outside the range an
+             ``INTEGER`` column can hold.
+        404: The journal does not exist or is not yours; the two are the same
+             answer. A journal of yours with no lists answers 200 with none.
+    """
+    entries = await task_read_service.read_lists_for_journal(user.id, journal_id)
+    return to_journal_task_lists_response(entries, get_request_base_url(request))
 
 
 @router.post("/journals/{journal_id}/tasks", status_code=status.HTTP_201_CREATED)
