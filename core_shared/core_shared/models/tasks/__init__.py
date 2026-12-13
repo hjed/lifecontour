@@ -63,7 +63,12 @@ from .task_list import (
     TaskListView,
 )
 from .task_list_order import reorder_task_lists
-from .task_page import TaskListTasks, TaskPage, TaskReadModelPage
+from .task_page import (
+    AssociatedListTasks,
+    TaskListTasks,
+    TaskPage,
+    TaskReadModelPage,
+)
 from .task_recurrence import (
     TASK_RECURRENCE_TYPES,
     IntervalRecurrence,
@@ -87,6 +92,7 @@ from .upcoming import (
 )
 
 __all__ = [
+    "AssociatedListTasks",
     "DEFAULT_UPCOMING_DAYS_AHEAD",
     "MAX_TASK_LIST_NAME_LENGTH",
     "MAX_UPCOMING_DAYS_AHEAD",

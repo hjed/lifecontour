@@ -1024,3 +1024,75 @@ class TestAListsOwnPageCostsTheSameAtAnySize:
         )
 
         assert len(two) == len(six)
+
+
+class TestAJournalsListsCostTheSameAtAnySize:
+    """Reading a journal's lists: a constant number of statements, whatever the
+    number of lists or tasks, the lists read once and never again for the
+    tasks' list refs."""
+
+    @staticmethod
+    async def _statements_for(
+        read_service: TaskReadService,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+        *,
+        lists: int,
+        tasks_per_list: int,
+    ) -> list[str]:
+        journal_id = await create_journal(journal_repository, title="The trip")
+        contact_id = await create_contact(async_connection)
+        for index in range(lists):
+            task_list = await seed_task_list(
+                async_connection,
+                f"List {index}",
+                associated_journal_id=journal_id,
+                archived_at=ARCHIVED_AT if index == lists - 1 and lists > 1 else None,
+            )
+            assert task_list.id is not None
+            await create_list_task(
+                async_connection, task_list_id=task_list.id, status=TaskStatus.DONE
+            )
+            for position in range(tasks_per_list):
+                task_id = await create_list_task(
+                    async_connection, task_list_id=task_list.id, position=position
+                )
+                await link_contact(
+                    async_connection, task_id=task_id, contact_id=contact_id
+                )
+
+        with recorded_statements(async_connection) as statements:
+            found = await read_service.read_lists_for_journal(USER_ID, journal_id)
+
+        assert [len(entry.open_tasks) for entry in found] == [tasks_per_list] * lists
+        assert [entry.completed_count for entry in found] == [1] * lists
+        list_reads = [
+            statement
+            for statement in statements
+            if "FROM task_lists" in statement and "FROM tasks" not in statement
+        ]
+        assert len(list_reads) == 1
+        return statements
+
+    async def test_one_list_of_two_and_three_lists_of_six_cost_the_same(
+        self,
+        read_service: TaskReadService,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        small = await self._statements_for(
+            read_service,
+            async_connection,
+            journal_repository,
+            lists=1,
+            tasks_per_list=2,
+        )
+        large = await self._statements_for(
+            read_service,
+            async_connection,
+            journal_repository,
+            lists=3,
+            tasks_per_list=6,
+        )
+
+        assert len(small) == len(large)
