@@ -132,3 +132,23 @@ class TaskListTasksMCP(BaseModel):
     completed: CompletedTaskListTasksMCP | None = Field(
         description="The completed page, or null when include_completed was false"
     )
+
+
+class JournalTaskListMCP(BaseModel):
+    """A list associated with a journal, with its counts and open tasks."""
+
+    task_list: TaskListMCP
+    open_task_count: int = Field(description="How many of the list's tasks are open")
+    completed_task_count: int = Field(
+        description="How many of the list's tasks are done or cancelled"
+    )
+    open_tasks: list[TaskReadMCP] = Field(
+        description="Every open task on the list, in the user's manual order"
+    )
+
+
+class JournalTaskListsMCP(BaseModel):
+    """The lists associated with a journal: active first, then archived."""
+
+    journal_id: int
+    task_lists: list[JournalTaskListMCP]

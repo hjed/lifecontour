@@ -71,6 +71,7 @@ from app.mcp.domains.tasks.task_list_tools import (
     delete_task_list,
     get_task_list,
     get_task_list_history,
+    list_journal_task_lists,
     list_task_list_tasks,
     list_task_lists,
     move_task_list,
@@ -1289,3 +1290,4 @@ def register_task_tools(mcp: FastMCP[None]) -> None:
     mcp.add_tool(delete_task_list)
     mcp.add_tool(get_task_list_history)
     mcp.add_tool(list_task_list_tasks)
+    mcp.add_tool(list_journal_task_lists)

@@ -5197,16 +5197,60 @@ phone row's note and the sidebar's second line) are implemented.
 
 - [ ] Header action with the journal picker; links to the journal.
 
-#### Phase 5: A journal's lists
+#### Phase 5: A journal's lists ✅ DONE
 
 **Prerequisites:** Phase 3.
-**Estimated diff:** ~110 production → **~1,000 tracked** · one capability on REST and MCP together
+**Estimated diff:** ~110 production → **~1,000 tracked** · one capability on REST and MCP together ·
+**Actual:** ~410 production (mostly docstrings) → **~1,300 tracked**, as a three-PR stack: the
+repository reads (~336), the read service (~371) and the REST and MCP surfaces together (~600, kept
+whole by user decision at planning). Tests ran ×2 on the estimate: each read is proven against a
+second owner's real rows, and the service carries a statement-count test.
 
 **Acceptance Criteria:**
 
-- [ ] Additive read: lists associated with a journal, with their tasks.
-- [ ] The journal's existing groups are unchanged here.
-- [ ] The REST endpoint and the MCP tool ship together, each with its own rejection and second-user isolation tests.
+- [x] Additive read: lists associated with a journal, with their tasks.
+- [x] The journal's existing groups are unchanged here.
+- [x] The REST endpoint and the MCP tool ship together, each with its own rejection and second-user isolation tests.
+
+**Delivered:** `TaskListRepository.find_associated_with_journal` (owner-scoped, archived included,
+ordered `(archived_at IS NOT NULL), position, id`, served by `ix_task_lists_associated_journal_id`);
+`TaskRepository.find_open_tasks_on_lists` and `count_closed_tasks_by_list` (one statement each over
+any number of lists, the `_ON_OWN_LIST` owner rule). `TaskReadService.read_lists_for_journal` returns
+core_shared `AssociatedListTasks(view, open_tasks, completed_count)` per list (the `TaskListView` Phase 4 introduced, its journal ref the viewed journal's, at no extra statement), with one
+`_assemble` over every list's open tasks (`known_lists` seeded), and raises `JournalNotFoundError`
+when the journal is not among the assembly's owner-scoped journal refs. REST:
+`GET /api/journals/{journal_id}/task-lists` answers `task-lists` resources whose attributes are
+`JournalTaskListAttributes` (the listing's `TaskListSummaryAttributes` plus `completed_task_count`
+and `open_tasks`, as task read resources), with `meta.total`. MCP: `list_journal_task_lists`
+(`JsonIntOnly` `journal_id`, read-only, unpaged), named in the server's task-list guidance.
+`GET /api/journals/{journal_id}/tasks` is unchanged.
+
+**Tests:** integration `test_task_list_batch_lookups_integration.py::TestFindAssociatedWithJournal`,
+`test_task_repository_list_queries_integration.py::TestFindOpenTasksOnLists` and
+`TestCountClosedTasksByList`, `test_task_read_model_integration.py::TestAJournalsListsCostTheSameAtAnySize`
+(one list of two tasks and three lists of six cost the same statements, contacts linked at both
+sizes), `test_journal_task_lists_endpoints.py` (shape, order, archived, empty, 400s, 404, another
+user's journal with their own list, and a list task due in the journal still in its `due` group),
+`test_task_list_tools_mcp.py::TestListJournalTaskListsTool`; unit
+`test_task_read_service_journal_lists.py` (each collection read once across every list, no task
+reads without lists, the journal still checked) and `test_task_list_tools_schema.py`. The two new
+task reads joined `PORT_READ_METHODS`, and the route is a `COVERED_ELSEWHERE` entry in
+`test_journal_ownership.py`.
+
+**Decisions (recorded during implementation):**
+- **The route is the journal's** (`/journals/{id}/task-lists`), not a listing filter: its 404 is the
+  journal's, and it carries tasks the listing does not.
+- **Completed tasks are a count**; their rows stay on `…/tasks/completed` and `list_task_list_tasks`.
+- **Every open task, unpaged.** The card's "first five, *n* more" is Phase 6's to slice.
+- **On MCP an unknown or foreign journal is `Journal not found`**, the journal error's own mapping,
+  not the list tools' `Not found`.
+
+**Notes for later phases:**
+- *Phase 6:* the payload above; `open_task_count`, `completed_task_count` and each row's `overdue`
+  feed "12 open · 1 overdue · 6 done". Remove from the Due, Created and Mentioned groups only the
+  **open** tasks returned here (by id); a closed list task is not shown on the card, so it stays in
+  its groups.
+- *ITER21-007:* template lists will need excluding or marking in this read.
 
 #### Phase 6: Journal page Lists card
 

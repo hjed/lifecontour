@@ -414,3 +414,41 @@ class TestTheDeleteTool:
         assert "journal-only" in description
         assert "archived" in description
         assert "unarchive" in description.lower()
+
+
+class TestTheJournalListsRead:
+    """``list_journal_task_lists``: a journal's lists with their open tasks."""
+
+    async def test_takes_only_a_bounded_journal_id(self) -> None:
+        schema = (await _tools())["list_journal_task_lists"].input_schema
+        properties = schema["properties"]
+
+        assert set(properties) == {"journal_id"}
+        assert schema["required"] == ["journal_id"]
+        assert properties["journal_id"]["type"] == "integer"
+        assert (
+            properties["journal_id"]["minimum"],
+            properties["journal_id"]["maximum"],
+        ) == (1, INT32_MAX)
+
+    async def test_is_read_only(self) -> None:
+        annotations = (await _tools())["list_journal_task_lists"].annotations
+
+        assert annotations is not None
+        assert annotations.read_only_hint is True
+
+    async def test_answers_each_list_with_its_counts_and_open_tasks(self) -> None:
+        schema = (await _tools())["list_journal_task_lists"].output_schema
+
+        assert schema is not None, "list_journal_task_lists publishes no outputSchema"
+        assert set(schema["properties"]) == {"journal_id", "task_lists"}
+        entry = _item(schema, schema["properties"]["task_lists"]["items"])
+        assert set(entry["properties"]) == {
+            "task_list",
+            "open_task_count",
+            "completed_task_count",
+            "open_tasks",
+        }
+        assert set(_item(schema, entry["properties"]["task_list"])["properties"]) == (
+            _LIST_FIELDS
+        )
