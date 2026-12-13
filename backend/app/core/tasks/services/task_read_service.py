@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 from core_shared.models.journals import JournalNotFoundError
 from core_shared.models.tasks import (
     DEFAULT_UPCOMING_DAYS_AHEAD,
+    AssociatedListTasks,
     JournalTaskGroups,
     TaskContactRef,
     TaskJournalAnchor,
@@ -625,6 +626,101 @@ class TaskReadService:
         return TaskListView(
             task_list=task_list, associated_journal=refs.get(journal_id)
         )
+
+    async def read_lists_for_journal(
+        self,
+        user_id: str,
+        journal_id: int,
+        *,
+        now: datetime.datetime | None = None,
+    ) -> list[AssociatedListTasks]:
+        """The lists associated with a journal, each with its open tasks.
+
+        The journal page's Lists card. Archived lists are included, after the
+        active ones. Each list carries every open task in manual order and how
+        many of its tasks are closed; the closed rows themselves stay on the
+        list's own Completed read.
+
+        **The cost does not grow with the lists or their tasks.** The lists,
+        every list's open tasks and the closed counts are one statement each,
+        and all the tasks are assembled together, with the lists already read
+        seeding their refs. The lists, their tasks and their counts are
+        separate statements with no transaction around them, so a task moved
+        between two of them can be missed.
+
+        **Ownership costs no extra statement**, as in
+        :meth:`read_models_for_journal`: the journal joins the assembly's
+        owner-scoped journal fetch.
+
+        Args:
+            user_id: The acting user; every read below is scoped to them
+            journal_id: The journal being viewed
+            now: The instant to judge "today" (and so overdue) from, for tests
+
+        Returns:
+            One entry per list, empty for a journal of the caller's that holds
+            none.
+
+        Raises:
+            JournalNotFoundError: The journal does not exist or is not this
+                user's — indistinguishably.
+        """
+        task_lists = await self.task_list_repo.find_associated_with_journal(
+            journal_id, user_id
+        )
+        list_ids = [_persisted_list_id(task_list) for task_list in task_lists]
+        open_by_list = (
+            await self.task_repo.find_open_tasks_on_lists(list_ids, user_id)
+            if list_ids
+            else {}
+        )
+        closed_counts = (
+            await self.task_repo.count_closed_tasks_by_list(list_ids, user_id)
+            if list_ids
+            else {}
+        )
+        tasks = [task for list_id in list_ids for task in open_by_list.get(list_id, [])]
+        task_ids = [task.id for task in tasks if task.id is not None]
+        mentions = (
+            await self.task_repo.list_intermediate_journal_ids_for_tasks(
+                task_ids, user_id
+            )
+            if task_ids
+            else {}
+        )
+        contacts = (
+            await self.task_repo.list_contact_ids_for_tasks(task_ids, user_id)
+            if task_ids
+            else {}
+        )
+
+        timezone = await self.date_resolver.timezone_for(user_id)
+        models, journal_refs = await self._assemble(
+            user_id,
+            tasks,
+            mentions=mentions,
+            contacts=contacts,
+            today=today_in(timezone, now),
+            timezone=timezone,
+            extra_journal_ids=[journal_id],
+            known_lists=task_lists,
+        )
+        journal = journal_refs.get(journal_id)
+        if journal is None:
+            raise JournalNotFoundError(journal_id)
+
+        models_by_list: dict[int, list[TaskReadModel]] = {}
+        for model in models:
+            if model.task.task_list_id is not None:
+                models_by_list.setdefault(model.task.task_list_id, []).append(model)
+        return [
+            AssociatedListTasks(
+                view=TaskListView(task_list=task_list, associated_journal=journal),
+                open_tasks=tuple(models_by_list.get(list_id, [])),
+                completed_count=closed_counts.get(list_id, 0),
+            )
+            for list_id, task_list in zip(list_ids, task_lists, strict=True)
+        ]
 
     async def _resolve_list(self, user_id: str, task_list_id: int) -> TaskList:
         """The user's list, or its 404 — the read's ownership check."""

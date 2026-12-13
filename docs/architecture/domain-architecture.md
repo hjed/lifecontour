@@ -1297,6 +1297,27 @@ is what makes another user's list `TaskListNotFoundError`. The resolved list see
 list refs (`known_lists`), so the read costs no second list statement, and the statement count is
 the same at any task count (pinned in `test_task_read_model_integration.py`).
 
+### A journal's lists
+
+`TaskReadService.read_lists_for_journal` answers a journal page's Lists card. It returns one
+`AssociatedListTasks` per list associated with the journal: the list as a `TaskListView` (its
+journal ref is the viewed journal's, already resolved, so it costs nothing), every open task in
+manual order, and how many of its tasks are closed. Archived lists are included, after the active ones
+(`TaskListRepository.find_associated_with_journal`, ordered `(archived_at IS NOT NULL), position,
+id` and served by the partial index on `associated_journal_id`).
+
+**The read is batched across lists.** One statement reads the lists, one reads every list's open
+tasks (`find_open_tasks_on_lists`), one counts every list's closed tasks
+(`count_closed_tasks_by_list`), and one `_assemble` runs over all the tasks. Mentions and contacts
+are therefore read once for the whole journal, not once per list, and the lists already read seed
+the tasks' list refs (`known_lists`). The statement count is the same at one list of two tasks as
+at three lists of six (pinned in `test_task_read_model_integration.py`). With no list, the task,
+count and link reads are skipped.
+
+**Ownership** works as for a journal's tasks, below: the viewed journal joins `_assemble`'s
+owner-scoped journal fetch, so an unknown journal and another user's are the same
+`JournalNotFoundError`, and a journal of the caller's with no list is an empty answer.
+
 ### A journal's tasks, by link role
 
 `TaskReadService.read_models_for_journal` answers the surface a journal's detail view needs: every

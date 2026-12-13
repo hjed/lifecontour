@@ -55,3 +55,18 @@ class TaskListTasks:
     view: TaskListView
     open_tasks: TaskReadModelPage
     completed: TaskReadModelPage | None
+
+
+@dataclass(frozen=True)
+class AssociatedListTasks:
+    """A list associated with a journal, as that journal's page shows it.
+
+    Attributes:
+        view: The list, archived or not, with the journal it is associated with.
+        open_tasks: Every one of its open tasks, in manual order.
+        completed_count: How many of its tasks are done or cancelled.
+    """
+
+    view: TaskListView
+    open_tasks: tuple[TaskReadModel, ...]
+    completed_count: int
