@@ -1,7 +1,12 @@
 import { CalendarEvent } from '../calendarEventHelpers';
 import { zonedDateTime } from '../date-utils';
 import { makeCalendarEvent } from '@/test-utils/calendar-event';
-import { drawnBounds, layoutWeekGrid } from '../weekGridLayout';
+import {
+  drawnBounds,
+  eventCountsByDay,
+  layoutDay,
+  layoutWeekGrid,
+} from '../weekGridLayout';
 
 const SYDNEY = 'Australia/Sydney';
 const NEW_YORK = 'America/New_York';
@@ -416,5 +421,86 @@ describe('layoutWeekGrid', () => {
 
       expect(hiddenAllDay).toEqual([0, 0, 1, 1, 1, 0, 0]);
     });
+  });
+});
+
+describe('eventCountsByDay', () => {
+  it('counts every event a day holds, the hidden all-day ones included', () => {
+    const layout = layoutWeekGrid(
+      [
+        allDayEvent('a', '2026-04-13', '2026-04-14'),
+        allDayEvent('b', '2026-04-14', '2026-04-14'),
+        allDayEvent('c', '2026-04-14', '2026-04-14'),
+        makeEvent('d', at('2026-04-14', '09:00'), at('2026-04-14', '10:00')),
+      ],
+      WEEK_START,
+      SYDNEY
+    );
+
+    expect(eventCountsByDay(layout)).toEqual([1, 4, 0, 0, 0, 0, 0]);
+  });
+});
+
+describe('layoutDay', () => {
+  const DAY = '2026-04-15';
+
+  it('lists the day’s timed events by the clock in the user’s zone', () => {
+    const late = makeEvent('late', at(DAY, '18:00'), at(DAY, '19:00'));
+    const early = makeEvent('early', at(DAY, '09:00'), at(DAY, '10:30'));
+
+    expect(layoutDay([late, early], DAY, SYDNEY).timed).toEqual([
+      { event: early, startMinute: 9 * 60, endMinute: 10 * 60 + 30 },
+      { event: late, startMinute: 18 * 60, endMinute: 19 * 60 },
+    ]);
+  });
+
+  it('gives the end the wall clock reads across the hour the clocks repeat', () => {
+    // Sydney goes back from 03:00 to 02:00 on Sunday 5 April 2026.
+    const event = makeEvent(
+      'repeat',
+      '2026-04-04T15:45:00.000Z',
+      '2026-04-04T16:15:00.000Z'
+    );
+
+    expect(layoutDay([event], '2026-04-05', SYDNEY).timed).toEqual([
+      { event, startMinute: 2 * 60 + 45, endMinute: 2 * 60 + 15 },
+    ]);
+  });
+
+  it('keeps an event to the day it falls on in the user’s zone', () => {
+    const morningInSydney = makeEvent('m', at(DAY, '08:00'), at(DAY, '09:00'));
+
+    expect(layoutDay([morningInSydney], DAY, SYDNEY).timed).toHaveLength(1);
+    expect(layoutDay([morningInSydney], DAY, NEW_YORK).timed).toHaveLength(0);
+    expect(
+      layoutDay([morningInSydney], '2026-04-14', NEW_YORK).timed
+    ).toHaveLength(1);
+  });
+
+  it('lists all-day events and events crossing midnight under all day', () => {
+    const trip = allDayEvent('trip', '2026-04-14', '2026-04-16');
+    const overnight = makeEvent(
+      'overnight',
+      at('2026-04-14', '22:00'),
+      at(DAY, '06:00')
+    );
+    const elsewhere = allDayEvent('elsewhere', '2026-04-17', '2026-04-17');
+
+    expect(layoutDay([trip, overnight, elsewhere], DAY, SYDNEY)).toEqual({
+      allDay: [trip, overnight],
+      timed: [],
+    });
+  });
+
+  it('ends a timed event at 24:00 when it ends at the next midnight', () => {
+    const evening = makeEvent(
+      'evening',
+      at(DAY, '22:00'),
+      at('2026-04-16', '00:00')
+    );
+
+    expect(layoutDay([evening], DAY, SYDNEY).timed).toEqual([
+      { event: evening, startMinute: 22 * 60, endMinute: 24 * 60 },
+    ]);
   });
 });

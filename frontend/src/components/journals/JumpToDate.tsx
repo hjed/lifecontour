@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { format, parseISO } from 'date-fns';
-import { CalendarIcon, XIcon } from 'lucide-react';
+import { CalendarIcon, ChevronDown, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import {
@@ -16,9 +16,13 @@ import {
   SheetDescription,
   SheetTitle,
   SheetClose,
+  SheetTrigger,
 } from '@/components/ui/sheet';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
 import { cn } from '@/lib/utils';
+
+/** Finds the title triggers, so a view can focus whichever one CSS shows. */
+export const JUMP_TITLE_SELECTOR = '[data-jump-title]';
 
 type JumpToDateProps = {
   /** The date jumped to, as `yyyy-MM-dd`. */
@@ -30,6 +34,12 @@ type JumpToDateProps = {
 } & (
   | { readonly trigger: 'button' }
   | {
+      /** A heading-like trigger: a popover from `md` up, a sheet below. */
+      readonly trigger: 'title';
+      /** The date as the title shows it. */
+      readonly label: string;
+    }
+  | {
       readonly trigger: 'none';
       readonly open: boolean;
       readonly onOpenChange: (open: boolean) => void;
@@ -38,8 +48,9 @@ type JumpToDateProps = {
 );
 
 /**
- * Moves the journals views to a day: a button opening a popover, or a bottom
- * sheet with no trigger, opened by its owner.
+ * Moves the journals views to a day: a button opening a popover, a title
+ * opening a popover or (below `md`) a bottom sheet, or a bottom sheet with no
+ * trigger, opened by its owner.
  */
 export function JumpToDate(props: JumpToDateProps) {
   const { value, onChange, testIdPrefix } = props;
@@ -54,6 +65,25 @@ export function JumpToDate(props: JumpToDateProps) {
         onOpenChange={props.onOpenChange}
         returnFocusTo={props.returnFocusTo}
       />
+    );
+  }
+
+  if (props.trigger === 'title') {
+    return (
+      <>
+        <JumpToDatePopover
+          value={value}
+          onChange={onChange}
+          testId={testIdPrefix}
+          title={props.label}
+        />
+        <TitleSheet
+          value={value}
+          onChange={onChange}
+          testId={`${testIdPrefix}-sheet`}
+          title={props.label}
+        />
+      </>
     );
   }
 
@@ -72,24 +102,42 @@ interface SurfaceProps {
   readonly testId: string;
 }
 
-function JumpToDatePopover({ value, onChange, testId }: SurfaceProps) {
+interface TitledSurfaceProps extends SurfaceProps {
+  /** Shown as a title on the trigger in place of the toolbar button. */
+  readonly title?: string;
+}
+
+function JumpToDatePopover({
+  value,
+  onChange,
+  testId,
+  title,
+}: TitledSurfaceProps) {
   const [open, setOpen] = useState(false);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button
-          variant='outline'
-          size='sm'
-          className={cn(
-            'h-9 justify-start text-left font-normal',
-            !value && 'text-muted-foreground'
-          )}
-          data-testid={testId}
-        >
-          <CalendarIcon className='mr-2 h-4 w-4' />
-          <TriggerLabel value={value} />
-        </Button>
+        {title ? (
+          <TitleTrigger
+            title={title}
+            testId={testId}
+            className='hidden md:flex'
+          />
+        ) : (
+          <Button
+            variant='outline'
+            size='sm'
+            className={cn(
+              'h-9 justify-start text-left font-normal',
+              !value && 'text-muted-foreground'
+            )}
+            data-testid={testId}
+          >
+            <CalendarIcon className='mr-2 h-4 w-4' />
+            <TriggerLabel value={value} />
+          </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent
         className='w-auto p-0'
@@ -105,6 +153,59 @@ function JumpToDatePopover({ value, onChange, testId }: SurfaceProps) {
         />
       </PopoverContent>
     </Popover>
+  );
+}
+
+function TitleSheet({
+  value,
+  onChange,
+  testId,
+  title,
+}: SurfaceProps & { readonly title: string }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <TitleTrigger title={title} testId={testId} className='md:hidden' />
+      </SheetTrigger>
+      <JumpSheetContent
+        value={value}
+        onPick={date => {
+          onChange(date);
+          setOpen(false);
+        }}
+      />
+    </Sheet>
+  );
+}
+
+interface TitleTriggerProps extends ComponentProps<typeof Button> {
+  readonly title: string;
+  readonly testId: string;
+}
+
+function TitleTrigger({
+  title,
+  testId,
+  className,
+  ...triggerProps
+}: TitleTriggerProps) {
+  return (
+    <Button
+      variant='ghost'
+      className={cn(
+        'h-11 min-w-0 flex-1 gap-1.5 text-base font-semibold',
+        className
+      )}
+      aria-label={`${title}, jump to date`}
+      data-testid={testId}
+      data-jump-title=''
+      {...triggerProps}
+    >
+      <span className='truncate'>{title}</span>
+      <ChevronDown aria-hidden='true' />
+    </Button>
   );
 }
 

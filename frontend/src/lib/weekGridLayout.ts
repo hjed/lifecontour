@@ -44,6 +44,10 @@ const DAYS_IN_WEEK = 7;
 const MINUTES_IN_DAY = 24 * 60;
 const MS_IN_DAY = 24 * 60 * 60 * 1000;
 const ALL_DAY_ROWS: readonly AllDayRow[] = [0, 1];
+/** Minutes into a day as a 24-hour clock time, `HH:MM`; 1440 is `24:00`. */
+export const clockTime = (minute: number) =>
+  `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+
 /** The shortest a block is drawn, so it is also the shortest it is packed. */
 export const MIN_BLOCK_MINUTES = 30;
 
@@ -163,6 +167,17 @@ function stackAllDay(spans: Placed[]): Omit<WeekGridLayout, 'timed'> {
   return { allDay, hiddenAllDay };
 }
 
+type Placement =
+  | {
+      kind: 'timed';
+      event: CalendarEvent;
+      day: number;
+      startMinute: number;
+      endMinute: number;
+      endClockMinute: number;
+    }
+  | { kind: 'span'; event: CalendarEvent; startDay: number; endDay: number };
+
 /**
  * Where a same-day event ends on its day's wall clock. Across the hour the
  * clocks repeat, the end reads earlier than the start; the event then keeps
@@ -180,54 +195,87 @@ function wallClockEnd(
 }
 
 /**
- * Lays out a week of events that starts on the ISO date `weekStart`, reading
- * timed events' instants in `timeZone`.
+ * Where one event falls, counting days from the ISO date `origin`. A timed
+ * event's instants are read in `timeZone`; an event without a clock time keeps
+ * its written dates, read in the zone its row records.
  *
- * A timed event that stays within one day becomes a block (one ending at
- * exactly midnight ends at 24:00 on its own day). Anything else — all-day
- * events, journals that are not events, a timed event with no start time, and
- * one that crosses midnight — becomes a span in the all-day row. Events
- * outside the week are dropped and spans are clipped to it.
+ * A timed event that stays within one day is timed (one ending at exactly
+ * midnight ends at 24:00 on its own day). Anything else — all-day events,
+ * journals that are not events, a timed event with no start time, and one
+ * that crosses midnight — is a span of days.
+ */
+function placeEvent(
+  event: CalendarEvent,
+  origin: string,
+  timeZone: string
+): Placement {
+  const isTimed = !event.isAllDay && event.startTime !== null;
+  const datesZone = isTimed ? timeZone : (event.timeZone ?? timeZone);
+  const dayOf = (instant: string) =>
+    daysBetween(origin, localDateIn(datesZone, instant));
+  const startDay = dayOf(event.startAt);
+  const endDay = dayOf(event.endAt);
+  const startMinute = minutesIntoDayIn(timeZone, event.startAt);
+  const endMinute = minutesIntoDayIn(timeZone, event.endAt);
+  const endsOnMidnight = endMinute === 0 && isWholeMinute(event.endAt);
+  const endsAtMidnightAfter = endDay === startDay + 1 && endsOnMidnight;
+
+  if (isTimed && (endDay === startDay || endsAtMidnightAfter)) {
+    const endClockMinute = endsAtMidnightAfter ? MINUTES_IN_DAY : endMinute;
+    return {
+      kind: 'timed',
+      event,
+      day: startDay,
+      startMinute,
+      endMinute: wallClockEnd(event, startMinute, endClockMinute),
+      endClockMinute,
+    };
+  }
+
+  const lastDay = isTimed && endsOnMidnight ? endDay - 1 : endDay;
+  return {
+    kind: 'span',
+    event,
+    startDay,
+    endDay: Math.max(lastDay, startDay),
+  };
+}
+
+/**
+ * Lays out a week of events that starts on the ISO date `weekStart`, with
+ * `timeZone` the user's: timed events become blocks, the rest spans in
+ * the all-day row (see {@link placeEvent}). Events outside the week are
+ * dropped and spans are clipped to it.
  */
 export function layoutWeekGrid(
   events: CalendarEvent[],
   weekStart: string,
   timeZone: string
 ): WeekGridLayout {
-  const dayOf = (instant: string, zone: string) =>
-    daysBetween(weekStart, localDateIn(zone, instant));
-
   const spans: Placed[] = [];
   const blocksByDay = new Map<DayIndex, UnpackedBlock[]>();
 
   for (const event of events) {
-    const isTimed = !event.isAllDay && event.startTime !== null;
-    const datesZone = isTimed ? timeZone : (event.timeZone ?? timeZone);
-    const startDay = dayOf(event.startAt, datesZone);
-    const endDay = dayOf(event.endAt, datesZone);
-    const startMinute = minutesIntoDayIn(timeZone, event.startAt);
-    const endMinute = minutesIntoDayIn(timeZone, event.endAt);
-    const endsOnMidnight = endMinute === 0 && isWholeMinute(event.endAt);
-    const endsAtMidnightAfter = endDay === startDay + 1 && endsOnMidnight;
+    const placement = placeEvent(event, weekStart, timeZone);
 
-    if (isTimed && (endDay === startDay || endsAtMidnightAfter)) {
-      if (!isDayIndex(startDay)) continue;
-      const dayBlocks = blocksByDay.get(startDay) ?? [];
-      const endClockMinute = endsAtMidnightAfter ? MINUTES_IN_DAY : endMinute;
+    if (placement.kind === 'timed') {
+      const { day, startMinute, endMinute, endClockMinute } = placement;
+      if (!isDayIndex(day)) continue;
+      const dayBlocks = blocksByDay.get(day) ?? [];
       dayBlocks.push({
         event,
-        dayIndex: startDay,
+        dayIndex: day,
         startMinute,
-        endMinute: wallClockEnd(event, startMinute, endClockMinute),
+        endMinute,
         endClockMinute,
       });
-      blocksByDay.set(startDay, dayBlocks);
+      blocksByDay.set(day, dayBlocks);
       continue;
     }
 
-    const lastDay = isTimed && endsOnMidnight ? endDay - 1 : endDay;
-    if (lastDay < 0 || startDay >= DAYS_IN_WEEK) continue;
-    spans.push({ event, startDay, endDay: Math.max(lastDay, startDay) });
+    const { startDay, endDay } = placement;
+    if (endDay < 0 || startDay >= DAYS_IN_WEEK) continue;
+    spans.push({ event, startDay, endDay });
   }
 
   const timed = [...blocksByDay.keys()]
@@ -235,4 +283,57 @@ export function layoutWeekGrid(
     .flatMap(day => packDay(blocksByDay.get(day) ?? []));
 
   return { ...stackAllDay(spans), timed };
+}
+
+/** How many events each day of a laid-out week holds, hidden ones included. */
+export function eventCountsByDay(layout: WeekGridLayout): number[] {
+  const counts = [...layout.hiddenAllDay];
+  for (const span of layout.allDay) {
+    for (let day = span.startDay; day <= span.endDay; day++) counts[day]++;
+  }
+  for (const block of layout.timed) counts[block.dayIndex]++;
+  return counts;
+}
+
+export interface DayTimedEvent {
+  event: CalendarEvent;
+  startMinute: number;
+  /** The end the wall clock reads. */
+  endMinute: number;
+}
+
+export interface DayAgenda {
+  allDay: CalendarEvent[];
+  timed: DayTimedEvent[];
+}
+
+/**
+ * The events on the ISO date `day` in `timeZone`, split as the week grid
+ * splits them: spans covering the day are all day, and the day's timed
+ * events follow the clock.
+ */
+export function layoutDay(
+  events: CalendarEvent[],
+  day: string,
+  timeZone: string
+): DayAgenda {
+  const allDay: CalendarEvent[] = [];
+  const timed: DayTimedEvent[] = [];
+
+  for (const event of events) {
+    const placement = placeEvent(event, day, timeZone);
+    if (placement.kind === 'timed') {
+      const { startMinute, endClockMinute } = placement;
+      if (placement.day === 0) {
+        timed.push({ event, startMinute, endMinute: endClockMinute });
+      }
+    } else if (placement.startDay <= 0 && placement.endDay >= 0) {
+      allDay.push(event);
+    }
+  }
+
+  timed.sort(
+    (a, b) => a.startMinute - b.startMinute || a.endMinute - b.endMinute
+  );
+  return { allDay, timed };
 }

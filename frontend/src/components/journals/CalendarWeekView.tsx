@@ -21,7 +21,9 @@ import {
   AllDaySpan,
   TimedBlock,
   WeekGridLayout,
+  clockTime,
   drawnBounds,
+  eventCountsByDay,
   layoutWeekGrid,
 } from '@/lib/weekGridLayout';
 
@@ -54,9 +56,6 @@ interface WeekDay {
 }
 
 const percent = (part: number, whole: number) => `${(part * 100) / whole}%`;
-
-const clockTime = (minute: number) =>
-  `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 
 const columnLabel = (day: Date) =>
   format(day, 'EEEE, MMMM d, yyyy', { locale: enAU });
@@ -95,15 +94,6 @@ function compactWeekLabel(start: Date, end: Date): string {
   return `${format(start, 'd')}–${endLabel}`;
 }
 
-function countsByDay(layout: WeekGridLayout): number[] {
-  const counts = [...layout.hiddenAllDay];
-  for (const span of layout.allDay) {
-    for (let day = span.startDay; day <= span.endDay; day++) counts[day]++;
-  }
-  for (const block of layout.timed) counts[block.dayIndex]++;
-  return counts;
-}
-
 function firstVisibleMinute(timed: TimedBlock[]): number {
   const earliest = Math.min(
     DEFAULT_FIRST_HOUR * 60,
@@ -136,7 +126,7 @@ export function CalendarWeekView({
     () => layoutWeekGrid(events, weekStart, timeZone),
     [events, weekStart, timeZone]
   );
-  const dayCounts = countsByDay(layout);
+  const dayCounts = eventCountsByDay(layout);
   const scrollMinute = firstVisibleMinute(layout.timed);
 
   const scrollBoxRef = useRef<HTMLDivElement>(null);

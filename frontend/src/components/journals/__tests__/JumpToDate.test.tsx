@@ -149,4 +149,56 @@ describe('JumpToDate', () => {
       );
     });
   });
+  describe('as a title', () => {
+    function renderTitle(onChange = jest.fn()) {
+      render(
+        <JumpToDate
+          value='2026-12-09'
+          onChange={onChange}
+          testIdPrefix='day-jump-date'
+          trigger='title'
+          label='Wednesday 9 December'
+        />
+      );
+      return onChange;
+    }
+
+    it('shows the label on a popover trigger and on a phone sheet trigger', () => {
+      renderTitle();
+
+      for (const testId of ['day-jump-date', 'day-jump-date-sheet']) {
+        const trigger = screen.getByTestId(testId);
+        expect(trigger).toHaveTextContent('Wednesday 9 December');
+        expect(trigger).toHaveAccessibleName(
+          'Wednesday 9 December, jump to date'
+        );
+      }
+      expect(screen.getByTestId('day-jump-date')).toHaveClass(
+        'hidden',
+        'md:flex'
+      );
+      expect(screen.getByTestId('day-jump-date-sheet')).toHaveClass(
+        'md:hidden'
+      );
+    });
+
+    it('picks a day from the phone sheet and returns focus to its trigger', async () => {
+      const user = userEvent.setup({
+        advanceTimers: jest.advanceTimersByTime,
+      });
+      const onChange = renderTitle();
+
+      await user.click(screen.getByTestId('day-jump-date-sheet'));
+      expect(
+        await screen.findByRole('dialog', { name: 'Jump to date' })
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /December 15th/ }));
+
+      expect(onChange).toHaveBeenCalledWith('2026-12-15');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() =>
+        expect(screen.getByTestId('day-jump-date-sheet')).toHaveFocus()
+      );
+    });
+  });
 });
