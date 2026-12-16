@@ -50,14 +50,6 @@ jest.mock('@/components/contacts/ContactSearchCombobox', () => ({
 }));
 
 // Mock date-fns
-jest.mock('date-fns', () => ({
-  format: jest.fn(() => '01 Jan 2024'),
-}));
-
-jest.mock('date-fns/locale', () => ({
-  enAU: {},
-}));
-
 describe('JournalFilters', () => {
   let queryClient: QueryClient;
   const mockOnFiltersChange = jest.fn();
@@ -74,6 +66,7 @@ describe('JournalFilters', () => {
         <JournalFilters
           filters={filters}
           onFiltersChange={mockOnFiltersChange}
+          surface='aside'
         />
       </QueryClientProvider>
     );
@@ -239,5 +232,76 @@ describe('JournalFilters', () => {
     await user.click(clearButton);
 
     expect(mockOnFiltersChange).toHaveBeenCalledWith({});
+  });
+
+  it('shows the calendar days the filters hold', () => {
+    renderFilters({ date_from: '2026-12-10', date_to: '2026-12-12' });
+
+    expect(
+      screen.getByText(/10 Dec 2026\s*-\s*12 Dec 2026/)
+    ).toBeInTheDocument();
+  });
+
+  it('shows no date range once the parent clears the dates', () => {
+    const { rerender } = renderFilters({
+      date_from: '2024-01-01',
+      date_to: '2024-01-31',
+    });
+    expect(screen.queryByText('Pick a date range')).not.toBeInTheDocument();
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <JournalFilters
+          filters={{}}
+          onFiltersChange={mockOnFiltersChange}
+          surface='aside'
+        />
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText('Pick a date range')).toBeInTheDocument();
+  });
+
+  describe('mounted on two surfaces at once', () => {
+    const renderBoth = () => {
+      queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      return render(
+        <QueryClientProvider client={queryClient}>
+          <JournalFilters
+            filters={{ types: [JournalType.NOTE] }}
+            onFiltersChange={mockOnFiltersChange}
+            surface='aside'
+          />
+          <JournalFilters
+            filters={{ types: [JournalType.NOTE] }}
+            onFiltersChange={mockOnFiltersChange}
+            surface='sheet'
+          />
+        </QueryClientProvider>
+      );
+    };
+
+    it('labels each copy of a field on its own', () => {
+      const { container } = renderBoth();
+
+      const notes = screen.getAllByLabelText('Note');
+      expect(notes).toHaveLength(2);
+      expect(notes[0].id).not.toBe(notes[1].id);
+      expect(screen.getAllByLabelText('Calendar filter')).toHaveLength(2);
+      const ids = Array.from(container.querySelectorAll('[id]')).map(
+        element => element.id
+      );
+      expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it('gives each surface its own test ids', () => {
+      renderBoth();
+
+      expect(screen.getByTestId('journal-filters')).toBeInTheDocument();
+      expect(screen.getByTestId('journal-filters-sheet')).toBeInTheDocument();
+      expect(screen.getAllByTestId('clear-filters')).toHaveLength(1);
+    });
   });
 });

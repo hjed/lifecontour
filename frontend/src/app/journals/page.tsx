@@ -480,6 +480,7 @@ function JournalsPageContent() {
                   <JournalFilters
                     filters={effectiveFilters}
                     onFiltersChange={handleFiltersChange}
+                    surface='aside'
                   />
                 </CardContent>
               </Card>

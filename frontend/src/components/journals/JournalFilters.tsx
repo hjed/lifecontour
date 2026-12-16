@@ -7,9 +7,9 @@
 
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Calendar as CalendarIcon, X } from 'lucide-react';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { enAU } from 'date-fns/locale';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -40,6 +40,11 @@ import type { DateRange } from 'react-day-picker';
 interface JournalFiltersProps {
   readonly filters: JournalFiltersType;
   readonly onFiltersChange: (filters: JournalFiltersType) => void;
+  /**
+   * Where the panel sits. The phone sheet's footer clears everything, so the
+   * sheet copy has no clear button of its own.
+   */
+  readonly surface: 'aside' | 'sheet';
   readonly className?: string;
 }
 
@@ -71,30 +76,46 @@ const JOURNAL_TYPE_LABELS: Record<JournalType, string> = {
   [JournalType.GEAR_USAGE]: 'Gear Usage',
 };
 
+function dateRangeOf(filters: JournalFiltersType): DateRange | undefined {
+  return filters.date_from && filters.date_to
+    ? { from: parseISO(filters.date_from), to: parseISO(filters.date_to) }
+    : undefined;
+}
+
 /**
  * JournalFilters component provides a comprehensive filter panel
  */
 export function JournalFilters({
   filters,
   onFiltersChange,
+  surface,
   className,
 }: JournalFiltersProps) {
+  const idPrefix = useId();
+  const onSheet = surface === 'sheet';
+  const optionRowClass = cn('flex items-center gap-2', onSheet && 'min-h-11');
+  const optionLabelClass = cn(
+    'text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70',
+    onSheet && 'flex min-h-11 flex-1 items-center'
+  );
+  const calendarFieldId = `${idPrefix}-calendar`;
   const { data: tagsData } = useJournalTags();
   const tags = tagsData?.data || [];
 
   const { data: calendarsData } = useCalendars();
   const calendars = calendarsData?.data || [];
 
-  // Date range state
-  const [dateRange, setDateRange] = useState<DateRange | undefined>(() => {
-    if (filters.date_from && filters.date_to) {
-      return {
-        from: new Date(filters.date_from),
-        to: new Date(filters.date_to),
-      };
-    }
-    return undefined;
-  });
+  // The picker holds a half-picked range of its own, and follows the filters
+  // whenever the parent changes their dates (Clear all, for one).
+  const filterDates = `${filters.date_from ?? ''}|${filters.date_to ?? ''}`;
+  const [shownFilterDates, setShownFilterDates] = useState(filterDates);
+  const [dateRange, setDateRange] = useState<DateRange | undefined>(() =>
+    dateRangeOf(filters)
+  );
+  if (filterDates !== shownFilterDates) {
+    setShownFilterDates(filterDates);
+    setDateRange(dateRangeOf(filters));
+  }
 
   // Handle type toggle
   const handleTypeToggle = (type: JournalType) => {
@@ -197,7 +218,12 @@ export function JournalFilters({
     filters.calendar_id;
 
   return (
-    <div className={cn('space-y-4', className)} data-testid='journal-filters'>
+    <div
+      className={cn('space-y-4', className)}
+      data-testid={
+        surface === 'sheet' ? 'journal-filters-sheet' : 'journal-filters'
+      }
+    >
       {/* Date Range Filter */}
       <div className='space-y-2'>
         <Label>Date Range</Label>
@@ -207,6 +233,7 @@ export function JournalFilters({
               variant='outline'
               className={cn(
                 'w-full justify-start text-left font-normal',
+                onSheet && 'h-11',
                 !dateRange && 'text-muted-foreground'
               )}
               data-testid='journal-date-range-trigger'
@@ -232,15 +259,15 @@ export function JournalFilters({
         <Label>Journal Types</Label>
         <div className='space-y-2'>
           {Object.values(JournalType).map(type => (
-            <div key={type} className='flex items-center space-x-2'>
+            <div key={type} className={optionRowClass}>
               <Checkbox
-                id={`type-${type}`}
+                id={`${idPrefix}-type-${type}`}
                 checked={filters.types?.includes(type) || false}
                 onCheckedChange={() => handleTypeToggle(type)}
               />
               <label
-                htmlFor={`type-${type}`}
-                className='text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70'
+                htmlFor={`${idPrefix}-type-${type}`}
+                className={optionLabelClass}
               >
                 {JOURNAL_TYPE_LABELS[type]}
               </label>
@@ -258,6 +285,7 @@ export function JournalFilters({
             <Button
               variant='ghost'
               size='sm'
+              className={cn(onSheet && 'size-11')}
               onClick={handleContactClear}
               aria-label='Clear contact filter'
             >
@@ -276,17 +304,19 @@ export function JournalFilters({
       {tags.length > 0 && (
         <div className='space-y-2'>
           <Label>Tags</Label>
-          <div className='max-h-48 space-y-2 overflow-y-auto'>
+          <div
+            className={cn('space-y-2', !onSheet && 'max-h-48 overflow-y-auto')}
+          >
             {tags.map(tag => (
-              <div key={tag.id} className='flex items-center space-x-2'>
+              <div key={tag.id} className={optionRowClass}>
                 <Checkbox
-                  id={`tag-${tag.id}`}
+                  id={`${idPrefix}-tag-${tag.id}`}
                   checked={filters.tag_ids?.includes(tag.id) || false}
                   onCheckedChange={() => handleTagToggle(tag.id)}
                 />
                 <label
-                  htmlFor={`tag-${tag.id}`}
-                  className='text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70'
+                  htmlFor={`${idPrefix}-tag-${tag.id}`}
+                  className={optionLabelClass}
                 >
                   {tag.name}
                 </label>
@@ -298,12 +328,16 @@ export function JournalFilters({
 
       {/* Calendar Filter */}
       <div className='space-y-2'>
-        <Label htmlFor='calendar-filter'>Calendar</Label>
+        <Label htmlFor={calendarFieldId}>Calendar</Label>
         <Select
           value={filters.calendar_id || 'all'}
           onValueChange={handleCalendarChange}
         >
-          <SelectTrigger id='calendar-filter' aria-label='Calendar filter'>
+          <SelectTrigger
+            id={calendarFieldId}
+            aria-label='Calendar filter'
+            className={cn(onSheet && 'h-11 w-full')}
+          >
             <SelectValue placeholder='All calendars' />
           </SelectTrigger>
           <SelectContent>
@@ -318,7 +352,7 @@ export function JournalFilters({
       </div>
 
       {/* Clear Filters Button */}
-      {hasActiveFilters && (
+      {surface === 'aside' && hasActiveFilters && (
         <Button
           variant='outline'
           onClick={handleClearAll}
