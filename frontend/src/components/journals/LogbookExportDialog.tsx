@@ -39,6 +39,8 @@ import type { DateRange } from 'react-day-picker';
 interface LogbookExportDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** Where focus goes when the dialog closes and its opener has gone. */
+  readonly returnFocusTo?: () => HTMLElement | null;
 }
 
 // Outdoor activity types that are eligible for logbook export
@@ -61,8 +63,9 @@ const OUTDOOR_ACTIVITY_TYPES: { value: string; label: string }[] = [
 export function LogbookExportDialog({
   open,
   onOpenChange,
+  returnFocusTo,
 }: LogbookExportDialogProps) {
-  const returnFocus = useReturnFocus(open);
+  const returnFocus = useReturnFocus(open, returnFocusTo);
   const [dateRange, setDateRange] = useState<DateRange | undefined>();
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
 

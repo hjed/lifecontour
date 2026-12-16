@@ -187,4 +187,45 @@ describe('LogbookExportDialog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(opener).toHaveFocus());
   });
+
+  it('returns focus to returnFocusTo when its opener has gone', async () => {
+    const user = userEvent.setup();
+    function MoreMenu() {
+      const [open, setOpen] = useState(false);
+      const [menuOpen, setMenuOpen] = useState(true);
+      return (
+        <>
+          <button type='button' id='more'>
+            More
+          </button>
+          {menuOpen && (
+            <button
+              type='button'
+              onClick={() => {
+                setMenuOpen(false);
+                setOpen(true);
+              }}
+            >
+              Export logbook
+            </button>
+          )}
+          <LogbookExportDialog
+            open={open}
+            onOpenChange={setOpen}
+            returnFocusTo={() => document.getElementById('more')}
+          />
+        </>
+      );
+    }
+    render(<MoreMenu />);
+
+    await user.click(screen.getByRole('button', { name: 'Export logbook' }));
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'More' })).toHaveFocus()
+    );
+  });
 });
