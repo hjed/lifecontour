@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { openJournalMenu, showsPhoneToolbar } from './journals-toolbar';
 
 export type CalendarViewName = 'Month' | 'Week' | 'Day' | 'Agenda';
 
@@ -16,6 +17,48 @@ export async function selectCalendarView(
   page: Page,
   view: CalendarViewName
 ): Promise<void> {
+  if (showsPhoneToolbar(page)) {
+    await selectFromViewMenu(page, view);
+  } else {
+    await selectFromViewToggle(page, view);
+  }
+  await expect(
+    page.getByTestId(`calendar-${view.toLowerCase()}-view`)
+  ).toBeVisible();
+}
+
+/**
+ * Phones pick the view from a menu, with the same level-triggered retry. A
+ * lost item click leaves the modal menu open, blocking clicks on the page, so
+ * `openJournalMenu` dismisses any open menu before each attempt.
+ */
+async function selectFromViewMenu(
+  page: Page,
+  view: CalendarViewName
+): Promise<void> {
+  const trigger = page.getByTestId('journal-view-menu');
+  const selected = `View: ${view}`;
+
+  await expect(async () => {
+    if ((await trigger.getAttribute('aria-label')) !== selected) {
+      await openJournalMenu(page, trigger, { timeout: 2000 });
+      await page
+        .getByRole('menuitemradio', { name: view })
+        .click({ timeout: 2000 });
+    }
+    await expect(trigger).toHaveAttribute('aria-label', selected, {
+      timeout: 2000,
+    });
+  }).toPass({ timeout: 15000 });
+  // The menu hands focus back to its trigger as it finishes closing, which
+  // would take it from anything the test focuses before then.
+  await expect(page.getByRole('menu')).toHaveCount(0);
+}
+
+async function selectFromViewToggle(
+  page: Page,
+  view: CalendarViewName
+): Promise<void> {
   const radio = page
     .getByRole('radiogroup', { name: 'View mode' })
     .getByRole('radio', { name: `${view} view` });
@@ -28,10 +71,6 @@ export async function selectCalendarView(
       timeout: 2000,
     });
   }).toPass({ timeout: 15000 });
-
-  await expect(
-    page.getByTestId(`calendar-${view.toLowerCase()}-view`)
-  ).toBeVisible();
 }
 
 /**

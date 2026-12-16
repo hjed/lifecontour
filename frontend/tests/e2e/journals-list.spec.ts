@@ -9,11 +9,17 @@ import { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { waitForContactSearchIndexing } from './utils/test-helpers';
 import { reachForMoreJournals } from './utils/journal-list-scroll';
+import { selectCalendarView } from './utils/calendar-view';
+import {
+  expectNoHorizontalScroll,
+  expectTouchTarget,
+} from './utils/phone-layout';
 import {
   clearJournalFilters,
   closeJournalFilters,
   journalSearchValue,
   openJournalFilters,
+  openJournalAction,
   searchJournals,
   withJournalFilters,
 } from './utils/journals-toolbar';
@@ -1147,6 +1153,68 @@ test.describe('Journal List Page', () => {
       ).toBeVisible({ timeout: 30000 });
     });
 
+    test('should fit the phone toolbar in one row of 44px controls', async ({
+      authenticatedPage,
+      testCleanup,
+      isMobile,
+    }) => {
+      test.skip(!isMobile, 'The one-row toolbar is the phone layout');
+      const page = authenticatedPage;
+      const dataManager = new (
+        await import('./data-management')
+      ).TestDataManager(page);
+      await dataManager.clearAllJournals();
+      // The agenda view shows only once it has an event.
+      await dataManager.createJournals([
+        {
+          title: 'Ridge Walk',
+          content: 'On the agenda',
+          event_date_range: { start: relativeDate(0), end: relativeDate(0) },
+        },
+      ]);
+      testCleanup(async () => await dataManager.cleanup());
+      // The design's phone; the Mobile Chrome project is a wider Pixel 7.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto('/journals');
+      await expect(page.getByTestId('journals-list-ready')).toBeVisible();
+
+      // The widest row: the longest view name and a count on Filters.
+      await selectCalendarView(page, 'Agenda');
+      await searchJournals(page, isMobile, 'ridge');
+      await expect(
+        page.getByTestId('journal-filters-trigger')
+      ).toHaveAccessibleName('Filters, 1 active');
+      await expectNoHorizontalScroll(page);
+
+      const controls = [
+        page.getByTestId('journal-view-menu'),
+        page.getByTestId('journal-tags-trigger'),
+        page.getByTestId('journal-filters-trigger'),
+        page.getByTestId('journal-more-actions'),
+      ];
+      for (const control of controls) await expectTouchTarget(control);
+
+      const heading = await page
+        .getByRole('heading', { level: 1, name: 'Journals' })
+        .boundingBox();
+      const viewMenu = await controls[0].boundingBox();
+      // The toolbar's 8px bottom padding sits below its controls.
+      expect(
+        viewMenu!.y + viewMenu!.height + 8 - heading!.y
+      ).toBeLessThanOrEqual(100);
+
+      // Jump to date opens from More and gives focus back to it.
+      await openJournalAction(page, 'Jump to date');
+      const sheet = page.getByTestId('jump-date-sheet');
+      await expect(sheet).toBeVisible();
+      await expectTouchTarget(sheet.getByRole('button', { name: 'Close' }), {
+        retry: true,
+      });
+      await page.keyboard.press('Escape');
+      await expect(sheet).toBeHidden();
+      await expect(page.getByTestId('journal-more-actions')).toBeFocused();
+    });
+
     test('should search and filter from the phone Filters sheet', async ({
       authenticatedPage,
       testCleanup,
@@ -2143,11 +2211,10 @@ test.describe('Journal List Page', () => {
         page.getByRole('heading', { name: targetJournalTitle })
       ).toBeHidden();
 
-      // Click Date Jump Calendar. Assert it opened, so a lost click fails here
-      // rather than later on a calendar control that never appeared.
-      const dateJumpBtn = page.getByTestId('jump-date-button');
-      await dateJumpBtn.click();
-      await expect(dateJumpBtn).toHaveAttribute('aria-expanded', 'true');
+      // Open jump to date: a popover from md up, a sheet from More on phones.
+      // Assert it opened, so a lost click fails here rather than later on a
+      // calendar control that never appeared.
+      await openJournalAction(page, 'Jump to date');
       await expect(page.locator('[data-slot="calendar"]')).toBeVisible();
 
       // The target month's grid, named "<Month> <Year>" by react-day-picker
