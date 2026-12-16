@@ -459,6 +459,17 @@ drives the list page through `tests/e2e/utils/task-lists.ts`
 (`createTaskList(name, { icon })`, `createListTask`, `reorderListTask`,
 `deleteTaskList`).
 
+The journals page's search and filters are reached through
+`tests/e2e/utils/journals-toolbar.ts`, which takes Playwright's `isMobile`
+fixture: from `md` up they are the toolbar and the filters aside, and on a phone
+the Filters sheet. `openJournalFilters` returns the filters panel,
+`closeJournalFilters` closes the sheet before list assertions (the modal sheet
+hides the list from the accessibility tree, so a hidden heading would pass for
+the wrong reason), `withJournalFilters` wraps one step in both, and
+`searchJournals`, `journalSearchValue` and `clearJournalFilters` cover the
+search and Clear. Scope filter locators to the returned panel: the aside stays
+in the DOM on phones.
+
 ### Tag management E2E has two homes
 
 A phone has no sidebar, so tag management is tested in two places. The

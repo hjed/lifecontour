@@ -9,6 +9,10 @@
 import { test, expect } from './fixtures';
 import { selectRadixOption } from './utils/radix-select';
 import { openJournalsInView, selectCalendarView } from './utils/calendar-view';
+import {
+  closeJournalFilters,
+  openJournalFilters,
+} from './utils/journals-toolbar';
 
 /**
  * Generate an ISO datetime string offset from today by the given number of days.
@@ -322,6 +326,7 @@ test.describe('Calendar Views', () => {
   test('should respect type filter in calendar views', async ({
     authenticatedPage,
     testCleanup,
+    isMobile,
   }) => {
     const page = authenticatedPage;
     const dataManager = new (await import('./data-management')).TestDataManager(
@@ -375,7 +380,7 @@ test.describe('Calendar Views', () => {
     await expect(page.getByRole('link', { name: /note entry/i })).toBeVisible();
 
     // Apply EVENT type filter
-    const filtersSection = page.locator('[data-testid="journal-filters"]');
+    const filtersSection = await openJournalFilters(page, isMobile);
     const eventCheckbox = filtersSection.getByLabel('Event', { exact: true });
 
     const responsePromise = page.waitForResponse(
@@ -388,6 +393,7 @@ test.describe('Calendar Views', () => {
 
     await eventCheckbox.check();
     await responsePromise;
+    await closeJournalFilters(page, isMobile);
 
     // Only event should be visible
     await expect(
@@ -399,6 +405,7 @@ test.describe('Calendar Views', () => {
   test('should persist view mode during filter changes', async ({
     authenticatedPage,
     testCleanup,
+    isMobile,
   }) => {
     const page = authenticatedPage;
     const dataManager = new (await import('./data-management')).TestDataManager(
@@ -437,7 +444,7 @@ test.describe('Calendar Views', () => {
     await openJournalsInView(page, 'Month');
 
     // Apply a filter while in month view
-    const filtersSection = page.locator('[data-testid="journal-filters"]');
+    const filtersSection = await openJournalFilters(page, isMobile);
     const eventCheckbox = filtersSection.getByLabel('Event', { exact: true });
 
     const responsePromise = page.waitForResponse(
@@ -447,6 +454,7 @@ test.describe('Calendar Views', () => {
 
     await eventCheckbox.check();
     await responsePromise;
+    await closeJournalFilters(page, isMobile);
 
     // Month view should still be active after applying a filter
     await expect(page.getByTestId('calendar-month-view')).toBeVisible();
