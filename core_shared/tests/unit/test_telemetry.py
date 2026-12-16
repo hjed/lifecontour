@@ -1,4 +1,6 @@
+import logging
 import sys
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -83,3 +85,52 @@ def test_setup_telemetry_passes_the_server_request_hook_to_fastapi() -> None:
         assert instrument_app.call_args.kwargs["server_request_hook"] is hook
     finally:
         core_shared.telemetry._TELEMETRY_SETUP_DONE = original_setup_done
+
+
+def test_setup_telemetry_exports_stdlib_logs(monkeypatch: pytest.MonkeyPatch) -> None:
+    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+
+    monkeypatch.setattr("core_shared.telemetry._TELEMETRY_SETUP_DONE", False)
+    settings = SimpleNamespace(
+        enable_telemetry=True,
+        otel_service_name="test-service",
+        otel_exporter_otlp_endpoint="http://collector.invalid:4318",
+    )
+    exporter = InMemoryLogRecordExporter()
+    root_logger = logging.getLogger()
+    original_handlers = list(root_logger.handlers)
+    logger_name = "test_setup_telemetry_exports_stdlib_logs"
+
+    with (
+        patch("opentelemetry._logs.set_logger_provider") as set_logger_provider,
+        patch("opentelemetry.trace.set_tracer_provider"),
+        patch(
+            "opentelemetry.exporter.otlp.proto.http._log_exporter.OTLPLogExporter",
+            return_value=exporter,
+        ),
+        patch("opentelemetry.instrumentation.httpx.HTTPXClientInstrumentor.instrument"),
+        patch("opentelemetry.instrumentation.redis.RedisInstrumentor.instrument"),
+    ):
+        try:
+            setup_telemetry(settings)
+            logging.getLogger(logger_name).warning("disk is %s", "full")
+            set_logger_provider.call_args.args[0].force_flush()
+        finally:
+            for handler in list(root_logger.handlers):
+                if handler not in original_handlers:
+                    root_logger.removeHandler(handler)
+            if set_logger_provider.called:
+                set_logger_provider.call_args.args[0].shutdown()
+
+    [exported] = [
+        log
+        for log in exporter.get_finished_logs()
+        if log.instrumentation_scope and log.instrumentation_scope.name == logger_name
+    ]
+    attributes = exported.log_record.attributes or {}
+    assert exported.log_record.body == "disk is full"
+    assert exported.log_record.severity_text == "WARN"
+    assert exported.resource.attributes["service.name"] == "test-service"
+    assert attributes["code.file.path"] == __file__
+    assert attributes["code.function.name"] == logger_name
+    assert "code.line.number" in attributes

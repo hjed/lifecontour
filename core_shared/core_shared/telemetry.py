@@ -35,7 +35,8 @@ def setup_telemetry(
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
         OTLPSpanExporter,
     )
-    from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+    from opentelemetry.instrumentation.logging.handler import LoggingHandler
+    from opentelemetry.sdk._logs import LoggerProvider
     from opentelemetry.sdk._logs.export import (
         BatchLogRecordProcessor as LogBatchProcessor,
     )
@@ -90,7 +91,9 @@ def setup_telemetry(
                 isinstance(h, LoggingHandler) for h in logging.getLogger().handlers
             ):
                 handler = LoggingHandler(
-                    level=logging.NOTSET, logger_provider=logger_provider
+                    level=logging.NOTSET,
+                    logger_provider=logger_provider,
+                    log_code_attributes=True,
                 )
                 logging.getLogger().addHandler(handler)
 
