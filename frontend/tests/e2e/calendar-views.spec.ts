@@ -582,7 +582,10 @@ test.describe('Calendar Views', () => {
       ).TestDataManager(page);
       await dataManager.clearAllJournals();
       const calendars = await dataManager.createCalendars([
-        { name: 'Week Grid Cal', color: '#10B981' },
+        {
+          name: 'Week Grid Calendar With A Particularly Long Name For Phones',
+          color: '#10B981',
+        },
       ]);
       const midnight = `${today()}T00:00:00.000Z`;
       const allDayEvent = (title: string, content: string) => ({
@@ -612,6 +615,22 @@ test.describe('Calendar Views', () => {
               sync_invitees: false,
               start_time: '10:00:00',
               end_time: '11:30:00',
+              timezone: 'UTC',
+            },
+          },
+        },
+        {
+          title: `Grid Long ${'Unbrokentitlewithoutanyspaces'.repeat(4)}`,
+          content: 'Has to wrap on a phone',
+          event_date_range: { start: midnight, end: midnight },
+          types: ['event'],
+          type_data: {
+            event: {
+              calendar_id: calendars[0].id,
+              is_all_day: false,
+              sync_invitees: false,
+              start_time: '12:00:00',
+              end_time: '13:00:00',
               timezone: 'UTC',
             },
           },
@@ -709,11 +728,63 @@ test.describe('Calendar Views', () => {
         .locator('button[data-today]')
         .click();
 
+      const dayView = page.getByTestId('calendar-day-view');
+      await expect(dayView.locator(`[data-day="${today()}"]`)).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      await expect(page.locator(':focus')).toHaveAccessibleName(
+        /, jump to date$/
+      );
+    });
+
+    test('lists the day in all-day and timed sections', async ({
+      authenticatedPage,
+      testCleanup,
+    }) => {
+      const page = authenticatedPage;
+      await createWeekEvents(page, testCleanup);
+      await openJournalsInView(page, 'Week');
+      await page
+        .getByTestId('calendar-week-view')
+        .locator('button[data-today]')
+        .click();
+
+      const dayView = page.getByTestId('calendar-day-view');
+      // The data manager suffixes every title to keep runs apart.
+      await expect(
+        dayView
+          .getByRole('region', { name: 'All day' })
+          .getByRole('link', { name: /^Grid All Day/ })
+      ).toHaveCount(3);
+      await expect(
+        dayView.getByRole('region', { name: 'Timed' }).getByRole('link', {
+          name: /^Grid Timed Event\S*, 10:00 to 11:30, Week Grid Calendar With A Particularly Long Name For Phones$/,
+        })
+      ).toBeVisible();
+      await expect(
+        dayView.locator(`[data-day="${today()}"]`).getByTestId('day-has-events')
+      ).toBeVisible();
+    });
+
+    test('fits the day on a phone without sideways scrolling', async ({
+      authenticatedPage,
+      testCleanup,
+      isMobile,
+    }) => {
+      test.skip(!isMobile, 'The phone layout of the day view');
+      const page = authenticatedPage;
+      await page.setViewportSize({ width: 390, height: 844 });
+      await createWeekEvents(page, testCleanup);
+
+      await openJournalsInView(page, 'Day');
+
       await expect(
         page
-          .getByTestId('calendar-day-view')
-          .getByText('Today', { exact: true })
+          .getByRole('region', { name: 'Timed' })
+          .getByRole('link', { name: /^Grid Long / })
       ).toBeVisible();
+      await expectNoHorizontalScroll(page);
     });
 
     test('returns focus to the day when quick create closes', async ({
