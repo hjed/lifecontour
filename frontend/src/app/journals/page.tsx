@@ -23,6 +23,8 @@ import type { Route } from 'next';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { DayGroupedJournalList } from '@/components/journals/DayGroupedJournalList';
 import { JournalFilters } from '@/components/journals/JournalFilters';
+import { JournalFiltersSheet } from '@/components/journals/JournalFiltersSheet';
+import { countActiveJournalFilters } from '@/lib/journal-filter-count';
 import { LogbookExportDialog } from '@/components/journals/LogbookExportDialog';
 import { JournalsDesktopToolbar } from '@/components/journals/JournalsDesktopToolbar';
 import type { CalendarViewMode } from '@/components/journals/CalendarViewToggle';
@@ -364,6 +366,15 @@ function JournalsPageContent() {
     searchQuery.length > 0 ||
     Object.keys(filters).length > 0 ||
     activeTagId !== null;
+  const canClear = hasActiveFilters || anchorDate !== undefined;
+  // Only a search reports a total; the list pages through a date window.
+  const searchSettled = shouldUseSearch && debouncedSearchQuery === searchQuery;
+  const searchResultCount =
+    searchSettled && !isLoading && !error ? Number(totalJournals) : undefined;
+  const clearAll = () => {
+    clearSearch();
+    setAnchorDate(undefined);
+  };
 
   // Generate results summary text
   const getResultsSummary = () => {
@@ -423,17 +434,29 @@ function JournalsPageContent() {
           onViewModeChange={setViewMode}
           anchorDate={anchorDate}
           onJumpToDate={handleJumpToDate}
-          canClear={hasActiveFilters || anchorDate !== undefined}
-          onClear={() => {
-            clearSearch();
-            setAnchorDate(undefined);
-          }}
+          canClear={canClear}
+          onClear={clearAll}
           reviewQueueCount={reviewQueueCount}
           onOpenReviewQueue={() => setQueueOpen(true)}
           exportButtonRef={exportButtonRef}
           onOpenExport={() => setExportDialogOpen(true)}
           showFilters={showFilters}
           onToggleFilters={() => setShowFilters(!showFilters)}
+          filtersSheet={
+            <JournalFiltersSheet
+              searchQuery={searchQuery}
+              onSearchChange={handleSearchChange}
+              filters={effectiveFilters}
+              onFiltersChange={handleFiltersChange}
+              activeCount={countActiveJournalFilters(
+                searchQuery,
+                effectiveFilters
+              )}
+              resultCount={searchResultCount}
+              canClear={canClear}
+              onClearAll={clearAll}
+            />
+          }
         />
       </div>
 
@@ -473,7 +496,7 @@ function JournalsPageContent() {
       <div className='flex flex-col gap-6 md:flex-row'>
         {/* Filters Sidebar */}
         {showFilters && (
-          <aside className='w-full flex-shrink-0 md:w-64'>
+          <aside className='hidden w-full flex-shrink-0 md:block md:w-64'>
             <div className='sticky top-40'>
               <Card>
                 <CardContent className='pt-6'>

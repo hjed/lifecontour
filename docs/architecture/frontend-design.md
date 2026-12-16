@@ -273,6 +273,15 @@ Below the desktop breakpoint a section's tag tree is reached from its own page r
 - **Choosing saves before closing.** `onSelect` returns a promise: the picker closes when it resolves and stays open when it rejects, so the user can try again (the mutation's toast says why). A write conflict closes it too (`closingOnConflict`), since the conflict dialog then holds the change. Rows and triggers are disabled while the save runs. Radix returns focus to the trigger, which stays mounted when a newly chosen parent appears beside it.
 - **Search is `useJournalSearch(query, { excludeJournalId, recentWhenBlank })`** in `lib/api/journals.ts`, which `JournalSearchCombobox` shares (without `recentWhenBlank`, so a blank combobox sends nothing). It waits `JOURNAL_SEARCH_DEBOUNCE_MS` (300ms) for typing to pause, reads `GET /api/journals?search=&limit=20` under `journalKeys.list(...)` (so a journal write that refreshes the lists refreshes an open picker), keeps the last results on screen while the next search loads (`keepPreviousData`), reports the query they answer as `searchedFor`, and leaves out the excluded journal (the journal itself, which cannot be its own parent or child). It is not `useSearchJournals`, the journals page's full-text search through `/api/journals/search`.
 
+### Journal Filters on Phones
+
+The journals page's search and filters (`JournalFilters`) sit in a sticky aside from `md` up. Below `md` they move into `JournalFiltersSheet`, a bottom `Sheet` opened by a **Filters** chip (`journal-filters-trigger`). Both render, and CSS hides the aside, the toolbar's search box, its Clear button and its Show/Hide Filters toggle on phones.
+
+- **The chip counts what narrows the list** (`countActiveJournalFilters` in `lib/journal-filter-count.ts`): each type and tag (the deep-linked `?tag=` included), and a contact, a date range and a calendar once each. A search answers only the types filter, so while searching it counts the search and its types. Its accessible name carries the count ("Filters, 2 active").
+- **The sheet holds the search first, then `JournalFilters surface='sheet'`.** Its footer has **Clear all**, which does what the desktop Clear does (search, filters, URL tag and the jumped-to date), and **Show N journals**, which closes the sheet. Only a settled search reports a total; the list pages through a date window, so it reads **Show results**, as it does while loading or after an error. Focus lands on the sheet's title on open and returns to the chip on close.
+- **`JournalFilters` is mounted twice, so its ids come from `useId()`.** `surface` picks its test ids (`journal-filters` / `journal-filters-sheet`) and drops its own Clear All Filters button in the sheet, whose footer clears instead. In the sheet its checkbox rows, triggers and contact clear button are 44px, and the tag list is not a nested scroll box.
+- **The deep-linked tag's badge stays above the list on phones,** so a tag can be dropped in one tap without opening the sheet.
+
 ### State Management
 
 - Use React hooks for local component state management

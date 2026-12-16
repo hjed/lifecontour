@@ -5,10 +5,18 @@
  * in the /journals page.
  */
 
-import { Page } from '@playwright/test';
+import { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { waitForContactSearchIndexing } from './utils/test-helpers';
 import { reachForMoreJournals } from './utils/journal-list-scroll';
+import {
+  clearJournalFilters,
+  closeJournalFilters,
+  journalSearchValue,
+  openJournalFilters,
+  searchJournals,
+  withJournalFilters,
+} from './utils/journals-toolbar';
 
 /**
  * Whether a `/api/journals` request asks for days before the initial window
@@ -89,7 +97,11 @@ test.describe('Journal List Page', () => {
   });
 
   test.describe('Filtering', () => {
-    test('should toggle filters visibility', async ({ journalsWithData }) => {
+    test('should toggle filters visibility', async ({
+      journalsWithData,
+      isMobile,
+    }) => {
+      test.skip(isMobile, 'Phones open the filters in a sheet instead');
       const { page } = journalsWithData;
 
       await page.goto('/journals');
@@ -118,6 +130,7 @@ test.describe('Journal List Page', () => {
 
     test('should filter journals by search text', async ({
       journalsWithData,
+      isMobile,
     }) => {
       const { page, journals } = journalsWithData;
 
@@ -156,10 +169,7 @@ test.describe('Journal List Page', () => {
 
       // Search for a specific journal by title
       // Use just "Weekend" to search for the first journal (Weekend Hike_xxx)
-      const searchInput = page.getByTestId('search-input');
-      const searchTerm = 'Weekend';
-
-      await searchInput.fill(searchTerm);
+      await searchJournals(page, isMobile, 'Weekend');
 
       // Wait for the search to complete by checking that the matching journal is visible
       // This implicitly waits for the debounce and API call to complete
@@ -177,11 +187,8 @@ test.describe('Journal List Page', () => {
       ).toBeHidden();
 
       // Clear search
-      const clearButton = page.getByTestId('clear-filters');
-      await clearButton.click();
-
-      // Wait for the search input to be cleared as a signal that filters are reset
-      await expect(searchInput).toHaveValue('');
+      await clearJournalFilters(page, isMobile);
+      expect(await journalSearchValue(page, isMobile)).toBe('');
 
       // Verify all journals are visible again
       for (const journal of journals) {
@@ -193,7 +200,10 @@ test.describe('Journal List Page', () => {
       }
     });
 
-    test('should filter journals by type', async ({ journalsWithData }) => {
+    test('should filter journals by type', async ({
+      journalsWithData,
+      isMobile,
+    }) => {
       const { page, journals } = journalsWithData;
 
       // Navigate to journals page
@@ -210,7 +220,7 @@ test.describe('Journal List Page', () => {
       }
 
       // Find the type filter checkbox within the filters section
-      const filtersSection = page.locator('[data-testid="journal-filters"]');
+      const filtersSection = await openJournalFilters(page, isMobile);
       const noteCheckbox = filtersSection.getByLabel('Note');
 
       // Check the NOTE type checkbox and wait for API response
@@ -227,6 +237,7 @@ test.describe('Journal List Page', () => {
         }
         await responsePromise;
       }).toPass({ timeout: 10000 });
+      await closeJournalFilters(page, isMobile);
 
       // Verify only note type journals are shown
       const noteJournal = journals.find(j => j.types?.includes('note'));
@@ -252,6 +263,7 @@ test.describe('Journal List Page', () => {
     test('should combine search with type filter', async ({
       authenticatedPage,
       testCleanup,
+      isMobile,
     }) => {
       const page = authenticatedPage;
       const dataManager = new (
@@ -348,8 +360,7 @@ test.describe('Journal List Page', () => {
       }).toPass({ timeout: 30000 });
 
       // Search for "Meeting" - should match both "Meeting Notes" and "Team Meeting"
-      const searchInput = page.getByTestId('search-input');
-      await searchInput.fill('Meeting');
+      await searchJournals(page, isMobile, 'Meeting');
 
       // Wait for search results
       const meetingNotesHeading = page.getByRole('heading', {
@@ -363,7 +374,7 @@ test.describe('Journal List Page', () => {
       await expect(teamMeetingHeading).toBeVisible({ timeout: 30000 });
 
       // Now filter by EVENT type - should only show "Team Meeting"
-      const filtersSection = page.locator('[data-testid="journal-filters"]');
+      const filtersSection = await openJournalFilters(page, isMobile);
       const eventCheckbox = filtersSection.getByLabel('Event', { exact: true });
 
       await expect(async () => {
@@ -379,6 +390,7 @@ test.describe('Journal List Page', () => {
         }
         await responsePromise;
       }).toPass({ timeout: 10000 });
+      await closeJournalFilters(page, isMobile);
 
       // Should only show "Team Meeting" (EVENT type with "Meeting" in title)
       await expect(
@@ -399,6 +411,7 @@ test.describe('Journal List Page', () => {
     test('should filter journals by date range', async ({
       authenticatedPage,
       testCleanup,
+      isMobile,
     }) => {
       const page = authenticatedPage;
       const dataManager = new (
@@ -475,7 +488,10 @@ test.describe('Journal List Page', () => {
       // accessible name, because that name *is* the selected range: it changes
       // from "Pick a date range" to the dates as soon as one is chosen, and the
       // assertions below are about exactly that text.
-      const dateRangeButton = page.getByTestId('journal-date-range-trigger');
+      const filtersSection = await openJournalFilters(page, isMobile);
+      const dateRangeButton = filtersSection.getByTestId(
+        'journal-date-range-trigger'
+      );
       await dateRangeButton.click();
 
       // Wait for calendar to be visible
@@ -587,6 +603,11 @@ test.describe('Journal List Page', () => {
           timeout: 2000,
         });
       }).toPass({ timeout: 15000 });
+
+      // The range popover stays open after the second date.
+      await page.keyboard.press('Escape');
+      await expect(dateRangeButton).toHaveAttribute('aria-expanded', 'false');
+      await closeJournalFilters(page, isMobile);
 
       // Verify only the Middle journal is visible (day2 is within the range)
       await expect(
@@ -745,6 +766,7 @@ test.describe('Journal List Page', () => {
     test('should filter journals by tag', async ({
       authenticatedPage,
       testCleanup,
+      isMobile,
     }) => {
       const page = authenticatedPage;
       const dataManager = new (
@@ -815,10 +837,6 @@ test.describe('Journal List Page', () => {
         page.getByRole('heading', { name: /Mixed Journal/i })
       ).toBeVisible();
 
-      // Wait for tags to load in the filter panel
-      const filtersSection = page.locator('[data-testid="journal-filters"]');
-      await expect(filtersSection.getByText(tags[0].name)).toBeVisible();
-
       const workHeading = page.getByRole('heading', { name: /Work Meeting/i });
       const personalHeading = page.getByRole('heading', {
         name: /Personal Note/i,
@@ -842,11 +860,12 @@ test.describe('Journal List Page', () => {
       // actually waits for the filtered result.
 
       // Filter by Work tag (use the exact tag name returned from creation)
-      const workCheckbox = filtersSection.getByLabel(tags[0].name);
-      await expect(workCheckbox).toHaveAttribute('aria-checked', 'false');
-
-      await workCheckbox.click();
-      await expect(workCheckbox).toHaveAttribute('aria-checked', 'true');
+      await withJournalFilters(page, isMobile, async panel => {
+        const workCheckbox = panel.getByLabel(tags[0].name);
+        await expect(workCheckbox).toHaveAttribute('aria-checked', 'false');
+        await workCheckbox.click();
+        await expect(workCheckbox).toHaveAttribute('aria-checked', 'true');
+      });
 
       // Verify only journals with Work tag are visible
       await expect(personalHeading).toBeHidden({ timeout: 30000 });
@@ -854,8 +873,11 @@ test.describe('Journal List Page', () => {
       await expect(mixedHeading).toBeVisible({ timeout: 30000 });
 
       // Uncheck Work tag
-      await workCheckbox.click();
-      await expect(workCheckbox).toHaveAttribute('aria-checked', 'false');
+      await withJournalFilters(page, isMobile, async panel => {
+        const workCheckbox = panel.getByLabel(tags[0].name);
+        await workCheckbox.click();
+        await expect(workCheckbox).toHaveAttribute('aria-checked', 'false');
+      });
 
       // Wait for all journals to be visible again. Every list assertion in this
       // test waits on the same thing — a filter change refetching — so they all
@@ -865,11 +887,12 @@ test.describe('Journal List Page', () => {
       await expect(mixedHeading).toBeVisible({ timeout: 30000 });
 
       // Filter by Personal tag (use the exact tag name returned from creation)
-      const personalCheckbox = filtersSection.getByLabel(tags[1].name);
-      await expect(personalCheckbox).toHaveAttribute('aria-checked', 'false');
-
-      await personalCheckbox.click();
-      await expect(personalCheckbox).toHaveAttribute('aria-checked', 'true');
+      await withJournalFilters(page, isMobile, async panel => {
+        const personalCheckbox = panel.getByLabel(tags[1].name);
+        await expect(personalCheckbox).toHaveAttribute('aria-checked', 'false');
+        await personalCheckbox.click();
+        await expect(personalCheckbox).toHaveAttribute('aria-checked', 'true');
+      });
 
       // Verify only journals with Personal tag are visible
       await expect(workHeading).toBeHidden({ timeout: 30000 });
@@ -880,6 +903,7 @@ test.describe('Journal List Page', () => {
     test('should include child-tagged journals when filtering by a parent tag', async ({
       authenticatedPage,
       testCleanup,
+      isMobile,
     }) => {
       const page = authenticatedPage;
       const dataManager = new (
@@ -919,7 +943,7 @@ test.describe('Journal List Page', () => {
       await page.goto('/journals');
       await expect(page.getByTestId('journals-list-ready')).toBeVisible();
 
-      const filtersSection = page.locator('[data-testid="journal-filters"]');
+      const filtersSection = await openJournalFilters(page, isMobile);
       await expect(filtersSection.getByText(parentTag.name)).toBeVisible();
 
       const parentCheckbox = filtersSection.getByLabel(parentTag.name);
@@ -939,6 +963,7 @@ test.describe('Journal List Page', () => {
           timeout: 2000,
         });
       }).toPass({ timeout: 15000 });
+      await closeJournalFilters(page, isMobile);
 
       // The list assertions double as the wait for the filtered fetch. The
       // negative one goes first: the list still shows the unfiltered results
@@ -957,6 +982,7 @@ test.describe('Journal List Page', () => {
     test('should return the union of journals when multiple tags are selected', async ({
       authenticatedPage,
       testCleanup,
+      isMobile,
     }) => {
       const page = authenticatedPage;
       const dataManager = new (
@@ -998,7 +1024,7 @@ test.describe('Journal List Page', () => {
       await page.goto('/journals');
       await expect(page.getByTestId('journals-list-ready')).toBeVisible();
 
-      const filtersSection = page.locator('[data-testid="journal-filters"]');
+      const filtersSection = await openJournalFilters(page, isMobile);
       await expect(filtersSection.getByText(tags[0].name)).toBeVisible();
 
       const alphaCheckbox = filtersSection.getByLabel(tags[0].name);
@@ -1031,6 +1057,7 @@ test.describe('Journal List Page', () => {
 
       expect(unionRequestUrl).toContain(`tag_ids=${tags[0].id}`);
       expect(unionRequestUrl).toContain(`tag_ids=${tags[1].id}`);
+      await closeJournalFilters(page, isMobile);
 
       await expect(
         page.getByRole('heading', { name: /Alpha Entry/i })
@@ -1046,6 +1073,7 @@ test.describe('Journal List Page', () => {
     test('should filter the list from a /journals?tag= deep link and clear it', async ({
       authenticatedPage,
       testCleanup,
+      isMobile,
     }) => {
       const page = authenticatedPage;
       const dataManager = new (
@@ -1094,25 +1122,22 @@ test.describe('Journal List Page', () => {
         page.getByRole('heading', { name: /Unrelated Entry/i })
       ).toBeHidden();
 
-      // The filter panel reflects the URL state.
-      const filtersSection = page.locator('[data-testid="journal-filters"]');
-      const tagCheckbox = filtersSection.getByLabel(deepLinkTag.name);
-      await expect(tagCheckbox).toHaveAttribute('aria-checked', 'true');
-
-      // The dismissible badge is present even with the filters panel hidden.
+      // The dismissible badge sits above the list, outside the filters.
       await expect(page.getByTestId('active-tag-filter')).toBeVisible();
-      await page.getByTestId('toggle-filters').click();
-      await expect(filtersSection).toBeHidden();
       await expect(
         page.getByRole('button', {
           name: `Remove ${deepLinkTag.name} filter`,
         })
       ).toBeVisible();
-      await page.getByTestId('toggle-filters').click();
-      await expect(filtersSection).toBeVisible();
 
-      // Unchecking it drops the URL param and restores the full list.
-      await tagCheckbox.click();
+      // The filter panel reflects the URL state, and unchecking the tag drops
+      // the URL param and restores the full list.
+      await withJournalFilters(page, isMobile, async panel => {
+        const tagCheckbox = panel.getByLabel(deepLinkTag.name);
+        await expect(tagCheckbox).toHaveAttribute('aria-checked', 'true');
+        await tagCheckbox.click();
+        await expect(tagCheckbox).toHaveAttribute('aria-checked', 'false');
+      });
 
       await expect(page).toHaveURL(
         url => url.pathname === '/journals' && !url.searchParams.has('tag')
@@ -1122,9 +1147,110 @@ test.describe('Journal List Page', () => {
       ).toBeVisible({ timeout: 30000 });
     });
 
+    test('should search and filter from the phone Filters sheet', async ({
+      authenticatedPage,
+      testCleanup,
+      isMobile,
+    }) => {
+      test.skip(!isMobile, 'The Filters sheet is the phone layout');
+      const page = authenticatedPage;
+      const dataManager = new (
+        await import('./data-management')
+      ).TestDataManager(page);
+
+      await dataManager.clearAllJournals();
+
+      const stamp = Date.now();
+      const [tag] = await dataManager.createJournalTags([
+        { name: `Trail ${stamp}`, color: '#FF0000' },
+      ]);
+      const journals = await dataManager.createJournals([
+        {
+          title: 'Ridge Walk',
+          content: 'Tagged',
+          event_date_range: { start: relativeDate(-1), end: relativeDate(-1) },
+        },
+        {
+          title: `Ridge Errand ${stamp}`,
+          content: 'Not tagged',
+          event_date_range: { start: relativeDate(0), end: relativeDate(0) },
+        },
+      ]);
+      await dataManager.assignTagsToJournal(journals[0].id, [tag.id]);
+
+      testCleanup(async () => {
+        await dataManager.cleanup();
+      });
+
+      // A deep-linked tag counts on the chip, and its badge drops it without
+      // opening the sheet.
+      await page.goto(`/journals?tag=${tag.id}`);
+      await expect(page.getByTestId('journals-list-ready')).toBeVisible();
+      const trigger = page.getByTestId('journal-filters-trigger');
+      await expect(trigger).toHaveAccessibleName('Filters, 1 active');
+      await expect(page.getByTestId('journal-filters')).toBeHidden();
+      await page
+        .getByRole('button', { name: `Remove ${tag.name} filter` })
+        .click();
+      await expect(page.getByTestId('active-tag-filter')).toBeHidden();
+      await expect(trigger).toHaveAccessibleName('Filters');
+      await expect(
+        page.getByRole('heading', { name: /Ridge Errand/i })
+      ).toBeVisible({ timeout: 30000 });
+
+      // The list pages through a date window, so it has no total to show.
+      const panel = await openJournalFilters(page, isMobile);
+      const tagCheckbox = panel.getByLabel(tag.name);
+      await tagCheckbox.click();
+      await expect(tagCheckbox).toHaveAttribute('aria-checked', 'true');
+      await expect(page.getByTestId('journal-filters-show')).toHaveText(
+        'Show results'
+      );
+      await closeJournalFilters(page, isMobile);
+
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toHaveAccessibleName('Filters, 1 active');
+      await expect(
+        page.getByRole('heading', { name: /Ridge Errand/i })
+      ).toBeHidden({ timeout: 30000 });
+      await expect(
+        page.getByRole('heading', { name: /Ridge Walk/i })
+      ).toBeVisible();
+
+      // Clear all, then a search, which does report how many it found. A
+      // search answered before the index catches up is cached, so wait for
+      // the index first.
+      const query = `Errand ${stamp}`;
+      await expect(async () => {
+        const found = await page.evaluate(async q => {
+          const res = await fetch(
+            `/api/journals/search?q=${encodeURIComponent(q)}&limit=20&page=1`
+          );
+          return res.ok ? ((await res.json()).data?.length ?? 0) : 0;
+        }, query);
+        expect(found).toBe(1);
+      }).toPass({ intervals: [1000], timeout: 30000 });
+      await clearJournalFilters(page, isMobile);
+      await expect(trigger).toHaveAccessibleName('Filters');
+      await openJournalFilters(page, isMobile);
+      await page.getByTestId('search-input-sheet').fill(query);
+      await expect(page.getByTestId('journal-filters-show')).toHaveText(
+        'Show 1 journal'
+      );
+      await closeJournalFilters(page, isMobile);
+      await expect(trigger).toHaveAccessibleName('Filters, 1 active');
+      await expect(
+        page.getByRole('heading', { name: /Ridge Walk/i })
+      ).toBeHidden();
+      await expect(
+        page.getByRole('heading', { name: /Ridge Errand/i })
+      ).toBeVisible();
+    });
+
     test('should filter journals with combined filters (date + type + contact)', async ({
       authenticatedPage,
       testCleanup,
+      isMobile,
     }) => {
       const page = authenticatedPage;
       const dataManager = new (
@@ -1230,7 +1356,8 @@ test.describe('Journal List Page', () => {
       await expect(page.getByTestId('journals-list-ready')).toBeVisible();
 
       // Apply date filter — select a range that includes day1 and day2 but excludes day3
-      const dateRangeButton = page.getByRole('button', {
+      const filtersSection = await openJournalFilters(page, isMobile);
+      const dateRangeButton = filtersSection.getByRole('button', {
         name: /pick a date range/i,
       });
       await dateRangeButton.click();
@@ -1310,11 +1437,10 @@ test.describe('Journal List Page', () => {
       // the next tap.
       await page.keyboard.press('Escape');
       await expect(
-        page.getByTestId('journal-date-range-trigger')
+        filtersSection.getByTestId('journal-date-range-trigger')
       ).toHaveAttribute('aria-expanded', 'false');
 
       // Apply type filter (Note)
-      const filtersSection = page.locator('[data-testid="journal-filters"]');
       const noteCheckbox = filtersSection.getByLabel('Note', { exact: true });
 
       await expect(async () => {
@@ -1334,7 +1460,7 @@ test.describe('Journal List Page', () => {
 
       // Apply contact filter (Charlie) using unique firstName to avoid
       // matching stale MeiliSearch entries from previous test runs/retries
-      const contactCombobox = page.getByRole('combobox', {
+      const contactCombobox = filtersSection.getByRole('combobox', {
         name: /search for a contact/i,
       });
       await contactCombobox.click();
@@ -1363,6 +1489,7 @@ test.describe('Journal List Page', () => {
 
       // Wait for the API response to complete
       await contactResponsePromise;
+      await closeJournalFilters(page, isMobile);
 
       // Verify only the matching journal is visible
       await expect(
@@ -1384,6 +1511,7 @@ test.describe('Journal List Page', () => {
     test('should filter journals by calendar', async ({
       authenticatedPage,
       testCleanup,
+      isMobile,
     }) => {
       const page = authenticatedPage;
       const dataManager = new (
@@ -1466,10 +1594,9 @@ test.describe('Journal List Page', () => {
       ).toBeVisible();
 
       // Filter by Work Calendar
-      const filtersSection = page.locator('[data-testid="journal-filters"]');
-      const calendarSelect = filtersSection.getByRole('combobox', {
-        name: /calendar/i,
-      });
+      const calendarSelect = (panel: Locator) =>
+        panel.getByRole('combobox', { name: /calendar/i });
+      let filtersSection = await openJournalFilters(page, isMobile);
 
       // Start waiting for API response before selecting calendar
       const responsePromise = page.waitForResponse(
@@ -1480,7 +1607,7 @@ test.describe('Journal List Page', () => {
           response.status() === 200
       );
 
-      await calendarSelect.click();
+      await calendarSelect(filtersSection).click();
       const calendarListbox1 = page.getByRole('listbox');
       await expect(calendarListbox1).toBeVisible();
       await calendarListbox1
@@ -1494,6 +1621,7 @@ test.describe('Journal List Page', () => {
 
       // Ensure the loading state has finished and the list is rendered again
       await expect(page.getByTestId('journals-list-ready')).toBeVisible();
+      await closeJournalFilters(page, isMobile);
 
       // Verify only Work Event is visible
       await expect(
@@ -1509,6 +1637,7 @@ test.describe('Journal List Page', () => {
       ).toBeHidden();
 
       // Change to Personal Calendar
+      filtersSection = await openJournalFilters(page, isMobile);
       const personalResponsePromise = page.waitForResponse(
         response =>
           response.request().method() === 'GET' &&
@@ -1517,7 +1646,7 @@ test.describe('Journal List Page', () => {
           response.status() === 200
       );
 
-      await calendarSelect.click();
+      await calendarSelect(filtersSection).click();
       const calendarListbox2 = page.getByRole('listbox');
       await expect(calendarListbox2).toBeVisible();
       await calendarListbox2
@@ -1531,6 +1660,7 @@ test.describe('Journal List Page', () => {
 
       // Ensure the loading state has finished and the list is rendered again
       await expect(page.getByTestId('journals-list-ready')).toBeVisible();
+      await closeJournalFilters(page, isMobile);
 
       // Verify only Personal Event is visible
       await expect(
@@ -1546,7 +1676,8 @@ test.describe('Journal List Page', () => {
       ).toBeHidden();
 
       // Select "All calendars" to clear filter
-      await calendarSelect.click();
+      filtersSection = await openJournalFilters(page, isMobile);
+      await calendarSelect(filtersSection).click();
       const calendarListbox3 = page.getByRole('listbox');
       await expect(calendarListbox3).toBeVisible();
       await calendarListbox3
@@ -1558,6 +1689,7 @@ test.describe('Journal List Page', () => {
 
       // Ensure the loading state has finished and the list is rendered again
       await expect(page.getByTestId('journals-list-ready')).toBeVisible();
+      await closeJournalFilters(page, isMobile);
 
       // Wait for the filter to be cleared and all journals to be visible
       await expect(
@@ -1574,10 +1706,11 @@ test.describe('Journal List Page', () => {
     test('should keep the calendar filter in view when older days finish loading', async ({
       authenticatedPage,
       testCleanup,
+      isMobile,
     }) => {
-      // On a phone the filters panel sits above the list. Older days that
-      // arrive while the reader is using it are inserted below the panel, so
-      // nothing they can see should move — an open Select's popup included.
+      // Older days that arrive while the reader is using the filters are
+      // inserted into the list, so nothing in the filters should move — an
+      // open Select's popup included.
       const page = authenticatedPage;
       const dataManager = new (
         await import('./data-management')
@@ -1636,9 +1769,10 @@ test.describe('Journal List Page', () => {
           .toBeGreaterThan(0);
       }).toPass({ timeout: 30000 });
 
-      const calendarSelect = page
-        .getByTestId('journal-filters')
-        .getByRole('combobox', { name: /calendar/i });
+      const filtersSection = await openJournalFilters(page, isMobile);
+      const calendarSelect = filtersSection.getByRole('combobox', {
+        name: /calendar/i,
+      });
       await calendarSelect.click();
       const listbox = page.getByRole('listbox');
       await expect(listbox).toBeVisible();
@@ -1653,8 +1787,13 @@ test.describe('Journal List Page', () => {
         page.getByRole('heading', { name: /Older Note/i, includeHidden: true })
       ).toBeAttached();
 
-      // The open Select aria-hides its own trigger, so find it by id.
-      await expect(page.locator('#calendar-filter')).toBeInViewport();
+      // The open Select aria-hides its own trigger.
+      await expect(
+        filtersSection.getByRole('combobox', {
+          name: /calendar/i,
+          includeHidden: true,
+        })
+      ).toBeInViewport();
 
       const filteredResponse = page.waitForResponse(
         response =>
@@ -1668,6 +1807,7 @@ test.describe('Journal List Page', () => {
         .click();
       await filteredResponse;
       await expect(listbox).toBeHidden();
+      await closeJournalFilters(page, isMobile);
 
       await expect(page.getByTestId('journals-list-ready')).toBeVisible();
       await expect(

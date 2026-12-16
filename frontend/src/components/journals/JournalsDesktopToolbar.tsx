@@ -1,6 +1,6 @@
 'use client';
 
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import { Download, FileText, Filter, Plus, Search } from 'lucide-react';
@@ -30,6 +30,8 @@ interface JournalsDesktopToolbarProps {
   readonly onOpenExport: () => void;
   readonly showFilters: boolean;
   readonly onToggleFilters: () => void;
+  /** Below `md`, where the search, Clear and filters panel are hidden. */
+  readonly filtersSheet: ReactNode;
 }
 
 /** The journals page's search, view and action bar. */
@@ -48,13 +50,14 @@ export function JournalsDesktopToolbar({
   onOpenExport,
   showFilters,
   onToggleFilters,
+  filtersSheet,
 }: JournalsDesktopToolbarProps) {
   return (
     <Card>
       <CardContent className='pt-4 pb-4'>
         <div className='flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between'>
           <div className='flex flex-1 flex-wrap items-center gap-2'>
-            <div className='relative max-w-sm min-w-[200px] flex-1'>
+            <div className='relative hidden max-w-sm min-w-[200px] flex-1 md:block'>
               <Search className='text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2' />
               <Input
                 placeholder='Search journals...'
@@ -76,7 +79,7 @@ export function JournalsDesktopToolbar({
               <Button
                 variant='outline'
                 size='sm'
-                className='h-9'
+                className='hidden h-9 md:inline-flex'
                 onClick={onClear}
                 data-testid='clear-filters'
               >
@@ -100,6 +103,7 @@ export function JournalsDesktopToolbar({
             <div className='md:hidden'>
               <JournalTagsSheet />
             </div>
+            <div className='md:hidden'>{filtersSheet}</div>
             <Button
               ref={exportButtonRef}
               variant='outline'
@@ -115,7 +119,7 @@ export function JournalsDesktopToolbar({
               variant='outline'
               size='sm'
               onClick={onToggleFilters}
-              className='h-9 gap-2'
+              className='hidden h-9 gap-2 md:inline-flex'
               data-testid='toggle-filters'
             >
               <Filter className='h-4 w-4' />
