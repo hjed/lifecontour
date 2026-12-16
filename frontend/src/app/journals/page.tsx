@@ -27,6 +27,7 @@ import { JournalFiltersSheet } from '@/components/journals/JournalFiltersSheet';
 import { countActiveJournalFilters } from '@/lib/journal-filter-count';
 import { LogbookExportDialog } from '@/components/journals/LogbookExportDialog';
 import { JournalsDesktopToolbar } from '@/components/journals/JournalsDesktopToolbar';
+import { JournalsPhoneToolbar } from '@/components/journals/JournalsPhoneToolbar';
 import type { CalendarViewMode } from '@/components/journals/CalendarViewToggle';
 import { CalendarMonthView } from '@/components/journals/CalendarMonthView';
 import { CalendarAgendaView } from '@/components/journals/CalendarAgendaView';
@@ -124,6 +125,11 @@ function JournalsPageContent() {
   const [anchorDate, setAnchorDate] = useState<string | undefined>();
   const toolbarRef = useRef<HTMLDivElement>(null);
   const exportButtonRef = useRef<HTMLButtonElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const visibleActionsButton = () =>
+    moreButtonRef.current?.offsetParent
+      ? moreButtonRef.current
+      : exportButtonRef.current;
   const [viewMode, setViewModeState] = useState<CalendarViewMode>('list');
 
   // Load saved view mode on first client render to avoid hydration mismatch
@@ -376,6 +382,15 @@ function JournalsPageContent() {
     setAnchorDate(undefined);
   };
 
+  // Journal search has no tag parameter, so tag filters do not narrow
+  // search results — whether they came from the URL or the filter panel.
+  // Say so rather than letting the UI imply a narrowing that is not applied.
+  const selectedTagCount = effectiveFilters.tag_ids?.length ?? 0;
+  const searchTagCaveat =
+    shouldUseSearch && selectedTagCount > 0
+      ? `search covers all tags, not just the ${selectedTagCount === 1 ? 'selected one' : 'selected ones'}`
+      : undefined;
+
   // Generate results summary text
   const getResultsSummary = () => {
     if (isLoading) {
@@ -388,14 +403,7 @@ function JournalsPageContent() {
       const processingTime = searchData.meta.processing_time_ms
         ? ` (${searchData.meta.processing_time_ms}ms)`
         : '';
-      // Journal search has no tag parameter, so tag filters do not narrow
-      // search results — whether they came from the URL or the filter panel.
-      // Say so rather than letting the UI imply a narrowing that is not applied.
-      const selectedTagCount = effectiveFilters.tag_ids?.length ?? 0;
-      const tagCaveat =
-        selectedTagCount > 0
-          ? ` — search covers all tags, not just the ${selectedTagCount === 1 ? 'selected one' : 'selected ones'}`
-          : '';
+      const tagCaveat = searchTagCaveat ? ` — ${searchTagCaveat}` : '';
       return `${journalCount} found for "${debouncedSearchQuery}"${processingTime}${tagCaveat}`;
     }
 
@@ -404,18 +412,18 @@ function JournalsPageContent() {
 
   return (
     <>
-      <div className='mb-6'>
-        <h1 className='flex items-center gap-2 text-3xl font-bold tracking-tight'>
+      <div className='mb-2 md:mb-6'>
+        <h1 className='flex items-center gap-2 text-xl font-bold tracking-tight md:text-3xl'>
           {activeTagName ? (
             <>
-              <Tag className='h-7 w-7' aria-hidden='true' />
+              <Tag className='size-5 md:size-7' aria-hidden='true' />
               {activeTagName} Journals
             </>
           ) : (
             'Journals'
           )}
         </h1>
-        <p className='text-muted-foreground'>
+        <p className='text-muted-foreground hidden md:block'>
           {activeTagName
             ? `Journals tagged with "${activeTagName}"`
             : 'Your journal entries and memories.'}
@@ -442,6 +450,16 @@ function JournalsPageContent() {
           onOpenExport={() => setExportDialogOpen(true)}
           showFilters={showFilters}
           onToggleFilters={() => setShowFilters(!showFilters)}
+        />
+        <JournalsPhoneToolbar
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          anchorDate={anchorDate}
+          onJumpToDate={handleJumpToDate}
+          reviewQueueCount={reviewQueueCount}
+          onOpenReviewQueue={() => setQueueOpen(true)}
+          onOpenExport={() => setExportDialogOpen(true)}
+          moreButtonRef={moreButtonRef}
           filtersSheet={
             <JournalFiltersSheet
               searchQuery={searchQuery}
@@ -469,13 +487,13 @@ function JournalsPageContent() {
         >
           <Badge
             variant='secondary'
-            className='flex items-center gap-1 px-3 py-1'
+            className='flex items-center gap-1 px-3 py-1 max-md:overflow-visible'
           >
             <Tag className='h-3 w-3' aria-hidden='true' />
             {activeTagName ?? `Tag ${activeTagId}`}
             <button
               onClick={clearTag}
-              className='hover:bg-muted ml-1 rounded-full p-0.5'
+              className='hover:bg-muted relative ml-1 rounded-full p-0.5 max-md:after:absolute max-md:after:-inset-3.5'
               aria-label={`Remove ${activeTagName ?? 'tag'} filter`}
               data-testid='clear-tag-filter'
             >
@@ -486,12 +504,17 @@ function JournalsPageContent() {
       )}
 
       {/* Results Summary */}
-      <div className='mb-4 flex items-center gap-2'>
+      <div className='mb-4 hidden items-center gap-2 md:flex'>
         <BookOpen className='text-muted-foreground h-4 w-4' />
         <span className='text-muted-foreground text-sm'>
           {getResultsSummary()}
         </span>
       </div>
+      {searchTagCaveat && (
+        <p className='text-muted-foreground mb-4 text-sm first-letter:uppercase md:hidden'>
+          {searchTagCaveat}.
+        </p>
+      )}
 
       <div className='flex flex-col gap-6 md:flex-row'>
         {/* Filters Sidebar */}
@@ -668,11 +691,12 @@ function JournalsPageContent() {
       <ReviewQueueSidebar
         open={queueOpen}
         onOpenChange={setQueueOpen}
-        returnFocusTo={() => exportButtonRef.current}
+        returnFocusTo={visibleActionsButton}
       />
       <LogbookExportDialog
         open={exportDialogOpen}
         onOpenChange={setExportDialogOpen}
+        returnFocusTo={visibleActionsButton}
       />
     </>
   );

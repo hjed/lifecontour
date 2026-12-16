@@ -94,3 +94,60 @@ export async function clearJournalFilters(
   await page.getByTestId('clear-filters-sheet').click();
   await closeJournalFilters(page, isMobile);
 }
+
+/**
+ * Whether /journals shows its phone toolbar, which it does below Tailwind's
+ * `md` (768px). Decided by the project's viewport, never by the page's data.
+ */
+export function showsPhoneToolbar(page: Page): boolean {
+  const width = page.viewportSize()?.width;
+  if (width === undefined) throw new Error('The page has no viewport size');
+  return width < 768;
+}
+
+const DESKTOP_ACTION_BUTTONS = {
+  'Jump to date': (page: Page) => page.getByTestId('jump-date-button'),
+  'Export logbook': (page: Page) => page.getByTestId('export-logbook'),
+  'Review queue': (page: Page) =>
+    page.getByRole('button', { name: /Review Queue/i }),
+} as const;
+
+export type JournalAction = keyof typeof DESKTOP_ACTION_BUTTONS;
+
+/**
+ * Starts a journals toolbar action: its button from `md` up, or its item in
+ * the phone toolbar's More menu. `timeout` bounds each click, for callers that
+ * retry a click the settling list can swallow.
+ */
+export async function openJournalAction(
+  page: Page,
+  action: JournalAction,
+  options: { timeout?: number } = {}
+): Promise<void> {
+  if (!showsPhoneToolbar(page)) {
+    await DESKTOP_ACTION_BUTTONS[action](page).click(options);
+    return;
+  }
+  await openJournalMenu(
+    page,
+    page.getByTestId('journal-more-actions'),
+    options
+  );
+  await page
+    .getByRole('menuitem', { name: new RegExp(`^${action}`) })
+    .click(options);
+}
+
+/**
+ * Opens a phone toolbar menu. A menu left open by a lost item click is modal
+ * and blocks the trigger, so Escape dismisses it first.
+ */
+export async function openJournalMenu(
+  page: Page,
+  trigger: Locator,
+  options: { timeout?: number } = {}
+): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0, options);
+  await trigger.click(options);
+}

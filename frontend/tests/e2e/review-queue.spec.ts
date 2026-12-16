@@ -1,9 +1,11 @@
 import { test, expect } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 import { ContactTestHelpers } from './utils/test-helpers';
+import { openJournalAction } from './utils/journals-toolbar';
 
 /**
- * Open the review queue sidebar from the journals page and return it.
+ * Open the review queue sidebar from the journals page and return it: from the
+ * toolbar button from `md` up, or the More menu on a phone.
  *
  * The Review Queue button shares the header row with Export Logbook, whose
  * click was found to be swallowed by the journal list scrolling itself to
@@ -15,13 +17,10 @@ import { ContactTestHelpers } from './utils/test-helpers';
  */
 async function openReviewQueue(page: Page): Promise<Locator> {
   await expect(page.getByTestId('journals-list-ready')).toBeVisible();
-  const queueBtn = page.getByRole('button', { name: /Review Queue/i });
-  await expect(queueBtn).toBeVisible();
-
   const sidebar = page.locator('[role="dialog"]', { hasText: 'Review Queue' });
   await expect(async () => {
     if (!(await sidebar.isVisible())) {
-      await queueBtn.click({ timeout: 2000 });
+      await openJournalAction(page, 'Review queue', { timeout: 2000 });
     }
     await expect(sidebar).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 15000 });

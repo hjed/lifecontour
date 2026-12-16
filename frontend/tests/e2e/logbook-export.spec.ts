@@ -7,6 +7,7 @@
 
 import { test, expect } from './fixtures';
 import { TestDataManager } from './data-management';
+import { openJournalAction } from './utils/journals-toolbar';
 
 test.describe('Logbook Export', () => {
   test('exports outdoor logbook PDF from journals page', async ({
@@ -51,10 +52,8 @@ test.describe('Logbook Export', () => {
       timeout: 15000,
     });
 
-    // Click the Export Logbook button
-    const exportButton = page.locator('[data-testid="export-logbook"]');
-    await expect(exportButton).toBeVisible();
-    await exportButton.click();
+    // Export Logbook is a toolbar button from md up, a More menu item on phones
+    await openJournalAction(page, 'Export logbook');
 
     // Verify the export dialog opens
     const dialog = page.locator('[data-testid="logbook-export-dialog"]');
@@ -126,9 +125,7 @@ test.describe('Logbook Export', () => {
       timeout: 15000,
     });
 
-    const exportButton = page.locator('[data-testid="export-logbook"]');
-    await expect(exportButton).toBeVisible();
-    await exportButton.click();
+    await openJournalAction(page, 'Export logbook');
     const dialog = page.locator('[data-testid="logbook-export-dialog"]');
     await expect(dialog).toBeVisible();
 

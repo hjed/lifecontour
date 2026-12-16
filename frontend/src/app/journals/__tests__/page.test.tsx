@@ -357,13 +357,15 @@ describe('JournalsPage', () => {
       await waitFor(
         () => {
           expect(
-            screen.getByText(
-              /search covers all tags, not just the selected one/i
-            )
+            screen.getByText(/found for "hike".*search covers all tags/i)
           ).toBeInTheDocument();
         },
         { timeout: 3000 }
       );
+      // Phones hide the results summary, so they get the caveat on its own.
+      expect(
+        screen.getByText('search covers all tags, not just the selected one.')
+      ).toHaveClass('md:hidden');
     });
 
     it('applies no tag filter and a plain heading without a tag param', () => {

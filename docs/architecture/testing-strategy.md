@@ -468,7 +468,12 @@ hides the list from the accessibility tree, so a hidden heading would pass for
 the wrong reason), `withJournalFilters` wraps one step in both, and
 `searchJournals`, `journalSearchValue` and `clearJournalFilters` cover the
 search and Clear. Scope filter locators to the returned panel: the aside stays
-in the DOM on phones.
+in the DOM on phones. The toolbar's other actions go through
+`openJournalAction` (Jump to date, Export logbook, Review queue): a toolbar
+button from `md` up, a More menu item on a phone. It and `selectCalendarView`
+(`utils/calendar-view.ts`, the view radio or the phone's view menu) choose by
+the project's viewport width (`showsPhoneToolbar`), so their many callers need
+no `isMobile`.
 
 ### Tag management E2E has two homes
 
