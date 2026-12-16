@@ -19,7 +19,13 @@ import {
   eachDayOfInterval,
 } from 'date-fns';
 import { DisplayJournal } from '@/utils/journalTransformers';
-import { JournalType, EventState, CalendarInfoData } from '@/types/journals';
+import {
+  JournalType,
+  EventState,
+  CalendarInfoData,
+  EventDateRange,
+} from '@/types/journals';
+import { localDateIn, minutesIntoDayIn, zonedDateTime } from '@/lib/date-utils';
 
 /**
  * A calendar event derived from a DisplayJournal.
@@ -42,6 +48,10 @@ export interface CalendarEvent {
   endTime: string | null;
   /** Whether this is an all-day event */
   isAllDay: boolean;
+  /** ISO instant the event starts: its clock time in its own zone when it has both */
+  startAt: string;
+  /** ISO instant the event ends; equal to `startAt` when a timed event has no end time */
+  endAt: string;
   /** Calendar colour for visual coding (hex string) */
   calendarColor: string;
   /** Calendar name for tooltip / screen readers */
@@ -83,6 +93,49 @@ function getCalendarInfo(
 }
 
 /**
+ * The instant a bound of a timed event falls at: the stored instant when it
+ * already reads `time` on the zone's clock (an import, which keeps the real
+ * instant, even in an hour the clocks repeat), otherwise `time` on the stored
+ * instant's day in the zone (the create form stores that day's midnight).
+ */
+function boundAt(stored: string, time: string, timezone: string): string {
+  const [hours, minutes] = time.split(':').map(Number);
+  if (minutesIntoDayIn(timezone, stored) === hours * 60 + minutes) {
+    return new Date(stored).toISOString();
+  }
+  return zonedDateTime(
+    localDateIn(timezone, stored),
+    time,
+    timezone
+  ).toISOString();
+}
+
+/**
+ * The instants a journal starts and ends.
+ *
+ * A timed event's clock times only mean something in the zone its row records,
+ * on the days its range names in that zone. Without both, the stored range is
+ * the best answer there is.
+ */
+function eventInstants(
+  range: EventDateRange,
+  calendarInfo: CalendarInfoData | undefined
+): { startAt: string; endAt: string } {
+  const storedStart = new Date(range.start).toISOString();
+  const storedEnd = new Date(range.end).toISOString();
+  const timezone = calendarInfo?.timezone;
+  const startTime = calendarInfo?.start_time;
+  if (calendarInfo?.is_all_day !== false || !timezone || !startTime) {
+    return { startAt: storedStart, endAt: storedEnd };
+  }
+
+  const startAt = boundAt(range.start, startTime, timezone);
+  const endTime = calendarInfo.end_time;
+  const endAt = endTime ? boundAt(range.end, endTime, timezone) : startAt;
+  return { startAt, endAt };
+}
+
+/**
  * Convert a DisplayJournal into a CalendarEvent for calendar views.
  */
 export function toCalendarEvent(journal: DisplayJournal): CalendarEvent {
@@ -110,6 +163,7 @@ export function toCalendarEvent(journal: DisplayJournal): CalendarEvent {
     startTime,
     endTime,
     isAllDay,
+    ...eventInstants(journal.event_date_range, calendarInfo),
     calendarColor: journal.calendar?.color || DEFAULT_CALENDAR_COLOR,
     calendarName: journal.calendar?.name,
     eventState,

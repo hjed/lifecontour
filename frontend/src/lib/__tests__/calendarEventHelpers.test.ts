@@ -9,6 +9,7 @@ import {
   CalendarEvent,
 } from '../calendarEventHelpers';
 import { DisplayJournal } from '@/utils/journalTransformers';
+import { makeCalendarEvent } from '@/test-utils/calendar-event';
 import { JournalType, EventState } from '@/types/journals';
 
 const createMockDisplayJournal = (
@@ -133,6 +134,103 @@ describe('calendarEventHelpers', () => {
     });
   });
 
+  describe('toCalendarEvent startAt and endAt', () => {
+    const SYDNEY = 'Australia/Sydney';
+    /** The create form stores Sydney midnight of the 15th. */
+    const SYDNEY_15TH = '2026-04-14T14:00:00.000Z';
+
+    it.each([
+      {
+        name: 'reads an app-created event at its clock time in its own zone',
+        range: [SYDNEY_15TH, SYDNEY_15TH],
+        times: ['10:00:00', '11:30:00', SYDNEY],
+        expected: ['2026-04-15T00:00:00.000Z', '2026-04-15T01:30:00.000Z'],
+      },
+      {
+        name: 'reads an imported event in the zone it records, not the user’s',
+        range: ['2025-01-15T05:00:00.000Z', '2025-01-15T05:00:00.000Z'],
+        times: ['09:00:00', '10:00:00', 'America/New_York'],
+        expected: ['2025-01-15T14:00:00.000Z', '2025-01-15T15:00:00.000Z'],
+      },
+      {
+        name: 'takes the end time on the last day of a multi-day event',
+        range: [SYDNEY_15TH, '2026-04-15T14:00:00.000Z'],
+        times: ['22:00:00', '02:00:00', SYDNEY],
+        expected: ['2026-04-15T12:00:00.000Z', '2026-04-15T16:00:00.000Z'],
+      },
+      {
+        name: 'reads the clock time with the offset in force on a DST day',
+        range: ['2026-10-03T14:00:00.000Z', '2026-10-03T14:00:00.000Z'],
+        times: ['09:00:00', '10:00:00', SYDNEY],
+        expected: ['2026-10-03T22:00:00.000Z', '2026-10-03T23:00:00.000Z'],
+      },
+      {
+        name: 'uses the stored instants for an event with no zone',
+        range: ['2026-04-15T00:00:00.000Z', '2026-04-15T01:00:00.000Z'],
+        times: ['10:00:00', '11:00:00', null],
+        expected: ['2026-04-15T00:00:00.000Z', '2026-04-15T01:00:00.000Z'],
+      },
+      {
+        // The second 01:30 on the day New York's clocks go back.
+        name: 'keeps an imported instant in an hour the clocks repeat',
+        range: ['2025-11-02T06:30:00.000Z', '2025-11-02T07:00:00.000Z'],
+        times: ['01:30:00', '02:00:00', 'America/New_York'],
+        expected: ['2025-11-02T06:30:00.000Z', '2025-11-02T07:00:00.000Z'],
+      },
+      {
+        name: 'ends a timed event with no end time where it starts',
+        range: [SYDNEY_15TH, SYDNEY_15TH],
+        times: ['10:00:00', null, SYDNEY],
+        expected: ['2026-04-15T00:00:00.000Z', '2026-04-15T00:00:00.000Z'],
+      },
+    ] as const)('$name', ({ range, times, expected }) => {
+      const [start_time, end_time, timezone] = times;
+      const event = toCalendarEvent(
+        createMockDisplayJournal({
+          event_date_range: { start: range[0], end: range[1] },
+          type_data: {
+            event: {
+              calendar_id: 'cal-1',
+              is_all_day: false,
+              sync_invitees: false,
+              private_description: false,
+              start_time,
+              end_time,
+              timezone,
+            },
+          },
+        })
+      );
+
+      expect([event.startAt, event.endAt]).toEqual(expected);
+    });
+
+    it('uses the stored day bounds for an all-day event', () => {
+      const event = toCalendarEvent(
+        createMockDisplayJournal({
+          event_date_range: {
+            start: SYDNEY_15TH,
+            end: '2026-04-16T14:00:00.000Z',
+          },
+          type_data: {
+            event: {
+              calendar_id: 'cal-1',
+              is_all_day: true,
+              sync_invitees: false,
+              private_description: false,
+              start_time: null,
+              end_time: null,
+              timezone: SYDNEY,
+            },
+          },
+        })
+      );
+
+      expect(event.startAt).toBe(SYDNEY_15TH);
+      expect(event.endAt).toBe('2026-04-16T14:00:00.000Z');
+    });
+  });
+
   describe('toCalendarEvents', () => {
     it('converts an array of DisplayJournals to CalendarEvents', () => {
       const journals = [
@@ -154,51 +252,25 @@ describe('calendarEventHelpers', () => {
   describe('groupEventsByDate', () => {
     it('groups events into correct date buckets', () => {
       const events: CalendarEvent[] = [
-        {
-          id: '1',
+        makeCalendarEvent({
           title: 'Event A',
-          date: '2026-04-15',
-          endDate: '2026-04-15',
-          isMultiDay: false,
-          startTime: '10:00',
-          endTime: '11:00',
-          isAllDay: false,
-          calendarColor: '#3b82f6',
-          isCancelled: false,
-          journalTypes: [JournalType.EVENT],
-          hasPendingReviews: false,
-          isSyncedToGoogle: false,
-        },
-        {
+        }),
+        makeCalendarEvent({
           id: '2',
           title: 'Event B',
-          date: '2026-04-15',
-          endDate: '2026-04-15',
-          isMultiDay: false,
           startTime: '14:00',
           endTime: '15:00',
-          isAllDay: false,
           calendarColor: '#ef4444',
-          isCancelled: false,
-          journalTypes: [JournalType.EVENT],
-          hasPendingReviews: false,
-          isSyncedToGoogle: false,
-        },
-        {
+        }),
+        makeCalendarEvent({
           id: '3',
           title: 'Event C',
           date: '2026-04-16',
           endDate: '2026-04-16',
-          isMultiDay: false,
           startTime: null,
           endTime: null,
           isAllDay: true,
-          calendarColor: '#3b82f6',
-          isCancelled: false,
-          journalTypes: [JournalType.EVENT],
-          hasPendingReviews: false,
-          isSyncedToGoogle: false,
-        },
+        }),
       ];
 
       const grouped = groupEventsByDate(events);
@@ -321,21 +393,15 @@ describe('calendarEventHelpers', () => {
     });
 
     it('groupEventsByDate places multiday events in every day bucket', () => {
-      const multidayEvent: CalendarEvent = {
+      const multidayEvent = makeCalendarEvent({
         id: '10',
         title: 'Conference',
-        date: '2026-04-15',
         endDate: '2026-04-17',
         isMultiDay: true,
         startTime: null,
         endTime: null,
         isAllDay: true,
-        calendarColor: '#3b82f6',
-        isCancelled: false,
-        journalTypes: [JournalType.EVENT],
-        hasPendingReviews: false,
-        isSyncedToGoogle: false,
-      };
+      });
 
       const grouped = groupEventsByDate([multidayEvent]);
       expect(Object.keys(grouped).sort()).toEqual([
@@ -350,37 +416,20 @@ describe('calendarEventHelpers', () => {
     });
 
     it('groupEventsByDate handles mix of single and multiday events', () => {
-      const singleEvent: CalendarEvent = {
-        id: '1',
+      const singleEvent = makeCalendarEvent({
         title: 'Meeting',
-        date: '2026-04-15',
-        endDate: '2026-04-15',
-        isMultiDay: false,
-        startTime: '10:00',
-        endTime: '11:00',
-        isAllDay: false,
         calendarColor: '#ef4444',
-        isCancelled: false,
-        journalTypes: [JournalType.EVENT],
-        hasPendingReviews: false,
-        isSyncedToGoogle: false,
-      };
+      });
 
-      const multidayEvent: CalendarEvent = {
+      const multidayEvent = makeCalendarEvent({
         id: '2',
         title: 'Trip',
-        date: '2026-04-15',
         endDate: '2026-04-16',
         isMultiDay: true,
         startTime: null,
         endTime: null,
         isAllDay: true,
-        calendarColor: '#3b82f6',
-        isCancelled: false,
-        journalTypes: [JournalType.EVENT],
-        hasPendingReviews: false,
-        isSyncedToGoogle: false,
-      };
+      });
 
       const grouped = groupEventsByDate([singleEvent, multidayEvent]);
       // April 15 should have both events

@@ -12,7 +12,9 @@ import {
   formatIsoWeekdayDate,
   isIsoCalendarDate,
   localDateIn,
+  minutesIntoDayIn,
   zonedCalendarDay,
+  zonedDateTime,
   zonedMidnight,
 } from '../date-utils';
 
@@ -428,6 +430,78 @@ describe('localDateIn', () => {
 
     expect(localDateIn('Nowhere/Nothing', instant)).toBe(
       browserLocalDate(instant)
+    );
+  });
+});
+
+describe('zonedDateTime', () => {
+  it.each([
+    [
+      'a zone ahead of UTC',
+      '2026-09-05',
+      '09:30',
+      SYDNEY,
+      '2026-09-04T23:30:00.000Z',
+    ],
+    [
+      'a zone behind UTC',
+      '2025-01-15',
+      '18:45:00',
+      NEW_YORK,
+      '2025-01-15T23:45:00.000Z',
+    ],
+  ])('reads the clock time in %s', (_, day, time, zone, expected) => {
+    expect(zonedDateTime(day, time, zone).toISOString()).toBe(expected);
+  });
+
+  it('uses the offset in force at that time on a transition day', () => {
+    // Sydney goes from +10:00 to +11:00 at 02:00 on 4 October 2026.
+    expect(zonedDateTime('2026-10-04', '01:00', SYDNEY).toISOString()).toBe(
+      '2026-10-03T15:00:00.000Z'
+    );
+    expect(zonedDateTime('2026-10-04', '09:00', SYDNEY).toISOString()).toBe(
+      '2026-10-03T22:00:00.000Z'
+    );
+  });
+
+  it.each([
+    // New York jumps from 02:00 to 03:00 on 9 March 2025: 03:30 EDT.
+    ['west of UTC', '2025-03-09', NEW_YORK, '2025-03-09T07:30:00.000Z'],
+    // Sydney jumps from 02:00 to 03:00 on 4 October 2026: 03:30 AEDT.
+    ['east of UTC', '2026-10-04', SYDNEY, '2026-10-03T16:30:00.000Z'],
+  ])(
+    'moves a clock time the zone skips forward past the gap, %s',
+    (_, day, zone, expected) => {
+      expect(zonedDateTime(day, '02:30', zone).toISOString()).toBe(expected);
+    }
+  );
+
+  it('agrees with zonedMidnight at 00:00', () => {
+    expect(zonedDateTime('2026-10-04', '00:00', SYDNEY).toISOString()).toBe(
+      zonedMidnight(pickerDay('2026-10-04'), SYDNEY).toISOString()
+    );
+  });
+
+  it('falls back to the browser clock for a zone it cannot resolve', () => {
+    expect(
+      zonedDateTime('2025-01-15', '09:15', 'Not/A_Zone').toISOString()
+    ).toBe(new Date(2025, 0, 15, 9, 15).toISOString());
+  });
+});
+
+describe('minutesIntoDayIn', () => {
+  it('gives the wall-clock minutes since midnight in the zone', () => {
+    const instant = new Date('2026-07-29T20:30:00Z');
+
+    expect(minutesIntoDayIn(SYDNEY, instant)).toBe(6 * 60 + 30);
+    expect(minutesIntoDayIn(NEW_YORK, instant)).toBe(16 * 60 + 30);
+  });
+
+  it('reads the wall clock, not elapsed time, on a transition day', () => {
+    // 09:00 on the day Sydney's clocks go forward is 09:00, though only eight
+    // hours have passed since midnight.
+    expect(minutesIntoDayIn(SYDNEY, new Date('2026-10-03T22:00:00Z'))).toBe(
+      9 * 60
     );
   });
 });
