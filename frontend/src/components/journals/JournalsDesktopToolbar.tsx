@@ -73,6 +73,7 @@ export function JournalsDesktopToolbar({
               value={anchorDate}
               onChange={onJumpToDate}
               testIdPrefix='jump-date-button'
+              trigger='button'
             />
 
             {canClear && (
