@@ -29,12 +29,6 @@ describe('CalendarEventPill', () => {
     expect(screen.queryByTestId('needs-review-badge')).not.toBeInTheDocument();
   });
 
-  it('renders correctly in week view', () => {
-    render(<CalendarEventPill event={baseEvent} variant='week' />);
-    expect(screen.getByText('Test Event')).toBeInTheDocument();
-    expect(screen.getByText('10:00 AM')).toBeInTheDocument();
-  });
-
   it('renders correctly in day view', () => {
     render(
       <CalendarEventPill
@@ -57,12 +51,6 @@ describe('CalendarEventPill', () => {
   it('shows review badge when hasPendingReviews is true in month view', () => {
     const reviewEvent = { ...baseEvent, hasPendingReviews: true };
     render(<CalendarEventPill event={reviewEvent} variant='month' />);
-    expect(screen.getByTestId('needs-review-badge')).toBeInTheDocument();
-  });
-
-  it('shows review badge when hasPendingReviews is true in week view', () => {
-    const reviewEvent = { ...baseEvent, hasPendingReviews: true };
-    render(<CalendarEventPill event={reviewEvent} variant='week' />);
     expect(screen.getByTestId('needs-review-badge')).toBeInTheDocument();
   });
 

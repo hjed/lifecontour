@@ -30,7 +30,7 @@ jest.mock('@/lib/api/journals', () => {
     // Default implementation lives in defaultInfiniteJournalsResponse below,
     // re-applied in beforeEach so a per-test mockReturnValue cannot leak.
     useInfiniteJournals: jest.fn(),
-    useJournals: jest.fn(() => ({
+    useAllJournals: jest.fn(() => ({
       data: {
         data: [
           {

@@ -1206,6 +1206,41 @@ export interface DateChunkPageParam {
   date_to: string;
 }
 
+/** Every page of a journal listing, which the API serves 100 at a time. */
+async function fetchAllJournals(
+  filters: JournalFilters
+): Promise<JournalListResponse> {
+  const pages: JournalListResponse[] = [];
+  let page: number | undefined = 1;
+  while (page !== undefined) {
+    const response = await fetchJournals({
+      ...filters,
+      page,
+      limit: FUTURE_PAGE_LIMIT,
+    });
+    pages.push(response);
+    page = getNextJournalPageParam(response);
+  }
+  return { ...pages[0], data: pages.flatMap(response => response.data) };
+}
+
+/**
+ * Every journal matching `filters`, for a calendar view that must show all of
+ * a date window: the server lists newest first, so a single page could drop
+ * the window's earliest days.
+ */
+export function useAllJournals(
+  filters: JournalFilters,
+  options: { enabled?: boolean } = {}
+) {
+  return useQuery({
+    queryKey: journalKeys.allPages(getListQueryFilters(filters)),
+    queryFn: () => fetchAllJournals(filters),
+    staleTime: 5 * 60 * 1000,
+    enabled: options.enabled,
+  });
+}
+
 export function useInfiniteJournals(
   filters: JournalFilters = {},
   options: { enabled?: boolean; chunkDays?: number; anchorDate?: string } = {}
