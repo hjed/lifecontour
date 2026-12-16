@@ -43,14 +43,32 @@ import { DisplayJournal } from '@/hooks/useDisplayJournals';
 import { SearchHighlight } from '@/components/search/SearchHighlight';
 import { ContactAvatar } from '@/components/contacts/ContactAvatar';
 import { cn } from '@/lib/utils';
-import { formatDateRange } from '@/lib/date-utils';
+import {
+  formatDateRange,
+  isSameLocalDay,
+  localDateIn,
+  minutesIntoDayIn,
+} from '@/lib/date-utils';
 import { tasksDueWording } from '@/lib/task-display';
+import { eventInstants, formatTimeShort } from '@/lib/calendarEventHelpers';
+import { clockTime } from '@/lib/weekGridLayout';
 import { JournalChildrenList } from './JournalChildrenList';
 
 interface JournalListItemProps {
   readonly journal: DisplayJournal;
   readonly focusDate?: string; // YYYY-MM-DD
   readonly className?: string;
+  /**
+   * The day the list's heading names for this journal. On a phone, an event
+   * that sits within it shows its times and calendar in place of the date.
+   */
+  readonly headingDay?: HeadingDay;
+}
+
+/** An ISO date as read in a zone, the user's for the journals list. */
+export interface HeadingDay {
+  readonly date: string;
+  readonly timeZone: string;
 }
 
 // Icon mapping for journal types
@@ -93,12 +111,61 @@ function truncateContent(content: string, maxLength: number = 200): string {
 }
 
 /**
+ * When a timed event happens on the heading's day, in the heading's zone, or
+ * null when it does not sit within that day. An event that records no zone
+ * gives its clock times as saved.
+ */
+function timedEventWhen(
+  journal: DisplayJournal,
+  event: CalendarInfoData,
+  heading: HeadingDay
+): string | null {
+  const range = journal.event_date_range;
+  if (!event.timezone) {
+    const start = formatTimeShort(event.start_time);
+    const end = formatTimeShort(event.end_time);
+    if (!start || !isSameLocalDay(range.start, range.end)) return null;
+    return end ? `${start} – ${end}` : start;
+  }
+
+  const { startAt, endAt } = eventInstants(range, event);
+  const { date, timeZone } = heading;
+  if (localDateIn(timeZone, startAt) !== date) return null;
+  if (localDateIn(timeZone, endAt) !== date) return null;
+  const start = clockTime(minutesIntoDayIn(timeZone, startAt));
+  if (endAt === startAt) return start;
+  return `${start} – ${clockTime(minutesIntoDayIn(timeZone, endAt))}`;
+}
+
+/**
+ * An event's second line on a phone, under a day heading that already gives
+ * the date: "18:00 – 19:00 · Main", or "All day · Main". Null when the date
+ * should stay: a journal that is not an event, an event spanning days, or one
+ * whose time is not set.
+ */
+function phoneEventLine(
+  journal: DisplayJournal,
+  heading: HeadingDay
+): string | null {
+  const event = journal.type_data?.event as CalendarInfoData | undefined;
+  if (!event) return null;
+  const { start, end } = journal.event_date_range;
+  let when: string | null;
+  if (event.is_all_day) when = isSameLocalDay(start, end) ? 'All day' : null;
+  else if (event.start_time) when = timedEventWhen(journal, event, heading);
+  else when = null;
+  if (!when) return null;
+  return journal.calendar ? `${when} · ${journal.calendar.name}` : when;
+}
+
+/**
  * JournalListItem component displays a journal card with all relevant information
  */
 export function JournalListItem({
   journal,
   focusDate,
   className,
+  headingDay,
 }: JournalListItemProps) {
   const calendarColor = journal.calendar?.color || '#6b7280'; // Default gray
 
@@ -117,6 +184,7 @@ export function JournalListItem({
   // distinction is kept on the wire and in the transform, where a reader can
   // still tell "nothing due" from "nobody asked".
   const tasksDue = journal.tasks_due_count ?? 0;
+  const eventLine = headingDay ? phoneEventLine(journal, headingDay) : null;
 
   // Calculate depth limit based on date proximity
   let shouldExpandChildren = true;
@@ -141,6 +209,7 @@ export function JournalListItem({
       data-testid={`journal-${journal.id}`}
       className={cn(
         'relative overflow-hidden transition-shadow hover:shadow-md',
+        'max-md:rounded-none max-md:bg-transparent max-md:shadow-none max-md:ring-0 max-md:[--card-spacing:--spacing(2.5)] max-md:hover:shadow-none',
         className
       )}
     >
@@ -151,9 +220,9 @@ export function JournalListItem({
         aria-hidden='true'
       />
 
-      <CardHeader className='pl-5'>
-        <div className='flex items-start justify-between gap-2'>
-          <CardTitle className='flex items-center gap-2 text-lg'>
+      <CardHeader className='min-w-0 pl-5'>
+        <div className='flex min-w-0 items-start justify-between gap-2'>
+          <CardTitle className='flex min-w-0 items-center gap-2 text-base max-md:flex-wrap md:text-lg'>
             {/* Type icons */}
             <div className='flex gap-1' aria-label='Journal types'>
               {journal.types.map(type => {
@@ -184,7 +253,7 @@ export function JournalListItem({
             <Link
               href={`/journals/${journal.id}` as Route}
               className={cn(
-                'hover:underline',
+                'min-w-0 hover:underline max-md:min-w-32 max-md:flex-1 max-md:truncate',
                 isCancelled && 'text-muted-foreground line-through'
               )}
             >
@@ -237,18 +306,21 @@ export function JournalListItem({
         </div>
       </CardHeader>
 
-      <CardContent className='space-y-3 pl-5'>
+      <CardContent className='space-y-1 pl-5 md:space-y-3'>
         {/* Date display */}
         <div className='text-muted-foreground text-sm'>
-          {formatDateRange(
-            journal.event_date_range.start,
-            journal.event_date_range.end
-          )}
+          <span className={cn(eventLine && 'hidden md:inline')}>
+            {formatDateRange(
+              journal.event_date_range.start,
+              journal.event_date_range.end
+            )}
+          </span>
+          {eventLine && <span className='md:hidden'>{eventLine}</span>}
         </div>
 
         {/* Tags */}
         {journal.tags.length > 0 && (
-          <div className='flex flex-wrap gap-1'>
+          <div className='hidden flex-wrap gap-1 md:flex'>
             {journal.tags.map(tag => (
               <Badge
                 key={tag.id}
@@ -308,7 +380,7 @@ export function JournalListItem({
 
         {/* Content excerpt */}
         {journal.content && (
-          <p className='text-muted-foreground text-sm'>
+          <p className='text-muted-foreground hidden text-sm md:block'>
             {journal.isSearchResult ? (
               <SearchHighlight
                 text={displayContent}

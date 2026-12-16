@@ -75,7 +75,9 @@ const DEFAULT_CALENDAR_COLOR = '#6b7280';
 /**
  * Extract the HH:MM portion from an HH:MM:SS time string.
  */
-function formatTimeShort(time: string | null | undefined): string | null {
+export function formatTimeShort(
+  time: string | null | undefined
+): string | null {
   if (!time) return null;
   // Handle HH:MM:SS or HH:MM format
   const parts = time.split(':');
@@ -119,7 +121,7 @@ function boundAt(stored: string, time: string, timezone: string): string {
  * on the days its range names in that zone. Without both, the stored range is
  * the best answer there is.
  */
-function eventInstants(
+export function eventInstants(
   range: EventDateRange,
   calendarInfo: CalendarInfoData | undefined
 ): { startAt: string; endAt: string } {

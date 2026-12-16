@@ -13,6 +13,7 @@ import { Loader2 } from 'lucide-react';
 import { JournalListItem } from '@/components/journals/JournalListItem';
 import { DisplayJournal } from '@/hooks/useDisplayJournals';
 import { groupJournalsByDay } from '@/lib/journal-grouping';
+import { getBrowserTimezone } from '@/lib/api/settings';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import { DailySummaryView } from '@/components/journals/DailySummaryView';
@@ -56,6 +57,10 @@ export interface DayGroupedJournalListProps {
    * it the viewport top is used.
    */
   readonly obscuredTopRef?: RefObject<HTMLElement | null>;
+}
+
+function entryCount(count: number): string {
+  return `${count} ${count === 1 ? 'entry' : 'entries'}`;
 }
 
 export function DayGroupedJournalList({
@@ -479,9 +484,16 @@ export function DayGroupedJournalList({
             data-scroll-anchor={group.isEmpty ? undefined : ''}
             data-testid={`journal-day-group-${group.date}`}
           >
-            <h3 className='bg-background/95 supports-[backdrop-filter]:bg-background/60 sticky top-0 z-10 border-b py-2 text-lg font-semibold backdrop-blur'>
-              {displayDate}
-            </h3>
+            <div className='bg-background/95 supports-[backdrop-filter]:bg-background/60 sticky top-0 z-10 flex items-baseline gap-2 border-b py-2 backdrop-blur'>
+              <h3 className='min-w-0 flex-1 truncate text-base font-semibold md:text-lg'>
+                {displayDate}
+              </h3>
+              {!group.isEmpty && (
+                <span className='text-muted-foreground shrink-0 text-sm'>
+                  {entryCount(group.journals.length)}
+                </span>
+              )}
+            </div>
 
             {!group.isEmpty && group.journals.length >= 2 && (
               <DailySummaryView date={group.date} />
@@ -492,13 +504,17 @@ export function DayGroupedJournalList({
                 No entries
               </div>
             ) : (
-              <div className='border-border/40 space-y-3 border-l-2 pl-4'>
+              <div className='divide-border md:border-border/40 max-md:divide-y md:space-y-3 md:border-l-2 md:pl-4'>
                 {group.journals.map(journal => (
                   <JournalListItem
                     key={journal.id}
                     journal={journal}
                     focusDate={focusDate}
                     className='w-full'
+                    headingDay={{
+                      date: group.date,
+                      timeZone: getBrowserTimezone(),
+                    }}
                   />
                 ))}
               </div>

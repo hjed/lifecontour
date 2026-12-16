@@ -45,6 +45,8 @@ export interface TagsSheetSection {
   ) => Promise<CreatedRecord>;
   /** The item as the section's page lists it. */
   readonly itemCard: (page: Page, itemId: string) => Locator;
+  /** Asserts the listed item carries the tag. */
+  readonly expectItemTagged: (card: Locator, tagName: string) => Promise<void>;
 }
 
 export const JOURNAL_TAGS_SECTION: TagsSheetSection = {
@@ -74,6 +76,9 @@ export const JOURNAL_TAGS_SECTION: TagsSheetSection = {
     return { id: journal.id, name };
   },
   itemCard: (page, itemId) => page.getByTestId(`journal-${itemId}`),
+  // Phone rows keep their tags in the page but show them from md up only.
+  expectItemTagged: (card, tagName) =>
+    expect(card.getByTestId(`tag-${tagName}`)).toBeAttached(),
 };
 
 export const CONTACT_TAGS_SECTION: TagsSheetSection = {
@@ -102,6 +107,8 @@ export const CONTACT_TAGS_SECTION: TagsSheetSection = {
     return { id: contact.id, name };
   },
   itemCard: (page, itemId) => page.getByTestId(`contact-${itemId}`),
+  expectItemTagged: (card, tagName) =>
+    expect(card.getByTestId(`tag-${tagName}`)).toBeVisible(),
 };
 
 export const TAGS_SHEET_SECTIONS: readonly TagsSheetSection[] = [

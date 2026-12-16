@@ -263,6 +263,17 @@ export function minutesIntoDayIn(
  * formatDateRange("2024-01-15", "2024-01-20") // "15 - 20 Jan 2024"
  * formatDateRange("2024-01-15", "2024-02-20") // "15 Jan 2024 - 20 Feb 2024"
  */
+/** Whether two instants fall on the same day on the browser's clock. */
+export function isSameLocalDay(
+  start: string | Date,
+  end: string | Date
+): boolean {
+  return (
+    format(new Date(start), 'yyyy-MM-dd') ===
+    format(new Date(end), 'yyyy-MM-dd')
+  );
+}
+
 export function formatDateRange(
   start: string | Date,
   end: string | Date
@@ -270,8 +281,7 @@ export function formatDateRange(
   const startDate = typeof start === 'string' ? new Date(start) : start;
   const endDate = typeof end === 'string' ? new Date(end) : end;
 
-  // If same day, show single date
-  if (format(startDate, 'yyyy-MM-dd') === format(endDate, 'yyyy-MM-dd')) {
+  if (isSameLocalDay(startDate, endDate)) {
     return format(startDate, 'd MMM yyyy', { locale: enAU });
   }
 

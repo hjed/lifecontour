@@ -534,7 +534,7 @@ for (const section of TAGS_SHEET_SECTIONS) {
       // Filtered by the kept tag, so the item is on the page however many
       // the section holds.
       const sheet = await openTagsSheet(page, section, kept.id);
-      await expect(card.getByTestId(`tag-${tag.name}`)).toBeVisible();
+      await section.expectItemTagged(card, tag.name);
       const editMenuItem = await openSheetTagMenu(page, section, tag.id);
       await expectTouchTarget(editMenuItem, { retry: true });
       await editMenuItem.click();
@@ -561,7 +561,7 @@ for (const section of TAGS_SHEET_SECTIONS) {
       await expect(sheet).toBeHidden();
       await expect(card).toBeVisible();
       await expect(card.getByTestId(`tag-${tag.name}`)).toHaveCount(0);
-      await expect(card.getByTestId(`tag-${kept.name}`)).toBeVisible();
+      await section.expectItemTagged(card, kept.name);
     });
 
     test('merges a tag into another by pressing and holding it', async ({
@@ -590,7 +590,7 @@ for (const section of TAGS_SHEET_SECTIONS) {
       // Filtered by the kept tag, so the item stays on the page once the
       // source is merged away.
       const sheet = await openTagsSheet(page, section, kept.id);
-      await expect(card.getByTestId(`tag-${source.name}`)).toBeVisible();
+      await section.expectItemTagged(card, source.name);
       const dialog = await openSheetEditDialog(page, section, source.id);
       await selectRadixOption(
         page,
@@ -620,7 +620,7 @@ for (const section of TAGS_SHEET_SECTIONS) {
       await page.keyboard.press('Escape');
       await expect(sheet).toBeHidden();
       await expect(card.getByTestId(`tag-${source.name}`)).toHaveCount(0);
-      await expect(card.getByTestId(`tag-${target.name}`)).toBeVisible();
+      await section.expectItemTagged(card, target.name);
     });
   });
 }

@@ -281,6 +281,7 @@ From `md` up the journals page shows `JournalsDesktopToolbar`. Below `md` it sho
 - **`JumpToDate` is a popover or a sheet.** `trigger='button'` is the desktop toolbar's button and popover; `trigger='none'` is the phone's bottom sheet, opened by its owner. Either opens with focus on the day jumped to, or on today.
 - **The phone row fits 390px with its widest content** (Agenda, and a count on Filters): the view menu shows only its label, which truncates before the row would scroll sideways. More shows a dot, and says "N to review" in its name, while the review queue has items.
 - **Phones keep the search caveat.** With the results summary hidden, a search with tags selected shows its own line saying search covers all tags.
+- **The list is denser on phones.** Below `md`, `JournalListItem` drops its card chrome (no radius, ring or shadow) and becomes a divided row: a one-line truncated title, then for an event its times and calendar ("18:00 – 19:00 · Main", or "All day · Main") in place of the date, but only for an event that sits within its day heading's day (`headingDay`). A timed event's times are converted to the zone the heading is read in, the browser's, as the list groups by it; an event that falls outside that day, a multi-day event, and search results and contact journals keep their date, then people, with tags and the content excerpt shown from `md` up only. Each day heading shows its entry count ("3 entries") beside it, outside the `h3` so the heading's name stays the date.
 
 ### Journal Filters on Phones
 

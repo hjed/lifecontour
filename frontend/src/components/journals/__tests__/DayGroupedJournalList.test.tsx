@@ -1,7 +1,8 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { DayGroupedJournalList } from '../DayGroupedJournalList';
 import { DisplayJournal } from '@/hooks/useDisplayJournals';
 import { JournalType } from '@/types/journals';
+import { zonedDateTime } from '@/lib/date-utils';
 
 // Mock the DailySummaryView component
 jest.mock('@/components/journals/DailySummaryView', () => ({
@@ -89,6 +90,91 @@ describe('DayGroupedJournalList', () => {
     expect(
       screen.queryByTestId('mock-daily-summary-2026-04-30')
     ).not.toBeInTheDocument();
+  });
+
+  it('counts each day’s entries beside its heading', () => {
+    render(
+      <DayGroupedJournalList
+        journals={[
+          createMockJournal('1', '2026-04-29T10:00:00Z'),
+          createMockJournal('2', '2026-04-29T11:00:00Z'),
+          createMockJournal('3', '2026-04-30T10:00:00Z'),
+        ]}
+        collapseEmptyDays={false}
+      />
+    );
+
+    const busyDay = screen.getByTestId('journal-day-group-2026-04-29');
+    expect(within(busyDay).getByText('2 entries')).toBeInTheDocument();
+    expect(
+      within(busyDay).getByRole('heading', {
+        name: 'Wednesday, April 29th, 2026',
+      })
+    ).toBeInTheDocument();
+    const quietDay = screen.getByTestId('journal-day-group-2026-04-30');
+    expect(within(quietDay).getByText('1 entry')).toBeInTheDocument();
+  });
+
+  it('keeps a multi-day event’s range, which its day heading cannot give', () => {
+    const trip = {
+      ...createMockJournal('1', '2026-04-29T00:00:00'),
+      event_date_range: {
+        start: '2026-04-29T00:00:00',
+        end: '2026-05-01T00:00:00',
+      },
+      types: [JournalType.EVENT],
+      type_data: {
+        event: {
+          calendar_id: 'c1',
+          is_all_day: true,
+          sync_invitees: false,
+          private_description: false,
+        },
+      },
+    } as DisplayJournal;
+
+    render(
+      <DayGroupedJournalList journals={[trip]} collapseEmptyDays={false} />
+    );
+
+    expect(screen.getByText('29 Apr 2026 - 1 May 2026')).not.toHaveClass(
+      'hidden'
+    );
+    expect(screen.queryByText('All day')).not.toBeInTheDocument();
+  });
+
+  it('gives a timed event its times in the zone its day heading is read in', () => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const meeting = {
+      ...createMockJournal('1', '2026-04-29T00:00:00'),
+      event_date_range: {
+        start: zonedDateTime('2026-04-29', '00:00', zone).toISOString(),
+        end: zonedDateTime('2026-04-29', '00:00', zone).toISOString(),
+      },
+      types: [JournalType.EVENT],
+      calendar: { id: 'c1', name: 'Main' },
+      type_data: {
+        event: {
+          calendar_id: 'c1',
+          is_all_day: false,
+          sync_invitees: false,
+          private_description: false,
+          start_time: '18:00:00',
+          end_time: '19:00:00',
+          timezone: zone,
+        },
+      },
+    } as DisplayJournal;
+
+    render(
+      <DayGroupedJournalList journals={[meeting]} collapseEmptyDays={false} />
+    );
+
+    expect(
+      within(screen.getByTestId('journal-day-group-2026-04-29')).getByText(
+        '18:00 – 19:00 · Main'
+      )
+    ).toBeInTheDocument();
   });
 
   describe('sentinel-driven fetching', () => {
