@@ -11,6 +11,8 @@ describe('CalendarEventPill', () => {
     endDate: '2023-10-10',
     isMultiDay: false,
     isAllDay: false,
+    startAt: '2026-04-15T00:00:00.000Z',
+    endAt: '2026-04-15T01:00:00.000Z',
     calendarColor: '#ff0000',
     calendarName: 'Personal',
     hasPendingReviews: false,

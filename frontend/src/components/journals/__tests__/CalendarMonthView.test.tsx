@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CalendarMonthView } from '../CalendarMonthView';
 import { CalendarEvent } from '@/lib/calendarEventHelpers';
-import { JournalType } from '@/types/journals';
+import { makeCalendarEvent } from '@/test-utils/calendar-event';
 
 // Mock next/link
 jest.mock('next/link', () => {
@@ -23,25 +23,7 @@ jest.mock('next/link', () => {
   };
 });
 
-const createMockEvent = (
-  overrides: Partial<CalendarEvent> = {}
-): CalendarEvent => ({
-  id: '1',
-  title: 'Test Event',
-  date: '2026-04-15',
-  endDate: '2026-04-15',
-  isMultiDay: false,
-  startTime: '10:00',
-  endTime: '11:00',
-  isAllDay: false,
-  calendarColor: '#3b82f6',
-  calendarName: 'Personal',
-  isCancelled: false,
-  journalTypes: [JournalType.EVENT],
-  hasPendingReviews: false,
-  isSyncedToGoogle: false,
-  ...overrides,
-});
+const createMockEvent = makeCalendarEvent;
 
 describe('CalendarMonthView', () => {
   const defaultProps = {

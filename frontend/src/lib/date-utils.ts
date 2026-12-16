@@ -182,33 +182,69 @@ export function zonedCalendarDay(
  * // "2026-09-04T14:00:00.000Z"
  */
 export function zonedMidnight(day: Date, timezone: string): Date {
-  const browserMidnight = new Date(
-    day.getFullYear(),
-    day.getMonth(),
-    day.getDate()
+  return zonedDateTime(formatDateOnly(day), '00:00', timezone);
+}
+
+/**
+ * The UTC instant of the wall-clock `time` (`HH:MM` or `HH:MM:SS`) on the ISO
+ * calendar `day` in `timezone`.
+ *
+ * How a journal's clock time is read back: `journal_calendar_info` stores the
+ * time alone, meaningful only in the zone that row records. The offset is
+ * probed twice for the reason {@link zonedMidnight} gives, and a time the zone
+ * skips resolves forward to the matching time after the gap. A zone `Intl`
+ * does not know falls back to the browser's clock.
+ *
+ * @example
+ * zonedDateTime('2026-09-05', '09:30', 'Australia/Sydney').toISOString()
+ * // "2026-09-04T23:30:00.000Z"
+ */
+export function zonedDateTime(
+  day: string,
+  time: string,
+  timezone: string
+): Date {
+  const [year, month, date] = day.split('-').map(Number);
+  const [hours, minutes, seconds = 0] = time.split(':').map(Number);
+  const wallClock = new Date(
+    Date.UTC(year, month - 1, date, hours, minutes, seconds)
   );
 
-  const utcMidnight = new Date(`${formatDateOnly(day)}T00:00:00.000Z`);
-
   try {
-    const dayEndOffset = zoneOffsetMs(timezone, utcMidnight);
-    const candidate = new Date(utcMidnight.getTime() - dayEndOffset);
+    const laterOffset = zoneOffsetMs(timezone, wallClock);
+    const candidate = new Date(wallClock.getTime() - laterOffset);
 
-    const dayStartOffset = zoneOffsetMs(timezone, candidate);
-    if (dayStartOffset === dayEndOffset) {
+    const earlierOffset = zoneOffsetMs(timezone, candidate);
+    if (earlierOffset === laterOffset) {
       return candidate;
     }
 
-    const corrected = new Date(utcMidnight.getTime() - dayStartOffset);
-    return zoneOffsetMs(timezone, corrected) === dayStartOffset
-      ? corrected
-      : candidate;
+    const corrected = new Date(wallClock.getTime() - earlierOffset);
+    if (zoneOffsetMs(timezone, corrected) === earlierOffset) {
+      return corrected;
+    }
+    // Neither offset gives back this clock time: it falls in a gap.
+    return candidate > corrected ? candidate : corrected;
   } catch {
-    // A zone `Intl` does not know — a stale cached timezone, most likely. The
-    // browser's midnight is the answer this had before there was a zone to
-    // anchor on, and losing the anchor should not lose the edit.
-    return browserMidnight;
+    return new Date(year, month - 1, date, hours, minutes, seconds);
   }
+}
+
+/** How far into its day `instant` is on `timezone`'s wall clock, in minutes. */
+export function minutesIntoDayIn(
+  timezone: string,
+  instant: string | Date
+): number {
+  const moment = instant instanceof Date ? instant : new Date(instant);
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = zoneParts(timezone, moment);
+  } catch {
+    parts = zoneParts(undefined, moment);
+  }
+  return (
+    Number(partValue(parts, 'hour')) * 60 + Number(partValue(parts, 'minute'))
+  );
 }
 
 /**
