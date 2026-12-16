@@ -22,38 +22,16 @@ jest.mock('next/link', () => {
   return MockLink;
 });
 
-// Mock the JournalSearchCombobox
-jest.mock('../JournalSearchCombobox', () => {
-  const MockJournalSearchCombobox = ({
-    onSelect,
-    inputId,
-    placeholder,
-    excludeJournalId,
-  }: {
-    onSelect: (journal: { id: string; attributes: { title: string } }) => void;
-    inputId?: string;
-    placeholder?: string;
-    excludeJournalId?: string;
-  }) => (
-    <div data-testid='journal-search-combobox'>
-      <input
-        id={inputId}
-        placeholder={placeholder}
-        data-exclude-id={excludeJournalId}
-        onChange={e => {
-          if (e.target.value === 'select-parent') {
-            onSelect({
-              id: '99',
-              attributes: { title: 'Selected Parent' },
-            } as { id: string; attributes: { title: string } });
-          }
-        }}
-      />
-    </div>
-  );
-  MockJournalSearchCombobox.displayName = 'MockJournalSearchCombobox';
-  return { JournalSearchCombobox: MockJournalSearchCombobox };
-});
+jest.mock('../JournalPicker', () =>
+  (
+    jest.requireActual(
+      '@/test-utils/mock-journal-picker'
+    ) as typeof import('@/test-utils/mock-journal-picker')
+  ).mockJournalPickerModule({
+    id: '99',
+    attributes: { title: 'Selected Parent' },
+  })
+);
 
 describe('JournalParentSelector', () => {
   const mockParent: ParentJournalSummary = {
@@ -144,10 +122,8 @@ describe('JournalParentSelector', () => {
     });
   });
 
-  describe('Search functionality', () => {
-    it('passes currentJournalId as excludeJournalId to the search combobox', async () => {
-      const user = userEvent.setup();
-
+  describe('Choosing a parent', () => {
+    it('searches every journal but this one', () => {
       render(
         <JournalParentSelector
           currentJournalId='10'
@@ -156,19 +132,13 @@ describe('JournalParentSelector', () => {
         />
       );
 
-      // Open the popover
-      const setButton = screen.getByRole('button', { name: /set parent/i });
-      await user.click(setButton);
-
-      // The search combobox should have the excludeJournalId set
-      const searchInput = screen.getByTestId('journal-search-combobox');
-      const input = searchInput.querySelector('input');
-      expect(input).toHaveAttribute('data-exclude-id', '10');
+      const picker = screen.getByRole('button', { name: /set parent/i });
+      expect(picker).toHaveAttribute('data-exclude-id', '10');
+      expect(picker).toHaveAttribute('data-title', 'Choose parent journal');
     });
 
-    it('calls onParentChange when a journal is selected from search', async () => {
+    it('saves the chosen journal as the parent', async () => {
       const user = userEvent.setup();
-
       render(
         <JournalParentSelector
           currentJournalId='10'
@@ -177,17 +147,34 @@ describe('JournalParentSelector', () => {
         />
       );
 
-      // Open the popover
-      const setButton = screen.getByRole('button', { name: /set parent/i });
-      await user.click(setButton);
-
-      // Trigger selection
-      const input = screen
-        .getByTestId('journal-search-combobox')
-        .querySelector('input')!;
-      await user.type(input, 'select-parent');
+      await user.click(screen.getByRole('button', { name: /set parent/i }));
 
       expect(mockOnParentChange).toHaveBeenCalledWith('99');
+    });
+
+    it('keeps the picker, and its focus, when the new parent arrives', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(
+        <JournalParentSelector
+          currentJournalId='10'
+          onParentChange={mockOnParentChange}
+          onParentRemove={mockOnParentRemove}
+        />
+      );
+      await user.click(screen.getByRole('button', { name: /set parent/i }));
+
+      rerender(
+        <JournalParentSelector
+          currentJournalId='10'
+          parent={mockParent}
+          onParentChange={mockOnParentChange}
+          onParentRemove={mockOnParentRemove}
+        />
+      );
+
+      expect(
+        screen.getByRole('button', { name: /change parent/i })
+      ).toHaveFocus();
     });
   });
 

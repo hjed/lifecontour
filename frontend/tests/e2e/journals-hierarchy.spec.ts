@@ -281,7 +281,9 @@ test.describe('Journal Hierarchy', () => {
     await addExistingButton.click();
 
     // 4. Search for the child journal
-    const searchInput = page.locator('#add-existing-child-search');
+    const searchInput = page.getByRole('combobox', {
+      name: 'Choose a child journal',
+    });
     await expect(searchInput).toBeVisible();
     await searchInput.fill(childTitle);
 
@@ -348,7 +350,9 @@ test.describe('Journal Hierarchy', () => {
     await setParentButton.click();
 
     // 4. Search for the parent journal
-    const parentSearchInput = page.locator('#parent-journal-search');
+    const parentSearchInput = page.getByRole('combobox', {
+      name: 'Choose parent journal',
+    });
     await expect(parentSearchInput).toBeVisible();
     await parentSearchInput.fill(parentTitle);
 
