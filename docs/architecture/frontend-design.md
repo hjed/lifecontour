@@ -302,6 +302,15 @@ The journals page's search and filters (`JournalFilters`) sit in a sticky aside 
 - **Creating an event.** Each column is a `group` named by its date and event count, holding a full-size "Add event on <day>" button behind its events, which carries `data-date-key` so quick create returns focus to it. Within a column, events follow the clock in tab order.
 - **Getting around.** A 44px **Today** button moves to the week holding the user's today (`zonedCalendarDay`, not the browser's date). Each day header is a button that opens that day in Day view. One clock, ticking on each minute boundary, drives both today's highlight and the line marking the current time on today's column, so both move to the next day together at midnight. Below `md` the week title is compact ("13–19 Apr 2026") so it fits beside the buttons.
 
+### Day View
+
+`CalendarDayView` shows one day at every width, under a strip of its week.
+
+- **Same placement as the week grid.** `layoutDay(events, day, timeZone)` in `lib/weekGridLayout.ts` shares `placeEvent` with `layoutWeekGrid`, so an event is all day or timed, and on the same day, in both views. Day view fetches the widened week (`getWeekFetchRange`), the same query as the week grid, so switching between them reads the cache and the strip can mark each day that has events (`eventCountsByDay`).
+- **Title.** The date is a `JumpToDate` with `trigger='title'`: a Popover from `md` up and a bottom Sheet with its own trigger below, switched by CSS (test ids `day-jump-date` and `day-jump-date-sheet`). When a week header or "+N" opens Day view, the page passes `autoFocusTitle` and the visible title takes focus on mount, since the button that opened it has gone.
+- **Sections.** "All day" then "Timed", each a labelled `section` of cards linking to the journal: a 56px time column, then the title (one line all day, two lines timed) and the calendar's colour and name. Each card's name carries what only its styling shows: cancelled, needs review.
+- **Creating an event.** An "Add event" button after the sections carries `data-date-key`, so quick create returns focus to it.
+
 ### State Management
 
 - Use React hooks for local component state management

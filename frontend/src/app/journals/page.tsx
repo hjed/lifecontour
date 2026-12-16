@@ -53,7 +53,6 @@ import {
   getMonthDateRange,
   getAgendaDateRange,
   getWeekFetchRange,
-  getDayDateRange,
 } from '@/lib/calendarEventHelpers';
 import { BookOpen, Plus, Tag, X } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
@@ -143,8 +142,12 @@ function JournalsPageContent() {
     }
   }, []);
 
+  /** Day view was opened from the week, so its title takes focus. */
+  const [focusDayTitle, setFocusDayTitle] = useState(false);
+
   const setViewMode = (mode: CalendarViewMode) => {
     setViewModeState(mode);
+    setFocusDayTitle(false);
     if (typeof window !== 'undefined') {
       window.sessionStorage.setItem('pms_view_mode', mode);
     }
@@ -254,10 +257,6 @@ function JournalsPageContent() {
     () => getWeekFetchRange(anchorDate ? parseISO(anchorDate) : new Date()),
     [anchorDate]
   );
-  const dayDateRange = useMemo(
-    () => getDayDateRange(anchorDate ? parseISO(anchorDate) : new Date()),
-    [anchorDate]
-  );
   const agendaDateRange = useMemo(
     () =>
       getAgendaDateRange(
@@ -277,18 +276,11 @@ function JournalsPageContent() {
         date_to: monthDateRange.end,
       };
     }
-    if (viewMode === 'week') {
+    if (viewMode === 'week' || viewMode === 'day') {
       return {
         ...baseFilters,
         date_from: weekFetchRange.start,
         date_to: weekFetchRange.end,
-      };
-    }
-    if (viewMode === 'day') {
-      return {
-        ...baseFilters,
-        date_from: dayDateRange.start,
-        date_to: dayDateRange.end,
       };
     }
     if (viewMode === 'agenda') {
@@ -304,7 +296,6 @@ function JournalsPageContent() {
     viewMode,
     monthDateRange,
     weekFetchRange,
-    dayDateRange,
     agendaDateRange,
   ]);
 
@@ -633,6 +624,7 @@ function JournalsPageContent() {
                   onOpenDay={date => {
                     setAnchorDate(date);
                     setViewMode('day');
+                    setFocusDayTitle(true);
                   }}
                   onSlotClick={openQuickCreate}
                   isLoading={isCalendarLoading}
@@ -643,8 +635,8 @@ function JournalsPageContent() {
 
           {/* Day View */}
           {viewMode === 'day' && (
-            <Card>
-              <CardContent className='pt-6'>
+            <Card className='max-md:py-2'>
+              <CardContent className='px-1 md:px-6 md:pt-6'>
                 <CalendarDayView
                   anchorDate={anchorDate ? parseISO(anchorDate) : new Date()}
                   events={calendarEvents}
@@ -653,6 +645,7 @@ function JournalsPageContent() {
                   }
                   onSlotClick={openQuickCreate}
                   isLoading={isCalendarLoading}
+                  autoFocusTitle={focusDayTitle}
                 />
               </CardContent>
             </Card>

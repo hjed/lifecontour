@@ -288,15 +288,3 @@ export function getWeekFetchRange(date: Date): { start: string; end: string } {
     end: format(addDays(parseISO(week.end), 1), 'yyyy-MM-dd'),
   };
 }
-
-/**
- * Get the date range for a single day view.
- * @param date - The target date
- */
-export function getDayDateRange(date: Date): { start: string; end: string } {
-  const dateStr = format(date, 'yyyy-MM-dd');
-  return {
-    start: dateStr,
-    end: dateStr,
-  };
-}

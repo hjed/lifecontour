@@ -6,7 +6,6 @@ import {
   getAgendaDateRange,
   getWeekDateRange,
   getWeekFetchRange,
-  getDayDateRange,
   CalendarEvent,
 } from '../calendarEventHelpers';
 import { DisplayJournal } from '@/utils/journalTransformers';
@@ -363,15 +362,6 @@ describe('calendarEventHelpers', () => {
       // April, and is 00:30 on Monday 13 April in Kiritimati (UTC+14).
       const range = getWeekFetchRange(new Date(2026, 3, 13));
       expect(range.start <= '2026-04-11').toBe(true);
-    });
-  });
-
-  describe('getDayDateRange', () => {
-    it('returns the same start and end day', () => {
-      const date = new Date(2026, 3, 15); // April 15, 2026
-      const range = getDayDateRange(date);
-      expect(range.start).toBe('2026-04-15');
-      expect(range.end).toBe('2026-04-15');
     });
   });
 
