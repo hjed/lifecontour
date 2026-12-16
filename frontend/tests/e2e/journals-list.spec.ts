@@ -1215,6 +1215,46 @@ test.describe('Journal List Page', () => {
       await expect(page.getByTestId('journal-more-actions')).toBeFocused();
     });
 
+    test('should list journals as compact rows under a counted day on phones', async ({
+      authenticatedPage,
+      testCleanup,
+      isMobile,
+    }) => {
+      test.skip(!isMobile, 'The compact rows are the phone layout');
+      const page = authenticatedPage;
+      const dataManager = new (
+        await import('./data-management')
+      ).TestDataManager(page);
+      await dataManager.clearAllJournals();
+      const [first] = await dataManager.createJournals([
+        {
+          title: 'Canyon briefing notes',
+          content: 'Rope lengths, anchors and the exit track. '.repeat(8),
+          event_date_range: { start: relativeDate(-2), end: relativeDate(-2) },
+        },
+        {
+          title: 'Gear check',
+          content: 'Harnesses and helmets.',
+          event_date_range: { start: relativeDate(-2), end: relativeDate(-2) },
+        },
+      ]);
+      testCleanup(async () => await dataManager.cleanup());
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto('/journals');
+      await expect(page.getByTestId('journals-list-ready')).toBeVisible();
+
+      const row = page.getByTestId(`journal-${first.id}`);
+      await expect(row).toBeVisible();
+      await expect(row.getByText(/Rope lengths/)).toBeHidden();
+      const box = await row.boundingBox();
+      expect(box!.height).toBeLessThanOrEqual(96);
+      const day = page
+        .locator('[data-testid^="journal-day-group-"]')
+        .filter({ has: row });
+      await expect(day.getByText('2 entries')).toBeVisible();
+      await expectNoHorizontalScroll(page);
+    });
+
     test('should search and filter from the phone Filters sheet', async ({
       authenticatedPage,
       testCleanup,

@@ -5,6 +5,7 @@
 import { render, screen } from '@testing-library/react';
 import { JournalListItem } from '../JournalListItem';
 import {
+  CalendarInfoData,
   EventState,
   JournalResource,
   JournalType,
@@ -13,15 +14,6 @@ import {
 } from '@/types/journals';
 import { toDisplayJournal } from '../test-helpers';
 
-// Mock date-fns
-jest.mock('date-fns', () => ({
-  format: jest.fn(() => '01 Jan 2024'),
-}));
-
-jest.mock('date-fns/locale', () => ({
-  enAU: {},
-}));
-
 describe('JournalListItem', () => {
   const baseJournal: JournalResource = {
     type: 'journals',
@@ -29,9 +21,10 @@ describe('JournalListItem', () => {
     attributes: {
       title: 'Test Journal',
       content: 'This is a test journal entry with some content.',
+      // Local noon, so the date reads 1 Jan 2024 in any zone the tests run in.
       event_date_range: {
-        start: '2024-01-01',
-        end: '2024-01-01',
+        start: '2024-01-01T12:00:00',
+        end: '2024-01-01T12:00:00',
       },
       types: [JournalType.NOTE],
       tags: [],
@@ -47,7 +40,7 @@ describe('JournalListItem', () => {
 
     expect(screen.getByTestId('journal-1')).toBeInTheDocument();
     expect(screen.getByText('Test Journal')).toBeInTheDocument();
-    expect(screen.getByText('01 Jan 2024')).toBeInTheDocument();
+    expect(screen.getByText('1 Jan 2024')).toBeInTheDocument();
   });
 
   it('displays journal title as a link', () => {
@@ -231,6 +224,162 @@ describe('JournalListItem', () => {
     expect(
       screen.getByText('This is a test journal entry with some content.')
     ).toBeInTheDocument();
+  });
+
+  it('shows the excerpt and tags from md up only, for denser phone rows', () => {
+    const displayJournal = toDisplayJournal({
+      ...baseJournal,
+      attributes: {
+        ...baseJournal.attributes,
+        tags: [{ id: 't1', name: 'Trips', color: '#FF0000' }],
+      },
+    });
+    render(<JournalListItem journal={displayJournal} />);
+
+    expect(
+      screen.getByText('This is a test journal entry with some content.')
+    ).toHaveClass('hidden', 'md:block');
+    expect(screen.getByTestId('tag-Trips').parentElement).toHaveClass(
+      'hidden',
+      'md:flex'
+    );
+  });
+
+  it('keeps room for the title on phones, wrapping badges below it', () => {
+    render(<JournalListItem journal={toDisplayJournal(baseJournal)} />);
+
+    const title = screen.getByRole('link', { name: 'Test Journal' });
+    expect(title).toHaveClass('max-md:min-w-32', 'max-md:truncate');
+    expect(title.closest('h3')).toHaveClass('max-md:flex-wrap');
+  });
+
+  describe('second line on phones', () => {
+    const HEADING = { date: '2024-01-01', timeZone: 'UTC' };
+    const SYDNEY = 'Australia/Sydney';
+    /** 09:00 to 10:00 on 15 January in New York: 01:00 to 02:00 on the 16th in Sydney. */
+    const newYorkMeeting = () =>
+      toDisplayJournal({
+        ...baseJournal,
+        attributes: {
+          ...baseJournal.attributes,
+          event_date_range: {
+            start: '2026-01-15T05:00:00.000Z',
+            end: '2026-01-15T05:00:00.000Z',
+          },
+          types: [JournalType.EVENT],
+          calendar: { id: 'c1', name: 'Main' },
+          type_data: {
+            event: {
+              calendar_id: 'c1',
+              is_all_day: false,
+              sync_invitees: false,
+              private_description: false,
+              start_time: '09:00:00',
+              end_time: '10:00:00',
+              timezone: 'America/New_York',
+            },
+          },
+        },
+      });
+
+    it('gives an imported event its times in the heading’s zone', () => {
+      render(
+        <JournalListItem
+          journal={newYorkMeeting()}
+          headingDay={{ date: '2026-01-16', timeZone: SYDNEY }}
+        />
+      );
+
+      expect(screen.getByText('01:00 – 02:00 · Main')).toHaveClass('md:hidden');
+    });
+
+    it('keeps the date for an event that falls outside the heading’s day', () => {
+      render(
+        <JournalListItem
+          journal={newYorkMeeting()}
+          headingDay={{ date: '2026-01-15', timeZone: SYDNEY }}
+        />
+      );
+
+      expect(screen.queryByText(/01:00/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/09:00/)).not.toBeInTheDocument();
+    });
+
+    const eventJournal = (event: Partial<CalendarInfoData>) =>
+      toDisplayJournal({
+        ...baseJournal,
+        attributes: {
+          ...baseJournal.attributes,
+          types: [JournalType.EVENT],
+          calendar: { id: 'c1', name: 'Main' },
+          type_data: {
+            event: {
+              calendar_id: 'c1',
+              is_all_day: false,
+              sync_invitees: false,
+              private_description: false,
+              ...event,
+            },
+          },
+        },
+      });
+
+    it('gives a timed event its times and calendar below md, the date from md up', () => {
+      render(
+        <JournalListItem
+          journal={eventJournal({
+            start_time: '18:00:00',
+            end_time: '19:00:00',
+          })}
+          headingDay={HEADING}
+        />
+      );
+
+      expect(screen.getByText('18:00 – 19:00 · Main')).toHaveClass('md:hidden');
+      expect(screen.getByText('1 Jan 2024')).toHaveClass('hidden', 'md:inline');
+    });
+
+    it('says all day for an all-day event', () => {
+      render(
+        <JournalListItem
+          journal={eventJournal({ is_all_day: true })}
+          headingDay={HEADING}
+        />
+      );
+
+      expect(screen.getByText('All day · Main')).toHaveClass('md:hidden');
+    });
+
+    it('keeps the date for a timed event whose time is not set yet', () => {
+      render(
+        <JournalListItem journal={eventJournal({})} headingDay={HEADING} />
+      );
+
+      expect(screen.getByText('1 Jan 2024')).not.toHaveClass('hidden');
+      expect(screen.queryByText(/All day/)).not.toBeInTheDocument();
+    });
+
+    it('keeps the date outside a day-grouped list, where no heading gives it', () => {
+      render(
+        <JournalListItem
+          journal={eventJournal({
+            start_time: '18:00:00',
+            end_time: '19:00:00',
+          })}
+        />
+      );
+
+      expect(screen.getByText('1 Jan 2024')).not.toHaveClass('hidden');
+      expect(
+        screen.queryByText('18:00 – 19:00 · Main')
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps the date on phones for a journal that is not an event', () => {
+      render(<JournalListItem journal={toDisplayJournal(baseJournal)} />);
+
+      expect(screen.getByText('1 Jan 2024')).not.toHaveClass('hidden');
+    });
   });
 
   it('truncates long content', () => {
