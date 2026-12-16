@@ -8,27 +8,16 @@
 
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import { format, parseISO } from 'date-fns';
 import { ChevronRight, Calendar, FileText, Plus, Link2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
-import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
-import {
-  JournalType,
-  type ChildJournalSummary,
-  type JournalResource,
-} from '@/types/journals';
+import { JournalType, type ChildJournalSummary } from '@/types/journals';
 import { JournalTypeBadges } from './JournalTypeBadges';
-import { JournalSearchCombobox } from './JournalSearchCombobox';
+import { JournalPicker } from './JournalPicker';
 
 interface JournalChildrenListProps {
   readonly childJournals: ChildJournalSummary[];
@@ -48,25 +37,9 @@ export function JournalChildrenList({
   onAddExisting,
   className,
 }: JournalChildrenListProps) {
-  const [isAddExistingOpen, setIsAddExistingOpen] = useState(false);
-  const [isAddingExisting, setIsAddingExisting] = useState(false);
-
   if (childJournals.length === 0 && !parentId) {
     return null;
   }
-
-  const handleAddExisting = async (journal: JournalResource) => {
-    if (!onAddExisting) return;
-    setIsAddingExisting(true);
-    try {
-      await onAddExisting(journal.id);
-      setIsAddExistingOpen(false);
-    } catch (error) {
-      console.error('Failed to add existing journal as child:', error);
-    } finally {
-      setIsAddingExisting(false);
-    }
-  };
 
   return (
     <Card className={className} data-testid='children-list'>
@@ -76,36 +49,20 @@ export function JournalChildrenList({
           <div className='flex items-center gap-2'>
             {/* Add Existing Button */}
             {onAddExisting && (
-              <Popover
-                open={isAddExistingOpen}
-                onOpenChange={setIsAddExistingOpen}
-              >
-                <PopoverTrigger asChild>
-                  <Button
-                    variant='outline'
-                    size='sm'
-                    disabled={isAddingExisting}
-                    aria-label='Add existing journal as child'
-                  >
-                    <Link2 className='mr-1 h-4 w-4' />
+              <JournalPicker
+                title='Choose a child journal'
+                triggerLabel='Add existing journal as child'
+                triggerContent={
+                  <>
+                    <Link2 className='h-3 w-3' />
                     Add Existing
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className='w-80 p-3' align='end'>
-                  <div className='space-y-2'>
-                    <Label htmlFor='add-existing-child-search'>
-                      Search for a journal to add as child
-                    </Label>
-                    <JournalSearchCombobox
-                      onSelect={handleAddExisting}
-                      placeholder='Search journals...'
-                      inputId='add-existing-child-search'
-                      excludeJournalId={parentId}
-                      disabled={isAddingExisting}
-                    />
-                  </div>
-                </PopoverContent>
-              </Popover>
+                  </>
+                }
+                excludeJournalId={parentId}
+                testId='add-existing-child-picker'
+                align='end'
+                onSelect={journal => onAddExisting(journal.id)}
+              />
             )}
 
             {/* Create New Child Button */}

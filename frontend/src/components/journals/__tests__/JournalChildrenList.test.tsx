@@ -5,6 +5,7 @@
  */
 
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { JournalChildrenList } from '../JournalChildrenList';
 import { JournalType, type ChildJournalSummary } from '@/types/journals';
 
@@ -20,6 +21,14 @@ jest.mock('next/link', () => {
   MockLink.displayName = 'MockLink';
   return MockLink;
 });
+
+jest.mock('../JournalPicker', () =>
+  (
+    jest.requireActual(
+      '@/test-utils/mock-journal-picker'
+    ) as typeof import('@/test-utils/mock-journal-picker')
+  ).mockJournalPickerModule({ id: 'picked-7' })
+);
 
 describe('JournalChildrenList', () => {
   const mockChildren: ChildJournalSummary[] = [
@@ -210,6 +219,25 @@ describe('JournalChildrenList', () => {
       expect(
         screen.queryByRole('button', { name: /add existing/i })
       ).not.toBeInTheDocument();
+    });
+
+    it('adds the journal chosen in the picker, never offering this one', async () => {
+      const user = userEvent.setup();
+      const onAddExisting = jest.fn().mockResolvedValue(undefined);
+      render(
+        <JournalChildrenList
+          childJournals={mockChildren}
+          parentId='42'
+          onAddExisting={onAddExisting}
+        />
+      );
+
+      const picker = screen.getByRole('button', { name: /add existing/i });
+      expect(picker).toHaveAttribute('data-exclude-id', '42');
+      expect(picker).toHaveAttribute('data-title', 'Choose a child journal');
+      await user.click(picker);
+
+      expect(onAddExisting).toHaveBeenCalledWith('picked-7');
     });
   });
 });
