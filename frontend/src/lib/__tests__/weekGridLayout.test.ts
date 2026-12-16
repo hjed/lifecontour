@@ -1,7 +1,7 @@
 import { CalendarEvent } from '../calendarEventHelpers';
 import { zonedDateTime } from '../date-utils';
 import { makeCalendarEvent } from '@/test-utils/calendar-event';
-import { layoutWeekGrid } from '../weekGridLayout';
+import { drawnBounds, layoutWeekGrid } from '../weekGridLayout';
 
 const SYDNEY = 'Australia/Sydney';
 const NEW_YORK = 'America/New_York';
@@ -168,6 +168,48 @@ describe('layoutWeekGrid', () => {
         third: [0, 2],
         later: [0, 1],
       });
+    });
+
+    it('packs a short late event by where it is drawn, above the day’s end', () => {
+      const late = makeEvent(
+        'late',
+        at('2026-04-15', '23:00'),
+        at('2026-04-15', '23:45')
+      );
+      // Drawn half an hour tall, so from 23:30: it overlaps the event above.
+      const last = makeEvent(
+        'last',
+        at('2026-04-15', '23:50'),
+        at('2026-04-15', '23:55')
+      );
+
+      const { timed } = layoutWeekGrid([late, last], WEEK_START, SYDNEY);
+
+      expect(timed.map(block => [block.lane, block.laneCount])).toEqual([
+        [0, 2],
+        [1, 2],
+      ]);
+      expect(drawnBounds(timed[1])).toEqual({
+        top: 23 * 60 + 30,
+        bottom: 24 * 60,
+      });
+    });
+
+    it('lists late short events in clock order whatever order they arrive in', () => {
+      const last = makeEvent(
+        'last',
+        at('2026-04-15', '23:50'),
+        at('2026-04-15', '23:55')
+      );
+      const earlier = makeEvent(
+        'earlier',
+        at('2026-04-15', '23:40'),
+        at('2026-04-15', '23:45')
+      );
+
+      const { timed } = layoutWeekGrid([last, earlier], WEEK_START, SYDNEY);
+
+      expect(timed.map(block => block.event.id)).toEqual(['earlier', 'last']);
     });
 
     it('gives events with no duration their own lanes', () => {

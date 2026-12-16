@@ -45,7 +45,7 @@ const MINUTES_IN_DAY = 24 * 60;
 const MS_IN_DAY = 24 * 60 * 60 * 1000;
 const ALL_DAY_ROWS: readonly AllDayRow[] = [0, 1];
 /** The shortest a block is drawn, so it is also the shortest it is packed. */
-const MIN_PACKED_MINUTES = 30;
+export const MIN_BLOCK_MINUTES = 30;
 
 interface Placed {
   event: CalendarEvent;
@@ -79,8 +79,22 @@ function clampToWeek(day: number): DayIndex {
   return clamped;
 }
 
-function packedEnd(block: UnpackedBlock): number {
-  return Math.max(block.endMinute, block.startMinute + MIN_PACKED_MINUTES);
+/**
+ * Where a block is drawn, in minutes of its day: at least
+ * {@link MIN_BLOCK_MINUTES} tall, and moved up from the day's end when that
+ * leaves it too little room. Blocks are packed into lanes by these bounds, so
+ * none covers another.
+ */
+export function drawnBounds(block: {
+  readonly startMinute: number;
+  readonly endMinute: number;
+}): { top: number; bottom: number } {
+  const length = Math.max(
+    block.endMinute - block.startMinute,
+    MIN_BLOCK_MINUTES
+  );
+  const top = Math.min(block.startMinute, MINUTES_IN_DAY - length);
+  return { top, bottom: top + length };
 }
 
 /**
@@ -90,7 +104,10 @@ function packedEnd(block: UnpackedBlock): number {
  */
 function packDay(blocks: UnpackedBlock[]): TimedBlock[] {
   const sorted = [...blocks].sort(
-    (a, b) => a.startMinute - b.startMinute || packedEnd(b) - packedEnd(a)
+    (a, b) =>
+      drawnBounds(a).top - drawnBounds(b).top ||
+      drawnBounds(b).bottom - drawnBounds(a).bottom ||
+      a.startMinute - b.startMinute
   );
 
   const packed: TimedBlock[] = [];
@@ -106,12 +123,13 @@ function packDay(blocks: UnpackedBlock[]): TimedBlock[] {
   };
 
   for (const block of sorted) {
-    if (block.startMinute >= runEnd) closeRun();
+    const { top, bottom } = drawnBounds(block);
+    if (top >= runEnd) closeRun();
 
-    const freeLane = laneEnds.findIndex(end => end <= block.startMinute);
+    const freeLane = laneEnds.findIndex(end => end <= top);
     const lane = freeLane === -1 ? laneEnds.length : freeLane;
-    laneEnds[lane] = packedEnd(block);
-    runEnd = Math.max(runEnd, packedEnd(block));
+    laneEnds[lane] = bottom;
+    runEnd = Math.max(runEnd, bottom);
     run.push({ ...block, lane, laneCount: 0 });
   }
   closeRun();

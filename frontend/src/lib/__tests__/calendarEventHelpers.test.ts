@@ -5,6 +5,7 @@ import {
   getMonthDateRange,
   getAgendaDateRange,
   getWeekDateRange,
+  getWeekFetchRange,
   getDayDateRange,
   CalendarEvent,
 } from '../calendarEventHelpers';
@@ -348,6 +349,20 @@ describe('calendarEventHelpers', () => {
       // It should still return the Monday of that exact week
       expect(range.start).toBe('2026-04-13'); // Monday
       expect(range.end).toBe('2026-04-19'); // Sunday
+    });
+  });
+
+  describe('getWeekFetchRange', () => {
+    it('widens the week by two days before it and one after', () => {
+      const range = getWeekFetchRange(new Date(2026, 3, 15));
+      expect(range).toEqual({ start: '2026-04-11', end: '2026-04-20' });
+    });
+
+    it('reaches the stored day of an event that lands on Monday across the widest zone gap', () => {
+      // 23:30 on Saturday 11 April in Pago Pago (UTC-11) is stored under 11
+      // April, and is 00:30 on Monday 13 April in Kiritimati (UTC+14).
+      const range = getWeekFetchRange(new Date(2026, 3, 13));
+      expect(range.start <= '2026-04-11').toBe(true);
     });
   });
 

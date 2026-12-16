@@ -6,7 +6,7 @@ import { CalendarEvent } from '@/lib/calendarEventHelpers';
 
 interface CalendarEventPillProps {
   readonly event: CalendarEvent;
-  readonly variant: 'month' | 'week' | 'day';
+  readonly variant: 'month' | 'day';
 }
 
 export function CalendarEventPill({ event, variant }: CalendarEventPillProps) {
@@ -60,45 +60,6 @@ export function CalendarEventPill({ event, variant }: CalendarEventPillProps) {
             <div className='mt-0.5 text-xs text-white/70'>
               {event.calendarName}
             </div>
-          )}
-        </div>
-      </Link>
-    );
-  }
-
-  if (variant === 'week') {
-    return (
-      <Link
-        href={`/journals/${event.id}` as Route}
-        className={cn(
-          'block w-full truncate overflow-hidden rounded px-2 py-1.5 text-xs font-medium text-white shadow-sm transition-opacity hover:opacity-90',
-          event.isCancelled && 'line-through opacity-60'
-        )}
-        style={{ backgroundColor: event.calendarColor }}
-        title={event.title}
-        onClick={e => e.stopPropagation()}
-      >
-        <div className='flex items-center gap-1'>
-          {event.startTime && !event.isAllDay && (
-            <span className='truncate font-semibold opacity-90'>
-              {event.startTime}
-            </span>
-          )}
-          {event.isSyncedToGoogle && (
-            <Cloud
-              className='h-3 w-3 shrink-0 opacity-80'
-              data-testid='sync-indicator'
-              aria-label='Synced to Google Calendar'
-            />
-          )}
-          <span className='truncate'>{event.title}</span>
-          {event.hasPendingReviews && (
-            <div
-              className='bg-destructive h-2 w-2 shrink-0 rounded-full shadow-sm'
-              data-testid='needs-review-badge'
-              role='img'
-              aria-label='Needs Review'
-            />
           )}
         </div>
       </Link>

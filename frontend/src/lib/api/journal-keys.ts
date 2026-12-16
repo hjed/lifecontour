@@ -31,6 +31,9 @@ export const journalKeys = {
   /** A journal picker's search, beneath the lists so writes refresh it. */
   pickerSearch: (filters: JournalFilters) =>
     [...journalKeys.lists(), 'picker', filters] as const,
+  /** A listing with every page joined, beneath the lists so writes refresh it. */
+  allPages: (filters: JournalFilters) =>
+    [...journalKeys.lists(), 'all-pages', filters] as const,
   infiniteList: (
     filters: JournalFilters,
     options?: { chunkDays?: number; anchorDate?: string }

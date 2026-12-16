@@ -275,6 +275,21 @@ export function getWeekDateRange(date: Date): { start: string; end: string } {
 }
 
 /**
+ * The range to fetch for the week containing `date`. The grid places events
+ * in the user's zone, and an event's stored date bound is midnight in its own
+ * zone, up to a day before its clock time. Zones span 26 hours, so an event
+ * drawn on Monday can be stored two days earlier; one drawn on Sunday is
+ * stored no later than a day after it.
+ */
+export function getWeekFetchRange(date: Date): { start: string; end: string } {
+  const week = getWeekDateRange(date);
+  return {
+    start: format(subDays(parseISO(week.start), 2), 'yyyy-MM-dd'),
+    end: format(addDays(parseISO(week.end), 1), 'yyyy-MM-dd'),
+  };
+}
+
+/**
  * Get the date range for a single day view.
  * @param date - The target date
  */

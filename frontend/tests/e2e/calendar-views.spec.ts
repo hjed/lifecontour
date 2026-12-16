@@ -9,6 +9,7 @@
 import { test, expect } from './fixtures';
 import { selectRadixOption } from './utils/radix-select';
 import { openJournalsInView, selectCalendarView } from './utils/calendar-view';
+import { expectNoHorizontalScroll } from './utils/phone-layout';
 import {
   closeJournalFilters,
   openJournalFilters,
@@ -566,6 +567,139 @@ test.describe('Calendar Views', () => {
     await expect(
       page.getByRole('link', { name: /week view event/i })
     ).toBeVisible();
+  });
+
+  test.describe('week time grid', () => {
+    /** Today in UTC: the browsers run in UTC and the e2e user has no zone. */
+    const today = () => new Date().toISOString().slice(0, 10);
+
+    async function createWeekEvents(
+      page: import('@playwright/test').Page,
+      testCleanup: (cleanup: () => Promise<void>) => void
+    ) {
+      const dataManager = new (
+        await import('./data-management')
+      ).TestDataManager(page);
+      await dataManager.clearAllJournals();
+      const calendars = await dataManager.createCalendars([
+        { name: 'Week Grid Cal', color: '#10B981' },
+      ]);
+      const midnight = `${today()}T00:00:00.000Z`;
+      const allDayEvent = (title: string, content: string) => ({
+        title,
+        content,
+        event_date_range: { start: midnight, end: midnight },
+        types: ['event'],
+        type_data: {
+          event: {
+            calendar_id: calendars[0].id,
+            is_all_day: true,
+            sync_invitees: false,
+            timezone: 'UTC',
+          },
+        },
+      });
+      await dataManager.createJournals([
+        {
+          title: 'Grid Timed Event',
+          content: 'Placed by time',
+          event_date_range: { start: midnight, end: midnight },
+          types: ['event'],
+          type_data: {
+            event: {
+              calendar_id: calendars[0].id,
+              is_all_day: false,
+              sync_invitees: false,
+              start_time: '10:00:00',
+              end_time: '11:30:00',
+              timezone: 'UTC',
+            },
+          },
+        },
+        allDayEvent('Grid All Day Event', 'In the all-day row'),
+        allDayEvent('Grid All Day Extra 1', 'Crowds the all-day row'),
+        allDayEvent('Grid All Day Extra 2', 'Crowds the all-day row'),
+      ]);
+      testCleanup(async () => {
+        await dataManager.cleanup();
+      });
+    }
+
+    test('places timed events by time and all-day events above', async ({
+      authenticatedPage,
+      testCleanup,
+    }) => {
+      const page = authenticatedPage;
+      await createWeekEvents(page, testCleanup);
+
+      await openJournalsInView(page, 'Week');
+
+      // The data manager suffixes every title to keep runs apart.
+      await expect(
+        page
+          .getByTestId(`day-col-${today()}`)
+          .getByRole('link', { name: /^Grid Timed Event\S*, 10:00 to 11:30$/ })
+      ).toBeVisible();
+      const allDayRow = page.getByTestId('week-all-day-row');
+      // Three all-day events share today: two rows show, the third is +1.
+      await expect(
+        allDayRow.getByRole('link', { name: /^Grid All Day/ })
+      ).toHaveCount(2);
+      await expect(
+        allDayRow.getByRole('button', { name: /^\+1 more all-day event on / })
+      ).toBeVisible();
+      // The +1 sits right under the second row: its bottom edge stays the event's.
+      const secondRow = allDayRow
+        .getByRole('link', { name: /^Grid All Day/ })
+        .nth(1);
+      const box = await secondRow.boundingBox();
+      expect(box).not.toBeNull();
+      await secondRow.click({
+        position: { x: box!.width / 2, y: box!.height - 2 },
+        trial: true,
+        timeout: 2_000,
+      });
+    });
+
+    test('fits the whole week on a phone without sideways scrolling', async ({
+      authenticatedPage,
+      testCleanup,
+      isMobile,
+    }) => {
+      test.skip(!isMobile, 'The phone layout of the week grid');
+      const page = authenticatedPage;
+      await page.setViewportSize({ width: 390, height: 844 });
+      await createWeekEvents(page, testCleanup);
+
+      await openJournalsInView(page, 'Week');
+
+      await expect(page.getByRole('group', { name: /^\w+day, / })).toHaveCount(
+        7
+      );
+      await expectNoHorizontalScroll(page);
+      const grid = await page.getByTestId('week-time-grid').boundingBox();
+      const tabBar = await page.getByTestId('bottom-tab-bar').boundingBox();
+      expect(grid).not.toBeNull();
+      expect(tabBar).not.toBeNull();
+      expect(grid!.y + grid!.height).toBeLessThanOrEqual(tabBar!.y);
+    });
+
+    test('returns focus to the day when quick create closes', async ({
+      authenticatedPage,
+    }) => {
+      const page = authenticatedPage;
+      await openJournalsInView(page, 'Week');
+      const addButton = page.locator(`button[data-date-key="${today()}"]`);
+
+      await addButton.focus();
+      await page.keyboard.press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'Quick Create Event' });
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press('Escape');
+
+      await expect(dialog).toBeHidden();
+      await expect(addButton).toBeFocused();
+    });
   });
 
   test('should trigger quick create dialog and create a new event', async ({

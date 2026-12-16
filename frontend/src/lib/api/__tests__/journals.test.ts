@@ -12,6 +12,7 @@ import {
 import React, { ReactNode } from 'react';
 import {
   useJournals,
+  useAllJournals,
   useJournal,
   useSearchJournals,
   useJournalSearch,
@@ -188,6 +189,61 @@ describe('Journals API', () => {
     });
     jest.clearAllMocks();
     mockFetch.mockReset();
+  });
+
+  describe('useAllJournals', () => {
+    it('follows the pages to the end of the listing', async () => {
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () =>
+            createMockJournalListResponse([createMockJournal('1')], {
+              page: 1,
+              total_pages: 2,
+            }),
+        } as Response)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () =>
+            createMockJournalListResponse([createMockJournal('2')], {
+              page: 2,
+              total_pages: 2,
+            }),
+        } as Response);
+
+      const { result } = renderHook(
+        () =>
+          useAllJournals({ date_from: '2026-04-12', date_to: '2026-04-20' }),
+        { wrapper: createWrapper }
+      );
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(result.current.data?.data.map(journal => journal.id)).toEqual([
+        '1',
+        '2',
+      ]);
+      expect(mockFetch.mock.calls[0][0]).toContain('page=1');
+      expect(mockFetch.mock.calls[0][0]).toContain('limit=100');
+      expect(mockFetch.mock.calls[1][0]).toContain('page=2');
+    });
+
+    it('keeps its whole listing apart from a single page with the same filters', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () =>
+          createMockJournalListResponse([createMockJournal('1')]),
+      } as Response);
+      const filters = { date_from: '2026-04-12', date_to: '2026-04-20' };
+
+      const { result } = renderHook(() => useAllJournals(filters), {
+        wrapper: createWrapper,
+      });
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(
+        queryClient.getQueryData(journalKeys.list(filters))
+      ).toBeUndefined();
+    });
   });
 
   describe('useJournals', () => {

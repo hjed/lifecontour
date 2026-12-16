@@ -291,6 +291,16 @@ The journals page's search and filters (`JournalFilters`) sit in a sticky aside 
 - **`JournalFilters` is mounted twice, so its ids come from `useId()`.** `surface` picks its test ids (`journal-filters` / `journal-filters-sheet`) and drops its own Clear All Filters button in the sheet, whose footer clears instead. In the sheet its checkbox rows, triggers and contact clear button are 44px, and the tag list is not a nested scroll box.
 - **The deep-linked tag's badge stays above the list on phones,** so a tag can be dropped in one tap without opening the sheet.
 
+### Week Time Grid
+
+`CalendarWeekView` is a time grid at every width: an hour gutter and seven day columns covering 00:00–24:00 in a vertical scroll box, with an all-day row above. The pure `layoutWeekGrid(events, weekStart, timeZone)` in `lib/weekGridLayout.ts` decides where everything goes, and the view only draws it.
+
+- **Placement reads one zone, the user's** (`useUserTimezone`, read on every render and passed to `layoutWeekGrid` — never seeded into state). It reads each event's `startAt`/`endAt`, which `toCalendarEvent` builds from the range's day plus `start_time`/`end_time` in the zone the event's row records (`zonedDateTime`); an event recording no zone uses its stored instants. The week fetch (`getWeekFetchRange`) reaches two days before the week and one after: an event's stored bound is midnight in its own zone, up to a day before its clock time, and zones span 26 hours, so an event drawn on Monday can be stored on the Saturday before, and the layout drops what falls outside the week.
+- **What becomes a block.** A timed event within one day is a block; one ending exactly at midnight ends at 24:00 on its own day. All-day events, journals that are not events, and timed events that cross midnight are spans in the all-day row, clipped to the week. The row shows two rows of spans; each day's extra spans become a "+N" button that opens Day view on that day.
+- **Overlaps sit side by side.** Each run of overlapping blocks is packed into lanes (a block takes the first lane free when it starts), and every block in the run shares the run's lane count. Blocks are packed at a minimum of 30 minutes, the shortest they are drawn.
+- **Sizes.** Hours are 36px below `md` and 48px from `md` up (`--hour-height`); blocks, labels and lines are positioned in percentages of the day. The scroll box is `100dvh` less the page chrome below `md`, so it ends above the tab bar, and 40rem from `md` up. It opens with 07:00 just below the top, or the hour of the earliest event when that is earlier. Below 44px, blocks and all-day chips are the one exception to the phone touch-target rule, as in Google Calendar.
+- **Creating an event.** Each column is a `group` named by its date and event count, holding a full-size "Add event on <day>" button behind its events, which carries `data-date-key` so quick create returns focus to it. Within a column, events follow the clock in tab order.
+
 ### State Management
 
 - Use React hooks for local component state management

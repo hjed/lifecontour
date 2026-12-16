@@ -39,7 +39,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import {
   useInfiniteJournals,
-  useJournals,
+  useAllJournals,
   useJournalTags,
   useSearchJournals,
   useReviewItems,
@@ -52,7 +52,7 @@ import {
   toCalendarEvents,
   getMonthDateRange,
   getAgendaDateRange,
-  getWeekDateRange,
+  getWeekFetchRange,
   getDayDateRange,
 } from '@/lib/calendarEventHelpers';
 import { BookOpen, Plus, Tag, X } from 'lucide-react';
@@ -240,14 +240,18 @@ function JournalsPageContent() {
 
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [quickCreateDate, setQuickCreateDate] = useState<string | undefined>();
+  const openQuickCreate = (date: string) => {
+    setQuickCreateDate(date);
+    setQuickCreateOpen(true);
+  };
 
   // Calendar view data: fetch journals for the displayed month or agenda window
   const monthDateRange = useMemo(
     () => getMonthDateRange(calendarMonth.year, calendarMonth.month),
     [calendarMonth.year, calendarMonth.month]
   );
-  const weekDateRange = useMemo(
-    () => getWeekDateRange(anchorDate ? parseISO(anchorDate) : new Date()),
+  const weekFetchRange = useMemo(
+    () => getWeekFetchRange(anchorDate ? parseISO(anchorDate) : new Date()),
     [anchorDate]
   );
   const dayDateRange = useMemo(
@@ -271,15 +275,13 @@ function JournalsPageContent() {
         ...baseFilters,
         date_from: monthDateRange.start,
         date_to: monthDateRange.end,
-        limit: 100,
       };
     }
     if (viewMode === 'week') {
       return {
         ...baseFilters,
-        date_from: weekDateRange.start,
-        date_to: weekDateRange.end,
-        limit: 100,
+        date_from: weekFetchRange.start,
+        date_to: weekFetchRange.end,
       };
     }
     if (viewMode === 'day') {
@@ -287,7 +289,6 @@ function JournalsPageContent() {
         ...baseFilters,
         date_from: dayDateRange.start,
         date_to: dayDateRange.end,
-        limit: 100,
       };
     }
     if (viewMode === 'agenda') {
@@ -295,7 +296,6 @@ function JournalsPageContent() {
         ...baseFilters,
         date_from: agendaDateRange.start,
         date_to: agendaDateRange.end,
-        limit: 100,
       };
     }
     return baseFilters;
@@ -303,12 +303,12 @@ function JournalsPageContent() {
     effectiveFilters,
     viewMode,
     monthDateRange,
-    weekDateRange,
+    weekFetchRange,
     dayDateRange,
     agendaDateRange,
   ]);
 
-  const { data: calendarData, isLoading: isCalendarLoading } = useJournals(
+  const { data: calendarData, isLoading: isCalendarLoading } = useAllJournals(
     calendarFilters,
     {
       enabled: !shouldUseSearch && viewMode !== 'list',
@@ -613,10 +613,7 @@ function JournalsPageContent() {
                     setAnchorDate(date);
                     setViewMode('agenda');
                   }}
-                  onSlotClick={date => {
-                    setQuickCreateDate(date);
-                    setQuickCreateOpen(true);
-                  }}
+                  onSlotClick={openQuickCreate}
                   isLoading={isCalendarLoading}
                 />
               </CardContent>
@@ -625,18 +622,19 @@ function JournalsPageContent() {
 
           {/* Week View */}
           {viewMode === 'week' && (
-            <Card>
-              <CardContent className='pt-6'>
+            <Card className='max-md:py-2'>
+              <CardContent className='px-0 md:px-6 md:pt-6'>
                 <CalendarWeekView
                   anchorDate={anchorDate ? parseISO(anchorDate) : new Date()}
                   events={calendarEvents}
                   onWeekChange={date =>
                     setAnchorDate(format(date, 'yyyy-MM-dd'))
                   }
-                  onSlotClick={date => {
-                    setQuickCreateDate(date);
-                    setQuickCreateOpen(true);
+                  onOpenDay={date => {
+                    setAnchorDate(date);
+                    setViewMode('day');
                   }}
+                  onSlotClick={openQuickCreate}
                   isLoading={isCalendarLoading}
                 />
               </CardContent>
@@ -653,10 +651,7 @@ function JournalsPageContent() {
                   onDayChange={date =>
                     setAnchorDate(format(date, 'yyyy-MM-dd'))
                   }
-                  onSlotClick={date => {
-                    setQuickCreateDate(date);
-                    setQuickCreateOpen(true);
-                  }}
+                  onSlotClick={openQuickCreate}
                   isLoading={isCalendarLoading}
                 />
               </CardContent>
