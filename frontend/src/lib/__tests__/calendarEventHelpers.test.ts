@@ -122,6 +122,7 @@ describe('calendarEventHelpers', () => {
       expect(event.isAllDay).toBe(true);
       expect(event.startTime).toBeNull();
       expect(event.endTime).toBeNull();
+      expect(event.timeZone).toBeNull();
     });
 
     it('propagates has_pending_reviews flag', () => {
@@ -228,6 +229,7 @@ describe('calendarEventHelpers', () => {
 
       expect(event.startAt).toBe(SYDNEY_15TH);
       expect(event.endAt).toBe('2026-04-16T14:00:00.000Z');
+      expect(event.timeZone).toBe(SYDNEY);
     });
   });
 

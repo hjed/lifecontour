@@ -16,6 +16,7 @@ export function makeCalendarEvent(
     isAllDay: false,
     startAt: '2026-04-15T00:00:00.000Z',
     endAt: '2026-04-15T01:00:00.000Z',
+    timeZone: null,
     calendarColor: '#3b82f6',
     calendarName: 'Personal',
     isCancelled: false,
