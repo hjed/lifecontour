@@ -52,6 +52,8 @@ export interface CalendarEvent {
   startAt: string;
   /** ISO instant the event ends; equal to `startAt` when a timed event has no end time */
   endAt: string;
+  /** The zone the event's row was written in, which its calendar dates belong to; null when it records none */
+  timeZone: string | null;
   /** Calendar colour for visual coding (hex string) */
   calendarColor: string;
   /** Calendar name for tooltip / screen readers */
@@ -164,6 +166,7 @@ export function toCalendarEvent(journal: DisplayJournal): CalendarEvent {
     endTime,
     isAllDay,
     ...eventInstants(journal.event_date_range, calendarInfo),
+    timeZone: calendarInfo?.timezone ?? null,
     calendarColor: journal.calendar?.color || DEFAULT_CALENDAR_COLOR,
     calendarName: journal.calendar?.name,
     eventState,
