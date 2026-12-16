@@ -62,13 +62,23 @@ function CommandDialog({
   );
 }
 
+// Local, kept across regenerations: `groupClassName` lets a phone sheet give
+// the search box a 44px touch height.
 function CommandInput({
   className,
+  groupClassName,
   ...props
-}: React.ComponentProps<typeof CommandPrimitive.Input>) {
+}: React.ComponentProps<typeof CommandPrimitive.Input> & {
+  groupClassName?: string;
+}) {
   return (
     <div data-slot='command-input-wrapper' className='p-1 pb-0'>
-      <InputGroup className='border-input/30 bg-input/30 h-8! rounded-lg! shadow-none! *:data-[slot=input-group-addon]:pl-2!'>
+      <InputGroup
+        className={cn(
+          'border-input/30 bg-input/30 h-8! rounded-lg! shadow-none! *:data-[slot=input-group-addon]:pl-2!',
+          groupClassName
+        )}
+      >
         <CommandPrimitive.Input
           data-slot='command-input'
           className={cn(

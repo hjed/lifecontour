@@ -345,3 +345,55 @@ describe('JournalSearchCombobox inside a form field', () => {
     });
   });
 });
+
+describe('JournalSearchCombobox when its results shrink', () => {
+  const journal = (id: string, title: string) => ({
+    type: 'journals',
+    id,
+    attributes: {
+      title,
+      event_date_range: {
+        start: '2026-11-20T12:00:00Z',
+        end: '2026-11-20T12:00:00Z',
+      },
+    },
+  });
+
+  it('ignores Enter on a highlighted row that has gone', async () => {
+    let rows = [journal('1', 'Hut trip'), journal('2', 'Hut walk')];
+    globalThis.fetch = jest.fn(() =>
+      Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ data: rows, meta: {} }),
+      })
+    ) as unknown as typeof fetch;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const onSelect = jest.fn();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <JournalSearchCombobox
+          onSelect={onSelect}
+          placeholder='Search journals...'
+        />
+      </QueryClientProvider>
+    );
+    const input = screen.getByPlaceholderText('Search journals...');
+    fireEvent.change(input, { target: { value: 'Hut' } });
+    await screen.findByRole('option', { name: /Hut walk/ });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+
+    rows = [journal('1', 'Hut trip')];
+    await queryClient.invalidateQueries();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('option', { name: /Hut walk/ })
+      ).not.toBeInTheDocument()
+    );
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});

@@ -28,6 +28,9 @@ export const journalKeys = {
   lists: () => [...journalKeys.all, 'list'] as const,
   list: (filters: JournalFilters) => [...journalKeys.lists(), filters] as const,
   infiniteLists: () => [...journalKeys.lists(), 'infinite'] as const,
+  /** A journal picker's search, beneath the lists so writes refresh it. */
+  pickerSearch: (filters: JournalFilters) =>
+    [...journalKeys.lists(), 'picker', filters] as const,
   infiniteList: (
     filters: JournalFilters,
     options?: { chunkDays?: number; anchorDate?: string }

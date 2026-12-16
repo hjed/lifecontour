@@ -55,6 +55,13 @@ jest.mock('@/lib/api/journals', () => ({
     isLoading: false,
     error: null,
   }),
+  useJournalSearch: () => ({
+    journals: [],
+    searchedFor: '',
+    hasQuery: false,
+    isLoading: false,
+    isError: false,
+  }),
   useCalendars: () => ({
     data: {
       data: [

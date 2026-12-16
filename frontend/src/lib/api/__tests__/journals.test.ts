@@ -14,6 +14,8 @@ import {
   useJournals,
   useJournal,
   useSearchJournals,
+  useJournalSearch,
+  JOURNAL_SEARCH_DEBOUNCE_MS,
   useJournalTags,
   useCreateJournalTag,
   useUpdateJournalTag,
@@ -414,6 +416,156 @@ describe('Journals API', () => {
 
       expect(result.current.fetchStatus).toBe('idle');
       expect(mockFetch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('useJournalSearch', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const respondWith = (ids: string[]) =>
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () =>
+          createMockJournalListResponse(ids.map(id => createMockJournal(id))),
+      } as Response);
+
+    it('searches the journal list endpoint once the query settles', async () => {
+      respondWith(['1', '2']);
+
+      const { result } = renderHook(() => useJournalSearch('hike'), {
+        wrapper: createWrapper,
+      });
+
+      await waitFor(() => expect(result.current.journals).toHaveLength(2));
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch.mock.calls[0][0]).toBe(
+        '/api/journals?search=hike&limit=20'
+      );
+    });
+
+    it('leaves out the excluded journal', async () => {
+      respondWith(['1', '2', '3']);
+
+      const { result } = renderHook(
+        () => useJournalSearch('hike', { excludeJournalId: '2' }),
+        { wrapper: createWrapper }
+      );
+
+      await waitFor(() => expect(result.current.journals).toHaveLength(2));
+      expect(result.current.journals.map(journal => journal.id)).toEqual([
+        '1',
+        '3',
+      ]);
+    });
+
+    it('sends nothing for a blank query', () => {
+      const { result } = renderHook(() => useJournalSearch('   '), {
+        wrapper: createWrapper,
+      });
+
+      expect(result.current.searchedFor).toBe('');
+      expect(result.current.journals).toEqual([]);
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('lists recent journals for a blank query when asked to', async () => {
+      respondWith(['1', '2', '3']);
+
+      const { result } = renderHook(
+        () =>
+          useJournalSearch('', {
+            excludeJournalId: '2',
+            recentWhenBlank: true,
+          }),
+        { wrapper: createWrapper }
+      );
+
+      await waitFor(() => expect(result.current.journals).toHaveLength(2));
+      expect(mockFetch.mock.calls[0][0]).toBe('/api/journals?limit=20');
+      expect(result.current.searchedFor).toBe('');
+    });
+
+    it('keeps showing the last results while the next search loads', async () => {
+      jest.useFakeTimers();
+      respondWith(['1']);
+      mockFetch.mockReturnValueOnce(new Promise(() => {}));
+
+      const { result, rerender } = renderHook(
+        ({ query }) => useJournalSearch(query),
+        { wrapper: createWrapper, initialProps: { query: '' } }
+      );
+      rerender({ query: 'hike' });
+      act(() => {
+        jest.advanceTimersByTime(JOURNAL_SEARCH_DEBOUNCE_MS);
+      });
+      await waitFor(() => expect(result.current.searchedFor).toBe('hike'));
+
+      rerender({ query: 'hiker' });
+      act(() => {
+        jest.advanceTimersByTime(JOURNAL_SEARCH_DEBOUNCE_MS);
+      });
+
+      await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+      expect(result.current.journals).toHaveLength(1);
+      expect(result.current.searchedFor).toBe('hike');
+    });
+
+    it('waits for typing to pause before searching', async () => {
+      jest.useFakeTimers();
+      respondWith(['1']);
+
+      const { result, rerender } = renderHook(
+        ({ query }) => useJournalSearch(query),
+        { wrapper: createWrapper, initialProps: { query: '' } }
+      );
+      rerender({ query: 'h' });
+      rerender({ query: 'hi' });
+      rerender({ query: 'hike' });
+
+      act(() => {
+        jest.advanceTimersByTime(JOURNAL_SEARCH_DEBOUNCE_MS - 1);
+      });
+      expect(mockFetch).not.toHaveBeenCalled();
+
+      act(() => {
+        jest.advanceTimersByTime(1);
+      });
+      await waitFor(() => expect(result.current.journals).toHaveLength(1));
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch.mock.calls[0][0]).toContain('search=hike');
+    });
+
+    it('caches beneath the journal lists, so journal writes refresh it', async () => {
+      respondWith(['1']);
+
+      const { result } = renderHook(() => useJournalSearch('hike'), {
+        wrapper: createWrapper,
+      });
+
+      await waitFor(() => expect(result.current.journals).toHaveLength(1));
+      const [[key]] = queryClient.getQueriesData({
+        queryKey: journalKeys.lists(),
+      });
+      expect(key).toEqual(
+        journalKeys.pickerSearch({ search: 'hike', limit: 20 })
+      );
+    });
+
+    it('keeps its results apart from a journal list with the same filters', async () => {
+      respondWith(['1']);
+
+      const { result } = renderHook(() => useJournalSearch('hike'), {
+        wrapper: createWrapper,
+      });
+
+      await waitFor(() => expect(result.current.journals).toHaveLength(1));
+      expect(
+        queryClient.getQueryData(
+          journalKeys.list({ search: 'hike', limit: 20 })
+        )
+      ).toBeUndefined();
     });
   });
 

@@ -3,24 +3,21 @@
  *
  * Provides a searchable combobox interface for selecting parent journals with
  * debounced search, keyboard navigation, and proper accessibility.
- * Uses the existing GET /api/journals?search= endpoint.
  */
 
 'use client';
 
 import { useState, useEffect, useId, useRef, type Ref } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Search, Book } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
-import { JournalResource, JournalListResponse } from '@/types/journals';
-import { API_ENDPOINTS } from '@/lib/constants';
+import { JournalResource } from '@/types/journals';
+import { useJournalSearch } from '@/lib/api/journals';
 
-// Constants
-const SEARCH_DEBOUNCE_MS = 300;
-const BLUR_DELAY_MS = 200; // Delay to prevent dropdown from closing before click events are processed
+// Delay to prevent dropdown from closing before click events are processed
+const BLUR_DELAY_MS = 200;
 
 interface JournalSearchComboboxProps {
   readonly onSelect: (journal: JournalResource) => void;
@@ -49,47 +46,6 @@ function defaultFormatDate(start: string): string {
   return format(parseISO(start), 'MMM d, yyyy');
 }
 
-// Debounce hook
-function useDebounce<T>(value: T, delay: number): T {
-  const [debouncedValue, setDebouncedValue] = useState<T>(value);
-
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedValue(value);
-    }, delay);
-
-    return () => {
-      clearTimeout(handler);
-    };
-  }, [value, delay]);
-
-  return debouncedValue;
-}
-
-// Search journals API function
-async function searchJournals(query: string): Promise<JournalListResponse> {
-  if (!query.trim()) {
-    return { data: [], meta: { total: 0, page: 1, size: 20, pages: 1 } };
-  }
-
-  const response = await fetch(
-    `${API_ENDPOINTS.JOURNALS.BASE}?search=${encodeURIComponent(query)}&limit=20`,
-    {
-      method: 'GET',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error('Failed to search journals');
-  }
-
-  return response.json();
-}
-
 export function JournalSearchCombobox({
   onSelect,
   onClear,
@@ -111,7 +67,6 @@ export function JournalSearchCombobox({
   const [prevValue, setPrevValue] = useState(value);
   const [showResults, setShowResults] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
-  const debouncedQuery = useDebounce(searchQuery, SEARCH_DEBOUNCE_MS);
   const blurTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Sync searchQuery when the value prop changes externally (e.g., edit flow)
@@ -120,23 +75,15 @@ export function JournalSearchCombobox({
     setSearchQuery(value);
   }
 
-  // Search query
   const {
-    data: searchResults,
+    journals: filteredJournals,
+    hasQuery,
     isLoading,
-    error,
-  } = useQuery({
-    queryKey: ['journals', 'search', debouncedQuery],
-    queryFn: () => searchJournals(debouncedQuery),
-    enabled: debouncedQuery.length > 0,
-    staleTime: 30000, // 30 seconds
-  });
-
-  // Filter out excluded journal (to prevent self-cycles)
-  const filteredJournals =
-    searchResults?.data?.filter(
-      (journal: JournalResource) => String(journal.id) !== excludeJournalId
-    ) || [];
+    isError,
+  } = useJournalSearch(searchQuery, { excludeJournalId });
+  // A refetch can shrink the list under the highlight.
+  const highlighted: JournalResource | undefined =
+    selectedIndex >= 0 ? filteredJournals[selectedIndex] : undefined;
 
   // Cleanup timeout on unmount
   useEffect(() => {
@@ -189,9 +136,9 @@ export function JournalSearchCombobox({
       setSelectedIndex(prev =>
         prev > 0 ? prev - 1 : filteredJournals.length - 1
       );
-    } else if (e.key === 'Enter' && selectedIndex >= 0) {
+    } else if (e.key === 'Enter' && highlighted) {
       e.preventDefault();
-      handleSelect(filteredJournals[selectedIndex]);
+      handleSelect(highlighted);
     }
   };
 
@@ -231,7 +178,7 @@ export function JournalSearchCombobox({
         />
       </div>
 
-      {showResults && (debouncedQuery.length > 0 || isLoading) && (
+      {showResults && (hasQuery || isLoading) && (
         <Card className='absolute top-full right-0 left-0 z-50 mt-1 max-h-60 overflow-auto'>
           <CardContent className='p-0'>
             {isLoading && (
@@ -241,22 +188,22 @@ export function JournalSearchCombobox({
               </div>
             )}
 
-            {error && (
+            {isError && (
               <div className='text-destructive p-3'>
                 <span>Error searching journals</span>
               </div>
             )}
 
             {!isLoading &&
-              !error &&
+              !isError &&
               filteredJournals.length === 0 &&
-              debouncedQuery && (
+              hasQuery && (
                 <div className='text-muted-foreground p-3'>
                   <span>No journals found</span>
                 </div>
               )}
 
-            {!isLoading && !error && filteredJournals.length > 0 && (
+            {!isLoading && !isError && filteredJournals.length > 0 && (
               <ul id={listboxId} role='listbox' className='m-0 list-none p-0'>
                 {filteredJournals.map(
                   (journal: JournalResource, index: number) => {
