@@ -24,11 +24,8 @@ import { AuthGuard } from '@/components/auth/AuthGuard';
 import { DayGroupedJournalList } from '@/components/journals/DayGroupedJournalList';
 import { JournalFilters } from '@/components/journals/JournalFilters';
 import { LogbookExportDialog } from '@/components/journals/LogbookExportDialog';
-import { JournalTagsSheet } from '@/components/journals/JournalTagsSheet';
-import {
-  CalendarViewToggle,
-  CalendarViewMode,
-} from '@/components/journals/CalendarViewToggle';
+import { JournalsDesktopToolbar } from '@/components/journals/JournalsDesktopToolbar';
+import type { CalendarViewMode } from '@/components/journals/CalendarViewToggle';
 import { CalendarMonthView } from '@/components/journals/CalendarMonthView';
 import { CalendarAgendaView } from '@/components/journals/CalendarAgendaView';
 import { CalendarWeekView } from '@/components/journals/CalendarWeekView';
@@ -37,7 +34,6 @@ import { CalendarQuickCreateDialog } from '@/components/journals/CalendarQuickCr
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import {
   useInfiniteJournals,
   useJournals,
@@ -56,24 +52,8 @@ import {
   getWeekDateRange,
   getDayDateRange,
 } from '@/lib/calendarEventHelpers';
-import {
-  BookOpen,
-  Filter,
-  Plus,
-  Search,
-  FileText,
-  CalendarIcon,
-  Download,
-  Tag,
-  X,
-} from 'lucide-react';
+import { BookOpen, Plus, Tag, X } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
-import { Calendar } from '@/components/ui/calendar';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { TIMEOUTS } from '@/lib/constants';
 import { InfiniteData } from '@tanstack/react-query';
@@ -166,8 +146,6 @@ function JournalsPageContent() {
     year: new Date().getFullYear(),
     month: new Date().getMonth(),
   }));
-
-  const [isJumpDateOpen, setIsJumpDateOpen] = useState(false);
 
   const { data: reviewItemsData } = useReviewItems('pending', 1, 1);
   const reviewQueueCount = (reviewItemsData?.meta?.total_count as number) || 0;
@@ -366,6 +344,14 @@ function JournalsPageContent() {
     setSearchQuery(value);
   };
 
+  const handleJumpToDate = (date: string) => {
+    setAnchorDate(date);
+    if (viewMode === 'month') {
+      const day = parseISO(date);
+      setCalendarMonth({ year: day.getFullYear(), month: day.getMonth() });
+    }
+  };
+
   const clearSearch = () => {
     setSearchQuery('');
     setFilters({});
@@ -430,128 +416,25 @@ function JournalsPageContent() {
         ref={toolbarRef}
         className='bg-background/95 supports-[backdrop-filter]:bg-background/60 sticky top-14 z-40 mb-6 py-2 backdrop-blur'
       >
-        <Card>
-          <CardContent className='pt-4 pb-4'>
-            <div className='flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between'>
-              <div className='flex flex-1 flex-wrap items-center gap-2'>
-                <div className='relative max-w-sm min-w-[200px] flex-1'>
-                  <Search className='text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2' />
-                  <Input
-                    placeholder='Search journals...'
-                    value={searchQuery}
-                    onChange={e => handleSearchChange(e.target.value)}
-                    className='h-9 pl-10'
-                    data-testid='search-input'
-                  />
-                </div>
-
-                <CalendarViewToggle value={viewMode} onChange={setViewMode} />
-                <Popover open={isJumpDateOpen} onOpenChange={setIsJumpDateOpen}>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant='outline'
-                      size='sm'
-                      className={cn(
-                        'h-9 justify-start text-left font-normal',
-                        !anchorDate && 'text-muted-foreground'
-                      )}
-                      data-testid='jump-date-button'
-                    >
-                      <CalendarIcon className='mr-2 h-4 w-4' />
-                      {anchorDate ? (
-                        format(parseISO(anchorDate), 'PPP')
-                      ) : (
-                        <span>Jump to date...</span>
-                      )}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className='w-auto p-0' align='start'>
-                    <Calendar
-                      mode='single'
-                      selected={anchorDate ? parseISO(anchorDate) : undefined}
-                      onSelect={d => {
-                        if (d) {
-                          setAnchorDate(format(d, 'yyyy-MM-dd'));
-                          if (viewMode === 'month') {
-                            setCalendarMonth({
-                              year: d.getFullYear(),
-                              month: d.getMonth(),
-                            });
-                          }
-                          setIsJumpDateOpen(false);
-                        }
-                      }}
-                    />
-                  </PopoverContent>
-                </Popover>
-
-                {(hasActiveFilters || anchorDate) && (
-                  <Button
-                    variant='outline'
-                    size='sm'
-                    className='h-9'
-                    onClick={() => {
-                      clearSearch();
-                      setAnchorDate(undefined);
-                    }}
-                    data-testid='clear-filters'
-                  >
-                    Clear
-                  </Button>
-                )}
-              </div>
-
-              <div className='flex flex-wrap items-center gap-2'>
-                {reviewQueueCount > 0 && (
-                  <Button
-                    variant='outline'
-                    size='sm'
-                    onClick={() => setQueueOpen(true)}
-                    className='text-destructive hover:text-destructive hover:bg-destructive/10 h-9 gap-2'
-                  >
-                    <FileText className='h-4 w-4' />
-                    Review Queue ({reviewQueueCount})
-                  </Button>
-                )}
-                <div className='md:hidden'>
-                  <JournalTagsSheet />
-                </div>
-                <Button
-                  ref={exportButtonRef}
-                  variant='outline'
-                  size='sm'
-                  onClick={() => setExportDialogOpen(true)}
-                  className='h-9 gap-2'
-                  data-testid='export-logbook'
-                >
-                  <Download className='h-4 w-4' />
-                  Export Logbook
-                </Button>
-                <Button
-                  variant='outline'
-                  size='sm'
-                  onClick={() => setShowFilters(!showFilters)}
-                  className='h-9 gap-2'
-                  data-testid='toggle-filters'
-                >
-                  <Filter className='h-4 w-4' />
-                  {showFilters ? 'Hide' : 'Show'} Filters
-                </Button>
-                <Button
-                  asChild
-                  size='sm'
-                  className='h-9 gap-2'
-                  data-testid='new-journal'
-                >
-                  <Link href={'/journals/new' as Route}>
-                    <Plus className='h-4 w-4' />
-                    New Journal
-                  </Link>
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        <JournalsDesktopToolbar
+          searchQuery={searchQuery}
+          onSearchChange={handleSearchChange}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          anchorDate={anchorDate}
+          onJumpToDate={handleJumpToDate}
+          canClear={hasActiveFilters || anchorDate !== undefined}
+          onClear={() => {
+            clearSearch();
+            setAnchorDate(undefined);
+          }}
+          reviewQueueCount={reviewQueueCount}
+          onOpenReviewQueue={() => setQueueOpen(true)}
+          exportButtonRef={exportButtonRef}
+          onOpenExport={() => setExportDialogOpen(true)}
+          showFilters={showFilters}
+          onToggleFilters={() => setShowFilters(!showFilters)}
+        />
       </div>
 
       {/* Active Tag Filter Badge — always visible, so the tag filter stays
