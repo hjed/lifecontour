@@ -1,4 +1,7 @@
-import { render, screen, within, fireEvent } from '@testing-library/react';
+/**
+ * @jest-environment <rootDir>/jest.timezone-environment.cjs
+ */
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CalendarWeekView } from '../CalendarWeekView';
 import { CalendarEvent } from '@/lib/calendarEventHelpers';
@@ -471,6 +474,106 @@ describe('CalendarWeekView', () => {
 
       expect(scrolledTo[scrolledTo.length - 1]).toBe(5 * 60 - 8);
     });
+  });
+
+  describe('today', () => {
+    /** 09:30 on Thursday 16 April in Sydney, still the 15th in UTC. */
+    const SYDNEY_THURSDAY_0930 = new Date('2026-04-15T23:30:00Z');
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: SYDNEY_THURSDAY_0930 });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('goes back to the week holding the user’s today', () => {
+      const { onWeekChange } = renderWeek([], {
+        anchorDate: new Date(2026, 4, 20),
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+
+      const [date] = onWeekChange.mock.calls[0];
+      expect([date.getFullYear(), date.getMonth(), date.getDate()]).toEqual([
+        2026, 3, 16,
+      ]);
+    });
+
+    it('draws the current time on today’s column and moves it each minute', () => {
+      renderWeek([]);
+
+      const line = screen.getByTestId('week-now-line');
+      expect(line.style.left).toBe(`${(3 * 100) / 7}%`);
+      expect(line.style.top).toBe(`${(570 * 100) / 1440}%`);
+
+      act(() => {
+        jest.advanceTimersByTime(60_000);
+      });
+
+      expect(line.style.top).toBe(`${(571 * 100) / 1440}%`);
+    });
+
+    it('moves today, and the current time with it, at midnight', () => {
+      renderWeek([]);
+      const friday = screen.getByRole('button', { name: /^Fri 17,/ });
+      expect(screen.getByRole('button', { name: /^Thu 16,/ })).toHaveAttribute(
+        'data-today',
+        'true'
+      );
+      expect(friday).not.toHaveAttribute('data-today');
+
+      act(() => {
+        jest.advanceTimersByTime(14.5 * 60 * 60_000);
+      });
+
+      expect(friday).toHaveAttribute('data-today', 'true');
+      expect(friday).toHaveAttribute('aria-current', 'date');
+      const line = screen.getByTestId('week-now-line');
+      expect(line.style.left).toBe(`${(4 * 100) / 7}%`);
+      expect(line.style.top).toBe('0%');
+    });
+
+    it('draws no current time on a week without today', () => {
+      renderWeek([], { anchorDate: new Date(2026, 4, 20) });
+
+      expect(screen.queryByTestId('week-now-line')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('day headers', () => {
+    it('open the day in Day view', async () => {
+      const user = userEvent.setup();
+      const { onOpenDay } = renderWeek([]);
+
+      await user.click(
+        screen.getByRole('button', {
+          name: 'Thu 16, open Thursday, April 16 in Day view',
+        })
+      );
+
+      expect(onOpenDay).toHaveBeenCalledWith('2026-04-16');
+    });
+
+    it('are plain text when there is no Day view to open', () => {
+      renderWeek([], { onOpenDay: undefined });
+
+      expect(
+        screen.queryByRole('button', { name: /in Day view$/ })
+      ).not.toBeInTheDocument();
+      expect(screen.getByText('Thu')).toBeInTheDocument();
+    });
+  });
+
+  it('names the week compactly on phones and in full on wider screens', () => {
+    renderWeek([], { anchorDate: new Date(2026, 3, 29) });
+
+    expect(screen.getByText('27 Apr – 3 May 2026')).toHaveClass('md:hidden');
+    expect(screen.getByText('Apr 27, 2026 - May 3, 2026')).toHaveClass(
+      'hidden',
+      'md:inline'
+    );
   });
 
   it('moves a week at a time', async () => {

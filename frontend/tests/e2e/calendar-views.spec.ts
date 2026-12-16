@@ -677,11 +677,43 @@ test.describe('Calendar Views', () => {
         7
       );
       await expectNoHorizontalScroll(page);
+      const weekTitle = page.getByTestId('calendar-week-view').locator('h2');
+      expect(
+        await weekTitle.evaluate(
+          title => title.scrollWidth <= title.clientWidth
+        )
+      ).toBe(true);
       const grid = await page.getByTestId('week-time-grid').boundingBox();
       const tabBar = await page.getByTestId('bottom-tab-bar').boundingBox();
       expect(grid).not.toBeNull();
       expect(tabBar).not.toBeNull();
       expect(grid!.y + grid!.height).toBeLessThanOrEqual(tabBar!.y);
+    });
+
+    test('comes back to this week with Today and opens a day from its header', async ({
+      authenticatedPage,
+    }) => {
+      const page = authenticatedPage;
+      await openJournalsInView(page, 'Week');
+      const todayColumn = page.getByTestId(`day-col-${today()}`);
+      await expect(todayColumn).toBeVisible();
+
+      await page.getByRole('button', { name: 'Next week' }).click();
+      await expect(todayColumn).toBeHidden();
+      await page.getByRole('button', { name: 'Today', exact: true }).click();
+      await expect(todayColumn).toBeVisible();
+      await expect(page.getByTestId('week-now-line')).toBeVisible();
+
+      await page
+        .getByTestId('calendar-week-view')
+        .locator('button[data-today]')
+        .click();
+
+      await expect(
+        page
+          .getByTestId('calendar-day-view')
+          .getByText('Today', { exact: true })
+      ).toBeVisible();
     });
 
     test('returns focus to the day when quick create closes', async ({
