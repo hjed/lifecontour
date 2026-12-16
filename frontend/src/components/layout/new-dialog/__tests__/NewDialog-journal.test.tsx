@@ -17,6 +17,13 @@ jest.mock('@/lib/api/journals', () => ({
     isPending: false,
   }),
   useJournal: () => ({ data: undefined, isLoading: false, error: null }),
+  useJournalSearch: () => ({
+    journals: [],
+    searchedFor: '',
+    hasQuery: false,
+    isLoading: false,
+    isError: false,
+  }),
 }));
 
 jest.mock('@/lib/api/routes', () => ({

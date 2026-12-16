@@ -68,6 +68,7 @@ import { journalRefReaders } from './journal-ref-readers';
 import { journalKeys } from './journal-keys';
 import { unwrapResource, type Versioned } from './versioned-cache';
 import { useUserTimezone } from './settings';
+import { useDebounce } from '@/hooks/useDebounce';
 import {
   addDaysToIsoDate,
   futureJournalOptions,
@@ -1323,6 +1324,7 @@ export function useJournalDeletePreview(
   });
 }
 
+/** Full-text search through `GET /api/journals/search`, for the journals page. */
 export function useSearchJournals(
   query: string,
   options: {
@@ -1338,6 +1340,55 @@ export function useSearchJournals(
     enabled: queryOptions.enabled ?? query.length > 0,
     staleTime: 2 * 60 * 1000, // 2 minutes for search results
   });
+}
+
+/** How long typing must pause before a journal picker searches. */
+export const JOURNAL_SEARCH_DEBOUNCE_MS = 300;
+
+const JOURNAL_SEARCH_LIMIT = 20;
+
+/**
+ * Journals matching what the user is typing into a journal picker.
+ *
+ * Reads `GET /api/journals?search=` under a key beneath the journal lists, so
+ * a journal write that refreshes the lists refreshes an open picker too. A blank query
+ * sends nothing, or lists the most recent journals with `recentWhenBlank`.
+ * While the next search loads, the last results stay; `searchedFor` names the
+ * query the shown journals answer.
+ */
+export function useJournalSearch(
+  query: string,
+  options: { excludeJournalId?: string; recentWhenBlank?: boolean } = {}
+) {
+  const settledQuery = useDebounce(query.trim(), JOURNAL_SEARCH_DEBOUNCE_MS);
+  const { excludeJournalId, recentWhenBlank = false } = options;
+  const filters: JournalFilters = settledQuery
+    ? { search: settledQuery, limit: JOURNAL_SEARCH_LIMIT }
+    : { limit: JOURNAL_SEARCH_LIMIT };
+
+  const result = useQuery({
+    queryKey: journalKeys.pickerSearch(filters),
+    queryFn: async () => ({
+      searchedFor: filters.search ?? '',
+      response: await fetchJournals(filters),
+    }),
+    enabled: settledQuery.length > 0 || recentWhenBlank,
+    staleTime: 30 * 1000,
+    placeholderData: keepPreviousData,
+  });
+
+  const answered = result.data;
+  const journals = (answered?.response.data ?? []).filter(
+    journal => String(journal.id) !== excludeJournalId
+  );
+
+  return {
+    journals: answered ? journals : [],
+    searchedFor: answered?.searchedFor ?? '',
+    hasQuery: settledQuery.length > 0,
+    isLoading: result.isLoading,
+    isError: result.isError,
+  };
 }
 
 export function useJournalTags() {
