@@ -6,7 +6,7 @@
 
 'use client';
 
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import { addDays, endOfWeek, format, startOfWeek } from 'date-fns';
@@ -15,7 +15,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useUserTimezone } from '@/lib/api/settings';
 import { CalendarEvent, getWeekDateRange } from '@/lib/calendarEventHelpers';
-import { todayIn } from '@/lib/date-utils';
+import { minutesIntoDayIn, todayIn, zonedCalendarDay } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
 import {
   AllDaySpan,
@@ -29,6 +29,7 @@ const MINUTES_IN_DAY = 24 * 60;
 const DEFAULT_FIRST_HOUR = 7;
 /** Room above the first hour line, so its label is not cut in half. */
 const HOUR_LABEL_CLEARANCE_PX = 8;
+const MINUTE_MS = 60_000;
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
 interface CalendarWeekViewProps {
@@ -82,6 +83,18 @@ function eventCountLabel(count: number): string {
   return `, ${count} event${count === 1 ? '' : 's'}`;
 }
 
+/** "13–19 Apr 2026", "27 Apr – 3 May 2026" or "28 Dec 2026 – 3 Jan 2027". */
+function compactWeekLabel(start: Date, end: Date): string {
+  const endLabel = format(end, 'd MMM yyyy');
+  if (start.getFullYear() !== end.getFullYear()) {
+    return `${format(start, 'd MMM yyyy')} – ${endLabel}`;
+  }
+  if (start.getMonth() !== end.getMonth()) {
+    return `${format(start, 'd MMM')} – ${endLabel}`;
+  }
+  return `${format(start, 'd')}–${endLabel}`;
+}
+
 function countsByDay(layout: WeekGridLayout): number[] {
   const counts = [...layout.hiddenAllDay];
   for (const span of layout.allDay) {
@@ -116,7 +129,8 @@ export function CalendarWeekView({
     const date = addDays(gridStart, index);
     return { key: format(date, 'yyyy-MM-dd'), date };
   });
-  const today = todayIn(timeZone);
+  const now = useNow();
+  const today = todayIn(timeZone, now);
 
   const layout = useMemo(
     () => layoutWeekGrid(events, weekStart, timeZone),
@@ -138,13 +152,21 @@ export function CalendarWeekView({
   }, [weekStart, scrollMinute, isLoading]);
 
   const weekLabel = `${format(gridStart, 'MMM d, yyyy')} - ${format(gridEnd, 'MMM d, yyyy')}`;
+  const todayIndex = days.findIndex(day => day.key === today);
 
   return (
     <div
       className={cn('flex flex-col gap-2', className)}
       data-testid='calendar-week-view'
     >
-      <div className='flex items-center justify-between px-2 md:px-0'>
+      <div className='flex items-center gap-1 px-2 md:px-0'>
+        <Button
+          variant='outline'
+          className='h-11 px-3'
+          onClick={() => onWeekChange(zonedCalendarDay(new Date(), timeZone))}
+        >
+          Today
+        </Button>
         <Button
           variant='ghost'
           size='icon'
@@ -154,7 +176,12 @@ export function CalendarWeekView({
         >
           <ChevronLeft />
         </Button>
-        <h2 className='text-base font-semibold md:text-lg'>{weekLabel}</h2>
+        <h2 className='min-w-0 flex-1 truncate text-center text-base font-semibold md:text-lg'>
+          <span className='md:hidden'>
+            {compactWeekLabel(gridStart, gridEnd)}
+          </span>
+          <span className='hidden md:inline'>{weekLabel}</span>
+        </h2>
         <Button
           variant='ghost'
           size='icon'
@@ -172,7 +199,7 @@ export function CalendarWeekView({
         </div>
       ) : (
         <div className='[--gutter:2.5rem] [--hour-height:2.25rem] md:[--gutter:3.5rem] md:[--hour-height:3rem]'>
-          <WeekDayHeaders days={days} today={today} />
+          <WeekDayHeaders days={days} today={today} onOpenDay={onOpenDay} />
           <WeekAllDayRow days={days} layout={layout} onOpenDay={onOpenDay} />
           <div
             ref={scrollBoxRef}
@@ -190,6 +217,12 @@ export function CalendarWeekView({
                     style={{ top: percent(hour, 24) }}
                   />
                 ))}
+                {todayIndex !== -1 && (
+                  <NowLine
+                    dayIndex={todayIndex}
+                    minute={minutesIntoDayIn(timeZone, now)}
+                  />
+                )}
                 {days.map((day, index) => (
                   <WeekDayColumn
                     key={day.key}
@@ -214,21 +247,21 @@ export function CalendarWeekView({
 function WeekDayHeaders({
   days,
   today,
+  onOpenDay,
 }: {
   readonly days: WeekDay[];
   readonly today: string;
+  readonly onOpenDay?: (date: string) => void;
 }) {
   return (
     <div className='border-border grid [scrollbar-gutter:stable] grid-cols-[var(--gutter)_repeat(7,minmax(0,1fr))] overflow-y-hidden border-b'>
       <span />
       {days.map(day => {
         const isToday = day.key === today;
-        return (
-          <div
-            key={day.key}
-            className='flex h-12 flex-col items-center justify-center gap-0.5'
-            data-today={isToday || undefined}
-          >
+        const className =
+          'flex h-12 flex-col items-center justify-center gap-0.5';
+        const content = (
+          <>
             <span
               className={cn(
                 'text-[0.6875rem] leading-3 font-medium',
@@ -245,7 +278,34 @@ function WeekDayHeaders({
             >
               {day.date.getDate()}
             </span>
-          </div>
+          </>
+        );
+        if (!onOpenDay) {
+          return (
+            <div
+              key={day.key}
+              className={className}
+              data-today={isToday || undefined}
+            >
+              {content}
+            </div>
+          );
+        }
+        return (
+          <button
+            key={day.key}
+            type='button'
+            className={cn(
+              className,
+              'hover:bg-muted/50 focus-visible:ring-ring rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset'
+            )}
+            data-today={isToday || undefined}
+            aria-current={isToday ? 'date' : undefined}
+            aria-label={`${format(day.date, 'EEE d', { locale: enAU })}, open ${format(day.date, 'EEEE, MMMM d', { locale: enAU })} in Day view`}
+            onClick={() => onOpenDay(day.key)}
+          >
+            {content}
+          </button>
         );
       })}
     </div>
@@ -363,6 +423,49 @@ function ReviewDot({ event }: { readonly event: CalendarEvent }) {
       aria-label='Needs Review'
       data-testid='needs-review-badge'
       className='bg-destructive absolute top-0.5 right-0.5 size-1.5 rounded-full'
+    />
+  );
+}
+
+/** The current time, ticking on each minute boundary. */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    let everyMinute: ReturnType<typeof setInterval> | undefined;
+    const toNextMinute = setTimeout(
+      () => {
+        tick();
+        everyMinute = setInterval(tick, MINUTE_MS);
+      },
+      MINUTE_MS - (Date.now() % MINUTE_MS)
+    );
+    return () => {
+      clearTimeout(toNextMinute);
+      clearInterval(everyMinute);
+    };
+  }, []);
+  return now;
+}
+
+/** A line across today's column at the current time. */
+function NowLine({
+  dayIndex,
+  minute,
+}: {
+  readonly dayIndex: number;
+  readonly minute: number;
+}) {
+  return (
+    <div
+      aria-hidden='true'
+      data-testid='week-now-line'
+      className='bg-destructive before:bg-destructive pointer-events-none absolute z-10 h-0.5 -translate-y-1/2 before:absolute before:top-1/2 before:-left-1 before:size-2 before:-translate-y-1/2 before:rounded-full'
+      style={{
+        left: percent(dayIndex, 7),
+        width: percent(1, 7),
+        top: percent(minute, MINUTES_IN_DAY),
+      }}
     />
   );
 }
