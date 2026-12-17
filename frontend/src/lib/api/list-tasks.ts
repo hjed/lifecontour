@@ -34,7 +34,10 @@ import type {
   TaskReadResponse,
   TaskResponse,
 } from '@/types/tasks';
-import type { TaskListResource } from '@/types/task-lists';
+import type {
+  JournalTaskListsResponse,
+  TaskListResource,
+} from '@/types/task-lists';
 import { REFRESH_CONTACT_HISTORY } from './contact-history-keys';
 import { invalidateAfterMutation } from './invalidate-after-mutation';
 import { moveAfter, orderByIds } from './cached-order';
@@ -49,6 +52,7 @@ import { TASK_LIST_CHANGED, createTaskListAndRecord } from './task-lists';
 import {
   deferSharedRefresh,
   isLastTaskWrite,
+  journalListsToRefresh,
   JSON_HEADERS,
   NO_RETRY,
   readJson,
@@ -116,6 +120,21 @@ async function fetchCompletedTasks(
     { credentials: 'include' }
   );
   return readJson<CompletedListTasksResponse>(
+    response,
+    ERROR_MESSAGES.FETCH_FAILED
+  );
+}
+
+async function fetchJournalTaskLists(
+  journalId: string
+): Promise<JournalTaskListsResponse> {
+  const response = await fetch(
+    API_ENDPOINTS.TASK_LISTS.FOR_JOURNAL(journalId),
+    {
+      credentials: 'include',
+    }
+  );
+  return readJson<JournalTaskListsResponse>(
     response,
     ERROR_MESSAGES.FETCH_FAILED
   );
@@ -272,6 +291,20 @@ export function useTaskListCompletedTasks(
   });
 }
 
+/**
+ * The lists associated with a journal, active before archived, each with every
+ * open task and a count of its completed ones.
+ */
+export function useJournalTaskLists(journalId: string) {
+  return useQuery({
+    queryKey: taskKeys.listsOfJournal(journalId),
+    queryFn: () => fetchJournalTaskLists(journalId),
+    enabled: !!journalId,
+    staleTime: 5 * 60 * 1000, // 5 minutes
+    retry: retryReadUnlessRefused,
+  });
+}
+
 /** Creates a task at the bottom of a list, in no journal. */
 export function useCreateListTask() {
   const queryClient = useQueryClient();
@@ -401,6 +434,8 @@ const reorderScope = (listId: string) => `list-tasks:${listId}`;
  *   hold another's unconfirmed order. A lone failed reorder first puts back
  *   **only the order** — a status ticked on another row meanwhile is that
  *   write's to keep or undo. Each list settles on its own.
+ * - A journal's lists hold the same rows in the same order, so they are
+ *   re-read whatever the outcome.
  * - The list is re-read too when the answer names other tasks than the cache,
  *   or when a reorder's cancel cut short a refresh already in flight.
  * - **`TASK_LIST_CHANGED` is not reported as a failure.** Another request
@@ -473,11 +508,11 @@ export function useReorderListTask() {
         reread = true;
       }
 
-      if (reread) {
-        void invalidateAfterMutation(queryClient, {
-          queryKey: taskKeys.openOnList(listId),
-        });
-      }
+      void invalidateAfterMutation(
+        queryClient,
+        ...journalListsToRefresh(queryClient),
+        ...(reread ? [{ queryKey: taskKeys.openOnList(listId) }] : [])
+      );
     },
   });
 }

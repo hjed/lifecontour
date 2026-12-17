@@ -56,6 +56,7 @@ import {
 import {
   expectNoContent,
   JSON_HEADERS,
+  journalListsToRefresh,
   NO_RETRY,
   readJson,
   reportFailure,
@@ -693,7 +694,7 @@ function applyMoveAnswer(
  *   already in flight.
  * - Every other listing in the manual order is re-read: `all`, and the
  *   name-filtered `active` and `all` listings, whose order and `position`s the
- *   move changed. The archived listings are ordered by when lists were
+ *   move changed. So are journals' lists, which keep that order too. The archived listings are ordered by when lists were
  *   archived, so they are left alone.
  */
 export function useMoveTaskList() {
@@ -752,6 +753,7 @@ export function useMoveTaskList() {
         { queryKey: taskListKeys.listing({ archived: 'all' }) },
         { queryKey: taskListKeys.details() },
         { queryKey: taskListKeys.listings(), predicate: isNamedActiveListing },
+        ...journalListsToRefresh(queryClient),
         ...(reread ? [{ queryKey: ACTIVE_LISTING }] : [])
       );
     },

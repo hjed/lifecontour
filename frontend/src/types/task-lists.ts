@@ -10,7 +10,7 @@
 import type { JsonApiLinks } from './api';
 import type { HistoryPaginationMeta } from './history';
 import type { TaskIcon } from './task-icons';
-import type { TaskJournalRef } from './tasks';
+import type { TaskJournalRef, TaskReadResource } from './tasks';
 
 /** Which of a user's lists the listing answers. Values must match the backend `TaskListArchiveFilter`. */
 export type TaskListArchiveFilter = 'active' | 'archived' | 'all';
@@ -101,6 +101,30 @@ export interface ArchivedTaskListsPageResponse {
   data: ArchivedTaskListSummaryResource[];
   meta: HistoryPaginationMeta;
   links?: JsonApiLinks | null;
+}
+
+/** A list as its journal's page reads it: the list, its counts and its open tasks. */
+export interface JournalTaskListAttributes extends TaskListSummaryAttributes {
+  /** Done and cancelled tasks together. */
+  completed_task_count: number;
+  /** Every open task, in the user's order. */
+  open_tasks: TaskReadResource[];
+}
+
+export interface JournalTaskListResource {
+  type: 'task-lists';
+  id: string;
+  attributes: JournalTaskListAttributes;
+  links?: JsonApiLinks | null;
+}
+
+/**
+ * What `GET /api/journals/{id}/task-lists` answers with: the active lists,
+ * then the archived ones, each in the user's order. Unpaged.
+ */
+export interface JournalTaskListsResponse {
+  data: JournalTaskListResource[];
+  meta: { total: number };
 }
 
 /**

@@ -74,6 +74,7 @@ export const API_ENDPOINTS = {
     HISTORY: (id: string) => `/api/task-lists/${id}/history`,
     TASKS: (id: string) => `/api/task-lists/${id}/tasks`,
     COMPLETED_TASKS: (id: string) => `/api/task-lists/${id}/tasks/completed`,
+    FOR_JOURNAL: (journalId: string) => `/api/journals/${journalId}/task-lists`,
   },
   TEMPLATES: {
     BASE: '/api/templates',
