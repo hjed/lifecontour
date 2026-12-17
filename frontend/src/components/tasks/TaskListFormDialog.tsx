@@ -45,7 +45,11 @@ import {
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { useReturnFocus } from '@/hooks/useReturnFocus';
-import { useCreateTaskList, useUpdateTaskList } from '@/lib/api/task-lists';
+import {
+  useCreateJournalTaskList,
+  useCreateTaskList,
+  useUpdateTaskList,
+} from '@/lib/api/task-lists';
 import { UI_TEXT } from '@/lib/constants';
 import {
   listChanges,
@@ -59,6 +63,11 @@ export type TaskListFormSubject =
   | {
       readonly kind: 'create';
       readonly onCreated: (list: TaskListResource) => void;
+    }
+  | {
+      /** Creates the list linked to a journal, from that journal's page. */
+      readonly kind: 'create';
+      readonly journalId: string;
     }
   | {
       readonly kind: 'edit';
@@ -204,6 +213,7 @@ function focusOnOpen(
  */
 function useSaveList(subject: TaskListFormSubject, start: TaskListFormValues) {
   const createList = useCreateTaskList();
+  const createJournalList = useCreateJournalTaskList();
   const updateList = useUpdateTaskList();
 
   const save = (
@@ -211,7 +221,15 @@ function useSaveList(subject: TaskListFormSubject, start: TaskListFormValues) {
     settled: { onSaved: () => void; onFailed: () => void }
   ) => {
     if (subject.kind === 'create') {
-      createList.mutate(icon ? { name, icon } : { name }, {
+      const input = icon ? { name, icon } : { name };
+      if ('journalId' in subject) {
+        createJournalList.mutate(
+          { ...input, journalId: subject.journalId },
+          { onSuccess: settled.onSaved, onError: settled.onFailed }
+        );
+        return;
+      }
+      createList.mutate(input, {
         onSuccess: answer => {
           subject.onCreated(answer.data);
           settled.onSaved();
@@ -235,7 +253,13 @@ function useSaveList(subject: TaskListFormSubject, start: TaskListFormValues) {
     });
   };
 
-  return { save, isPending: createList.isPending || updateList.isPending };
+  return {
+    save,
+    isPending:
+      createList.isPending ||
+      createJournalList.isPending ||
+      updateList.isPending,
+  };
 }
 
 function startingValues(subject: TaskListFormSubject): TaskListFormValues {

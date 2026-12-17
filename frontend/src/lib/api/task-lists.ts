@@ -538,6 +538,44 @@ export function useCreateTaskList() {
   });
 }
 
+/**
+ * Creates a list and links it to a journal. The API creates a list with no
+ * journal, so this is two requests in one mutation, announced once.
+ *
+ * A link that fails leaves the list in place and succeeds with `linked: false`,
+ * since trying the whole again would make a second list. Everything a list
+ * shows on is re-read either way: a lost answer may have linked it.
+ */
+export function useCreateJournalTaskList() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    ...NO_RETRY,
+    mutationFn: async ({
+      journalId,
+      ...input
+    }: TaskListCreateInput & { journalId: string }) => {
+      const created = await createTaskList(input);
+      try {
+        const answer = await updateTaskList({
+          listId: created.data.id,
+          associated_journal_id: Number(journalId),
+        });
+        return { answer, linked: true };
+      } catch {
+        return { answer: created, linked: false };
+      }
+    },
+    onSuccess: async ({ answer, linked }) => {
+      if (linked) await storeList(queryClient, answer);
+      void refreshList(queryClient, answer.data.id);
+      if (linked) toast.success(SUCCESS_MESSAGES.TASK_LIST_CREATED);
+      else toast.error(ERROR_MESSAGES.TASK_LIST_CREATED_NOT_LINKED);
+    },
+    onError: reportFailure,
+  });
+}
+
 /** Renames a list, sets or clears its icon or its journal, or several at once. */
 export function useUpdateTaskList() {
   const queryClient = useQueryClient();
