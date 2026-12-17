@@ -1579,18 +1579,28 @@ check non-vacuous at every test level. The query admits list tasks too, bounded 
 look back so it fetches no list task the selection could not keep. The excluded task is not lost — it stays
 on every journal it is linked to, marked and retargetable, which is the pair the specification promises.
 
+**An undated task is surfaced by its list's journal** (ITER21-005 Phase 7). `derive_surfacing_journal`
+(`core_shared/models/tasks/surfacing.py`) names the journal a list is associated with when it can put the
+list's task on the dashboard: the task is open and undated (a cancelled due journal counts as undated),
+the list is not archived, and the journal is neither cancelled nor over. `build_task_read_model` stores
+the answer as `TaskReadModel.surfacing_journal`, beside `lapse_reason` and `overdue`. The selection then
+places the task on that journal's first day, or on today while it is under way, and keeps it if that day
+is in the window. The window is the selection's alone, so `surfacing_journal` means "surfaced by" only on
+a model `select_upcoming_tasks` returned. **No read supplies a list's journal yet** (`list_journal` is
+left out), so no undated task is listed until ITER21-005 Phase 9.
+
 **The batched reads are the journal listing's, reused whole.** `find_upcoming_tasks` is one statement —
 an inner join to `journals` on the due anchor, which is `NOT NULL` and `ON DELETE RESTRICT` so it can
 neither drop nor duplicate a task — and everything after it is `_assemble`. The listing therefore costs
 the same seven statements a journal's does, invariant in the task count, with a floor of **two** for an
 empty window, where every batch below has no ids to ask about.
 
-**Ordering is total, and the pure rule owns it.** By placed day then task id — the due journal's
-*date* for every task not under way, matching the journal listing — so the same tasks read the same
-way on both surfaces. The dashboard row's `days_away` is counted to the same placed day, so a task
-under way reads `0`, Today. The query orders too, by
-the raw timestamp, which is not the same key: two journals on one local day at different hours tie in
-the rule and do not in the query. The rule's order is the one that reaches a client.
+**Ordering is total, and the pure rule owns it.** By placed day, then task id; a day's surfaced tasks
+follow its dated ones instead, list by list in each list's manual order. The day is the task's own date
+(its due date, or its due journal's first day) or, for a surfaced task, its list's journal's first day; a
+task under way is placed on today. The dashboard row's `days_away` is counted to the same placed day, so a
+task under way reads `0`, Today. The query orders by task id, only to be deterministic. The rule's order is
+the one that reaches a client.
 
 **Bounded, not paginated.** `days_ahead` is capped at 90 in the domain rule as well as on both
 surfaces, so the cap cannot be sidestepped by reaching the service another way, and the whole window is

@@ -5294,14 +5294,54 @@ task reads joined `PORT_READ_METHODS`, and the route is a `COVERED_ELSEWHERE` en
 - [ ] Tasks completable in place; overdue not lapsed; archived marked read-only; link a list or create one; in the same phase those tasks leave the Due, Created and Mentioned groups.
 - [ ] E2E.
 
-#### Phase 7: Surfaced-list rule
+#### Phase 7: Surfaced-list rule ✅ DONE
 
 **Prerequisites:** Phase 3, ITER21-004 Phase 1.
-**Estimated diff:** ~110 production → **~660 tracked** (×6)
+**Estimated diff:** ~110 production → **~660 tracked** (×6) · **Actual:** ~130 production → **~505 tracked**
+(464 insertions, 42 deletions excluding this document: 132 production, 316 tests, 16 architecture docs).
 
 **Acceptance Criteria:**
 
-- [ ] Pure: undated open tasks of lists whose journal is in the window; cancelled journals excluded.
+- [x] Pure: undated open tasks of lists whose journal is in the window; cancelled journals excluded.
+
+**Delivered:** `derive_surfacing_journal` (`core_shared/models/tasks/surfacing.py`) names a list's
+journal when it can put the list's task on the dashboard: the task is open and undated, the list is not
+archived, and the journal is neither cancelled nor over. `build_task_read_model` takes an optional
+`list_journal` and stores the answer as `TaskReadModel.surfacing_journal`. `select_upcoming_tasks` and
+`upcoming_task_day` place such a task on that journal's first day, or today while it is under way, and
+keep it if the day is in the window. No query, service, REST or MCP change: no read supplies
+`list_journal` yet, so nothing a user sees has changed.
+
+**Tests:** unit `test_task_surfacing_journal.py` (the derivation) and
+`test_task_upcoming_window.py::TestSurfacedListTasks` (window edges, placement, dated tasks on the same
+list, order); integration
+`test_task_upcoming_listing_integration.py::TestListTasksInTheListing::test_an_associated_lists_journal_surfaces_nothing_yet`
+(shown to fail when the read service passes a journal). Gates run locally: ruff format/check and mypy
+(backend, core_shared), backend unit suite (6,630 passed), core_shared (930), the full backend
+integration suite in chunks (5,687 passed, 7 MeiliSearch skips). No E2E and no frontend tests: no UI. No
+worker suite: no worker reads the task models.
+
+**Decisions (recorded during planning and implementation):**
+- **A journal under way keeps surfacing its list**, on today, until its last day ends, as for a task due
+  in it.
+- **A task whose due journal is cancelled is undated**, so its list's journal may surface it.
+- **On one day, surfaced tasks follow dated ones**, list by list, in each list's manual order. The spec
+  leaves ties open, and id order would show a packing list differently from its own page.
+- **The field does not apply the window**, which depends on `days_ahead`. It means "surfaced by" only on a
+  model `select_upcoming_tasks` returned.
+
+**Notes for later phases:**
+- *Phase 8:* a list's surfaced tasks arrive next to each other and in the list's order.
+- *Phase 9:*
+  - Pass `list_journal` from the upcoming read only, and publish the marker only on the upcoming and
+    dashboard shapes: `to_task_read_resource` and `task_read_mcp` also serve list pages and task details,
+    where a journal months away would look as if it surfaced the task.
+  - `_assemble` resolves journals before lists. Load the lists first and add their
+    `associated_journal_id`s to the one journal batch, so the statement count stays flat.
+  - Widen `find_upcoming_tasks` to undated tasks and rewrite the guard test above.
+  - Today's briefing shares this read. Its prompt says undated list tasks are "deliberately absent" and
+    writes "Due …" for every task, so change that text in the same phase, or leave surfaced tasks out of
+    the briefing until Phase 10.
 
 #### Phase 8: Tasks card: one expandable row per list
 
