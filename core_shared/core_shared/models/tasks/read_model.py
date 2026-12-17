@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING
 
 from .exceptions import TaskAnchorMissingError
 from .list_dates import DueJournalDays, derive_task_date_state, list_task_due
+from .surfacing import derive_surfacing_journal
 
 if TYPE_CHECKING:
     import datetime
@@ -143,6 +144,10 @@ class TaskReadModel:
             always ``None`` for a task on a list
         overdue: Whether a task on a list is past its date; always ``False``
             for a journal-only task
+        surfacing_journal: The journal its list is associated with, when that
+            is what can put this undated task on the dashboard. It says nothing
+            about how soon the journal is, so read it as "surfaced by" only on a
+            model ``select_upcoming_tasks`` returned.
     """
 
     task: Task
@@ -153,6 +158,7 @@ class TaskReadModel:
     task_list: TaskListRef | None
     lapse_reason: LapseReason | None
     overdue: bool
+    surfacing_journal: TaskJournalRef | None = None
 
     @property
     def lapsed(self) -> bool:
@@ -207,6 +213,7 @@ def build_task_read_model(
     contacts: Sequence[TaskContactRef],
     task_list: TaskListRef | None,
     today: datetime.date,
+    list_journal: TaskJournalRef | None = None,
 ) -> TaskReadModel:
     """Assemble one task's read model from pieces already fetched.
 
@@ -219,10 +226,12 @@ def build_task_read_model(
         contacts: Its contacts, in the order they should be shown
         task_list: The list it is on, given exactly when the task is on one
         today: Today's date in the acting user's timezone
+        list_journal: The journal its list is associated with, from a read that
+            surfaces undated tasks; any other read leaves it out
 
     Returns:
-        The read model, with ``lapse_reason`` and ``overdue`` derived rather
-        than supplied.
+        The read model, with ``lapse_reason``, ``overdue`` and
+        ``surfacing_journal`` derived rather than supplied.
 
     Raises:
         ValueError: ``task_list`` does not name the task's own list (or is
@@ -237,11 +246,8 @@ def build_task_read_model(
     # almost always in the past — that is what "the journal the commitment
     # arose in" means — so consulting it would lapse nearly every task the day
     # after it was written.
-    date_state = derive_task_date_state(
-        task=task,
-        due_journal=None if due_journal is None else due_journal.days(),
-        today=today,
-    )
+    due_days = None if due_journal is None else due_journal.days()
+    date_state = derive_task_date_state(task=task, due_journal=due_days, today=today)
     return TaskReadModel(
         task=task,
         creating_journal=creating_journal,
@@ -251,4 +257,11 @@ def build_task_read_model(
         task_list=task_list,
         lapse_reason=date_state.lapse_reason,
         overdue=date_state.overdue,
+        surfacing_journal=derive_surfacing_journal(
+            status=task.status,
+            due=list_task_due(due_date=task.due_date, due_journal=due_days),
+            task_list=task_list,
+            list_journal=list_journal,
+            today=today,
+        ),
     )

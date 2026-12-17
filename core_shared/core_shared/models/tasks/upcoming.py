@@ -1,12 +1,12 @@
 """The upcoming window: which tasks are "coming up", and in what order.
 
 The dashboard's Tasks card shows the not-done tasks dated between **today and
-seven days ahead**, inclusive, plus overdue list tasks for seven days after they
-became late: overdue first, oldest first, then everything else soonest first,
-with done, cancelled, lapsed, undated and archived-list tasks absent. That is
-this module, and it is **pure**: the window is arithmetic over a date the caller
-resolved, and the selection reads only what a :class:`TaskReadModel` already
-carries.
+seven days ahead**, inclusive, plus overdue list tasks for seven days after
+they became late: overdue first, oldest first, then everything else soonest
+first, with done, cancelled, lapsed and archived-list tasks absent, and undated
+ones too unless their list's journal surfaces them. That is this module, and it
+is **pure**: the window is arithmetic over a date the caller resolved, and the
+selection reads only what a :class:`TaskReadModel` already carries.
 
 **One rule for both kinds of task.** A journal-only task is dated by its due
 journal; a list task by its due date or due journal. Either way a task due in a
@@ -14,6 +14,10 @@ journal is placed on the journal's *first* day and is late only once its *last*
 day has ended — then a journal-only task lapses and a list task is overdue. In
 between, while the journal is **under way**, the task is due *today*: a
 multi-day trip's commitments stay on the card for the whole trip.
+
+**An undated task is placed by its list's journal**, the same way, when
+``TaskReadModel.surfacing_journal`` names one. A read that does not supply the
+lists' journals surfaces nothing.
 
 **Today is in the window.** That is not the same rule as the future-dated
 invariant on a due journal, which excludes today deliberately, and the two are
@@ -129,50 +133,60 @@ def upcoming_task_day(model: TaskReadModel, today: datetime.date) -> datetime.da
     Its date — the due date, or the due journal's first day — except while it
     is **under way**: a task whose date has gone by but which is not yet late,
     because its due journal has started and not ended, is due *today*. An
-    overdue task keeps its own date, which is what its overdue row reports.
+    overdue task keeps its own date, which is what its overdue row reports. An
+    undated task surfaced through its list is placed by that journal alike: its
+    first day, or today while it is under way.
 
-    One helper for the order and for the row's ``days_away``, so the two cannot
-    disagree about where a task sits.
+    One helper for the selection, the order and the row's ``days_away``, so
+    they cannot disagree about where a task sits.
 
     Args:
         model: A task the selection admits
         today: Today's date in the user's timezone — the window's first day
 
     Raises:
-        ValueError: The task is undated, which the selection never admits.
+        ValueError: The task is undated and no journal surfaces it, which the
+            selection never admits.
     """
-    due = model.due()
-    if due is None:
+    day = _placed_day(model, today)
+    if day is None:
         raise ValueError(f"Task {model.task.id} is undated and has no day")
-    if model.overdue:
-        return due.day
-    return max(due.day, today)
+    return day
+
+
+def _placed_day(model: TaskReadModel, today: datetime.date) -> datetime.date | None:
+    due = model.due()
+    if due is not None:
+        return due.day if model.overdue else max(due.day, today)
+    if model.surfacing_journal is not None:
+        return max(model.surfacing_journal.date, today)
+    return None
 
 
 def _is_shown(model: TaskReadModel, window: UpcomingWindow) -> bool:
     """Whether the dashboard shows this task for this window.
 
-    The same rule for both kinds of task. Not done, not lapsed, not on an
-    archived list, and dated; then either **overdue** within the allowance —
-    counted from the day it became late, so a long trip's leftover gets its
-    full week — or placed on a day inside the window.
+    The same rule for both kinds of task. Not done, not lapsed and not on an
+    archived list; then either **overdue** within the allowance — counted from
+    the day it became late, so a long trip's leftover gets its full week — or
+    placed on a day inside the window, by its own date or, undated, by the
+    journal surfacing its list.
     """
     if model.task.status is not TaskStatus.NOT_DONE or model.lapsed:
         return False
     if model.task_list is not None and model.task_list.archived:
         return False
-    due = model.due()
-    if due is None:
-        return False
     today = window.first_day
-    if model.overdue:
+    due = model.due()
+    if due is not None and model.overdue:
         return (today - due.overdue_after).days <= OVERDUE_DASHBOARD_DAYS
-    return window.contains(max(due.day, today))
+    day = _placed_day(model, today)
+    return day is not None and window.contains(day)
 
 
 def _sort_key(
     model: TaskReadModel, today: datetime.date
-) -> tuple[bool, datetime.date, int]:
+) -> tuple[bool, datetime.date, bool, int, int, int]:
     """Overdue first, oldest first; then everything else soonest first.
 
     ``False`` sorts before ``True``, so ``not overdue`` puts the overdue group
@@ -181,8 +195,19 @@ def _sort_key(
     kinds of task. The tie-break is load-bearing rather than defensive: a
     dashboard week routinely holds several tasks due on one day, and without
     it the same request could answer in a different order between runs.
+
+    A day's surfaced tasks follow its dated ones, list by list, each list in
+    the user's manual order, so a packing list reads as it does on its page.
     """
-    return (not model.overdue, upcoming_task_day(model, today), model.task.id or 0)
+    surfaced = model.surfacing_journal is not None
+    return (
+        not model.overdue,
+        upcoming_task_day(model, today),
+        surfaced,
+        (model.task.task_list_id or 0) if surfaced else 0,
+        (model.task.position or 0) if surfaced else 0,
+        model.task.id or 0,
+    )
 
 
 @dataclass(frozen=True)
@@ -197,7 +222,7 @@ class UpcomingTasks:
     Attributes:
         window: The window these tasks were selected for
         tasks: The survivors, overdue first and oldest first, then by the day
-            each is placed on, ties broken by task id
+            each is placed on, a day's surfaced tasks after its dated ones
     """
 
     window: UpcomingWindow
@@ -235,7 +260,7 @@ def select_upcoming_tasks(
     - **on an archived list** — archiving hides a list's tasks from the
       dashboard, overdue ones included;
     - **undated** — a list task with no date, or whose due journal is
-      cancelled;
+      cancelled — unless its ``surfacing_journal`` places it;
     - **outside the window** — placed (see :func:`upcoming_task_day`) on a day
       the window does not hold, or overdue for longer than
       :data:`OVERDUE_DASHBOARD_DAYS`.
@@ -253,7 +278,8 @@ def select_upcoming_tasks(
 
     Returns:
         The window and its survivors: overdue first, oldest first, then the
-        rest by the day each is placed on, ties broken by task id.
+        rest by the day each is placed on. On one day, dated tasks by task id,
+        then surfaced ones by list and their manual order on it.
     """
     return UpcomingTasks(
         window=window,

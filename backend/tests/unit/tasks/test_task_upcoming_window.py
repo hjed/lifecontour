@@ -22,6 +22,7 @@ cancelled event.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 
 import pytest
@@ -657,3 +658,118 @@ class TestUpcomingTaskDay:
         """A caller's bug: the selection never admits one."""
         with pytest.raises(ValueError, match="undated"):
             upcoming_task_day(make_list_model(1), TODAY)
+
+
+def make_surfaced_model(
+    task_id: int,
+    *,
+    journal_first_day: datetime.date,
+    journal_last_day: datetime.date | None = None,
+    journal_cancelled: bool = False,
+    due_date: datetime.date | None = None,
+    list_id: int = TASK_LIST_ID,
+    position: int = 0,
+) -> TaskReadModel:
+    """A task on a list associated with a journal; undated unless dated here."""
+    return build_task_read_model(
+        task=dataclasses.replace(
+            make_list_task(task_id=task_id, due_date=due_date),
+            task_list_id=list_id,
+            position=position,
+        ),
+        creating_journal=None,
+        due_journal=None,
+        intermediate_journals=[],
+        contacts=[],
+        task_list=TaskListRef(
+            id=list_id, name=f"list {list_id}", icon=None, archived=False
+        ),
+        today=TODAY,
+        list_journal=TaskJournalRef(
+            id=700,
+            title="Weekend trip",
+            date=journal_first_day,
+            last_day=journal_last_day or journal_first_day,
+            cancelled=journal_cancelled,
+        ),
+    )
+
+
+class TestSurfacedListTasks:
+    """An undated task reaches the card through its list's journal."""
+
+    def test_a_journal_on_the_windows_last_day_surfaces_its_list(self) -> None:
+        """The far edge is inclusive, and the task sits on the journal's day."""
+        boundary = days(DEFAULT_UPCOMING_DAYS_AHEAD)
+        model = make_surfaced_model(1, journal_first_day=boundary)
+
+        assert selected_ids([model]) == [1]
+        assert upcoming_task_day(model, TODAY) == boundary
+
+    def test_a_journal_the_day_after_the_window_does_not(self) -> None:
+        """Associated and live, but not coming up yet."""
+        beyond = days(DEFAULT_UPCOMING_DAYS_AHEAD + 1)
+
+        assert selected_ids([make_surfaced_model(1, journal_first_day=beyond)]) == []
+
+    def test_a_window_of_today_holds_only_todays_journal(self) -> None:
+        models = [
+            make_surfaced_model(1, journal_first_day=TODAY),
+            make_surfaced_model(2, journal_first_day=days(1)),
+        ]
+
+        assert selected_ids(models, days_ahead=0) == [1]
+
+    def test_a_journal_under_way_places_the_task_on_today(self) -> None:
+        """Started two days ago, ends tomorrow: today's, as a due journal is."""
+        model = make_surfaced_model(
+            1, journal_first_day=days(-2), journal_last_day=days(1)
+        )
+
+        assert selected_ids([model], days_ahead=0) == [1]
+        assert upcoming_task_day(model, TODAY) == TODAY
+
+    def test_a_cancelled_or_finished_journal_does_not(self) -> None:
+        models = [
+            make_surfaced_model(1, journal_first_day=days(2), journal_cancelled=True),
+            make_surfaced_model(2, journal_first_day=days(-1)),
+        ]
+
+        assert selected_ids(models) == []
+
+    def test_a_dated_task_on_the_same_list_follows_its_own_date(self) -> None:
+        """The list's journal neither moves a dated task nor lets one in."""
+        tomorrow = make_surfaced_model(2, journal_first_day=days(3), due_date=days(1))
+        models = [
+            make_surfaced_model(1, journal_first_day=days(3)),
+            tomorrow,
+            make_surfaced_model(3, journal_first_day=days(3), due_date=days(30)),
+            make_surfaced_model(4, journal_first_day=days(3), due_date=days(-8)),
+        ]
+
+        assert selected_ids(models) == [2, 1]
+        assert upcoming_task_day(tomorrow, TODAY) == days(1)
+
+    def test_surfaced_tasks_sort_by_their_journals_day(self) -> None:
+        """After overdue ones, among everything else."""
+        models = [
+            make_surfaced_model(1, journal_first_day=days(2)),
+            make_list_model(2, due_date=days(3)),
+            make_list_model(3, due_date=days(-1)),
+            make_model(4, due_date=days(1)),
+        ]
+
+        assert selected_ids(models) == [3, 4, 1, 2]
+
+    def test_one_days_surfaced_tasks_keep_each_lists_own_order(self) -> None:
+        """Dated tasks first, then list by list in the user's manual order."""
+        trip_day = days(2)
+        models = [
+            make_surfaced_model(1, journal_first_day=trip_day, list_id=20, position=1),
+            make_surfaced_model(2, journal_first_day=trip_day, list_id=10, position=1),
+            make_surfaced_model(3, journal_first_day=trip_day, list_id=20, position=0),
+            make_surfaced_model(4, journal_first_day=trip_day, list_id=10, position=0),
+            make_model(9, due_date=trip_day),
+        ]
+
+        assert selected_ids(models) == [9, 4, 2, 3, 1]

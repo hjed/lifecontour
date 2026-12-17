@@ -1328,3 +1328,41 @@ class TestListTasksInTheListing:
         upcoming = await read_service.read_models_for_upcoming_window(USER_ID, now=NOW)
 
         assert upcoming.tasks == ()
+
+    async def test_an_associated_lists_journal_surfaces_nothing_yet(
+        self,
+        read_service: TaskReadService,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """The selection can surface undated tasks; this read does not ask it to.
+
+        Its due journal cancelled, the task is undated, yet the statement still
+        fetches it — so it is the one that would appear, unexplained, if the
+        list's live journal were handed to the read model early.
+        """
+        trip = await create_journal(
+            journal_repository,
+            title="Weekend trip",
+            start=at(TODAY + timedelta(days=2)),
+        )
+        cancelled = await create_journal(
+            journal_repository,
+            title="Cancelled meeting",
+            start=at(TODAY + timedelta(days=3)),
+        )
+        await mark_journal_as_event(
+            async_connection, cancelled, event_state=EventState.CANCELLED
+        )
+        packing = await seed_task_list(async_connection, associated_journal_id=trip)
+        assert packing.id is not None
+        task_id = await create_list_task(
+            async_connection, task_list_id=packing.id, due_journal_id=cancelled
+        )
+
+        fetched = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
+        upcoming = await read_service.read_models_for_upcoming_window(USER_ID, now=NOW)
+
+        assert [task.id for task in fetched] == [task_id]
+        assert upcoming.tasks == ()

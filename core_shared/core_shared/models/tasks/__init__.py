@@ -49,6 +49,7 @@ from .read_model import (
     TaskReadModel,
     build_task_read_model,
 )
+from .surfacing import derive_surfacing_journal
 from .task_icon import TaskIcon
 from .task_list import (
     MAX_TASK_LIST_NAME_LENGTH,
@@ -155,6 +156,7 @@ __all__ = [
     "UpcomingWindow",
     "build_task_read_model",
     "derive_lapse_reason",
+    "derive_surfacing_journal",
     "derive_task_date_state",
     "ensure_due_date_allowed",
     "group_tasks_by_link_role",
