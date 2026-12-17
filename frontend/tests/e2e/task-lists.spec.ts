@@ -3101,6 +3101,45 @@ test.describe('Journal page lists', () => {
       ).toBeVisible();
     });
 
+    test('links an existing list, then adds a task to it', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const trip = await data.createFutureJournal({
+        title: 'Hut trip',
+        daysAhead: 5,
+      });
+      const list = await data.createTaskList(unique('Packing'));
+      await page.goto(`/journals/${trip.id}`);
+      await expect(
+        page.getByText('No lists are linked to this journal yet.')
+      ).toBeVisible();
+
+      const opener = page.getByRole('button', { name: 'Link a list' });
+      await opener.click();
+      const dialog = page.getByRole('dialog', { name: 'Link a list' });
+      await chooseTaskDetailsList(page, dialog, list.name);
+      await dialog.getByRole('button', { name: 'Link list' }).click();
+
+      await expect(dialog).toBeHidden();
+      await expect(opener).toBeFocused();
+      const card = listOnJournal(page, list.id);
+      await expect(card.getByText('No open tasks')).toBeVisible();
+
+      const text = unique('Pack the tent');
+      const addRow = card.getByRole('textbox', { name: /^Add a task to / });
+      await addRow.fill(text);
+      await addRow.press('Enter');
+      await expect(taskCheckbox(page, text, card)).toBeVisible();
+      await expect(addRow).toBeFocused();
+      await expect(addRow).toHaveValue('');
+
+      await page.reload();
+      await expect(taskCheckbox(page, text, card)).toBeVisible();
+    });
+
     test('marks an archived list read-only until it is unarchived', async ({
       authenticatedPage: page,
       testCleanup,
@@ -3145,6 +3184,9 @@ test.describe('Journal page lists', () => {
 
       const card = listOnJournal(page, list.id);
       await expect(card.getByText(task.text)).toBeVisible();
+      await expectTouchTarget(
+        page.getByRole('button', { name: 'Link a list' })
+      );
       await expectTouchTarget(card.getByRole('link', { name: 'Open list' }));
       const checkbox = taskCheckbox(page, task.text, card);
       await checkbox.scrollIntoViewIfNeeded();

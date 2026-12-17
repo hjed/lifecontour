@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import { useRowFocusHandOff } from '@/hooks/useRowFocusHandOff';
@@ -20,6 +20,8 @@ interface TaskListPreviewRowsProps {
   };
   /** The list's name: takes focus when no row is left to. */
   readonly nameLink: RefObject<HTMLAnchorElement | null>;
+  /** A row to add a task with, below the tasks shown. */
+  readonly addRow?: ReactNode;
 }
 
 /**
@@ -33,6 +35,7 @@ export function TaskListPreviewRows({
   limit,
   moreWording,
   nameLink,
+  addRow,
 }: TaskListPreviewRowsProps) {
   const list = useRef<HTMLUListElement>(null);
   const shown = rows.slice(0, limit);
@@ -50,24 +53,25 @@ export function TaskListPreviewRows({
     (checkboxes[checkboxes.length - 1] ?? nameLink.current)?.focus();
   }, [more, nameLink]);
 
-  if (rows.length === 0) {
-    return <p className='text-muted-foreground text-sm'>No open tasks</p>;
-  }
-
   const wording = moreWording(more);
 
   return (
     <>
-      <ul
-        ref={list}
-        aria-label={`Open tasks on ${name}`}
-        onFocus={onFocus}
-        onBlur={onBlur}
-      >
-        {shown.map(task => (
-          <TaskRow key={task.id} task={task} />
-        ))}
-      </ul>
+      {rows.length === 0 ? (
+        <p className='text-muted-foreground text-sm'>No open tasks</p>
+      ) : (
+        <ul
+          ref={list}
+          aria-label={`Open tasks on ${name}`}
+          onFocus={onFocus}
+          onBlur={onBlur}
+        >
+          {shown.map(task => (
+            <TaskRow key={task.id} task={task} />
+          ))}
+        </ul>
+      )}
+      {addRow}
       {more > 0 && (
         <Link
           href={`/tasks/${listId}` as Route}
