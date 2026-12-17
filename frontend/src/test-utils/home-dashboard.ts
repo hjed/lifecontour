@@ -22,10 +22,13 @@ import {
   type HomeDashboardResponse,
   type HomeDashboardSummary,
   type HomeDashboardTask,
+  type HomeDashboardTaskJournal,
   type HomeDashboardTasks,
   type HomeDashboardTasksWindow,
   type HomeDashboardUpcomingDates,
+  type SurfacedDashboardTask,
 } from '@/lib/api/home-dashboard';
+import type { TaskListRef } from '@/types/task-lists';
 
 /** The day these fixtures are anchored on, in the user's configured zone. */
 export const FIXTURE_ANCHOR_DATE = '2026-07-31';
@@ -62,6 +65,28 @@ export function dashboardTaskFixture(
     task_list: null,
     overdue: false,
     ...overrides,
+  };
+}
+
+/**
+ * An undated task on `list`, surfaced by the journal the list is associated
+ * with: no due journal of its own, placed on that journal's day.
+ */
+export function surfacedTaskFixture({
+  task_id,
+  list,
+  journal,
+  days_away = 2,
+}: {
+  task_id: number;
+  list: TaskListRef;
+  journal: HomeDashboardTaskJournal;
+  days_away?: number;
+}): SurfacedDashboardTask {
+  return {
+    ...dashboardTaskFixture({ task_id, due_journal: null, days_away }),
+    task_list: list,
+    surfacing_journal: journal,
   };
 }
 

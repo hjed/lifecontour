@@ -1784,6 +1784,111 @@ test.describe('Home Dashboard — the tasks card', () => {
     await expectNoHorizontalScroll(page);
   });
 
+  /**
+   * A list surfaced through its journal, before the selection sends one
+   * (ITER21-005 Phase 8).
+   *
+   * A real list linked to a real journal four days out, with two real undated
+   * tasks; the route marks them surfaced in the real response, **replacing**
+   * any row the server already sent for them, so it holds once the selection
+   * does send them. It puts them first, so the account's other tasks can never
+   * push the row behind the five-row cap. Ticking is not exercised here — the route would put a
+   * ticked task back on the refetch; RTL owns that.
+   */
+  test('draws an associated list as one row, overflowing nothing at phone width', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const day = await anchorDay(page);
+    const tripDay = daysAfter(day, 4);
+    const trip = await dataManager.createJournal({
+      title: `Hut trip ${crypto.randomUUID().slice(0, 8)}`,
+      content: 'Journal a packing list is associated with',
+      event_date_range: {
+        start: atUtc(tripDay, '09:00:00'),
+        end: atUtc(tripDay, '10:00:00'),
+      },
+    });
+    const list = await dataManager.createTaskList(
+      `Packing ${crypto.randomUUID().slice(0, 8)}`
+    );
+    await dataManager.linkTaskListToJournal(list.id, trip.id);
+    const tasks = [
+      await dataManager.createListTask({
+        taskListId: list.id,
+        text: 'Sleeping bag and liner',
+      }),
+      await dataManager.createListTask({
+        taskListId: list.id,
+        text: 'Stove, gas and lighter',
+      }),
+    ];
+
+    const surfaced: HomeDashboardTask[] = tasks.map(task => ({
+      task_id: Number(task.id),
+      text: task.text,
+      due_journal: null,
+      days_away: 4,
+      contacts: [],
+      flagged: false,
+      icon: null,
+      task_list: {
+        id: Number(list.id),
+        name: list.name,
+        icon: null,
+        archived: false,
+      },
+      overdue: false,
+      surfacing_journal: {
+        id: Number(trip.id),
+        title: trip.title,
+        date: tripDay,
+      },
+    }));
+    const surfacedIds = new Set(surfaced.map(task => task.task_id));
+    await page.route('**/api/home-dashboard', async route => {
+      const response = await route.fetch();
+      const body = (await response.json()) as HomeDashboardResponse;
+      const section = body.data.attributes.tasks.data;
+      if (section) {
+        section.tasks = [
+          ...surfaced,
+          ...section.tasks.filter(task => !surfacedIds.has(task.task_id)),
+        ];
+        section.total = section.tasks.length;
+      }
+      await route.fulfill({ response, json: body });
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openDashboard(page);
+
+    const row = tasksList(page).getByTestId(`dashboard-list-${list.id}`);
+    await expect(row).toBeVisible();
+    await expect(row.getByTestId('dashboard-list-summary')).toHaveText(
+      `List for ${trip.title} · 2 open`
+    );
+    await expect(row.getByTestId('dashboard-list-chip')).toHaveAttribute(
+      'dateTime',
+      tripDay
+    );
+    for (const task of tasks) {
+      await expect(
+        tasksList(page).getByTestId(`dashboard-task-${task.id}`)
+      ).toHaveCount(0);
+    }
+    await expectTouchTarget(row.getByRole('link', { name: list.name }));
+    await expectTouchTarget(row.getByRole('link', { name: trip.title }));
+    await expectNoHorizontalScroll(page);
+
+    await row.getByRole('link', { name: list.name }).click();
+    await expect(page).toHaveURL(new RegExp(`/tasks/${list.id}$`));
+
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
   test('ticks a task off in place, without leaving the page (W24)', async ({
     authenticatedPage: page,
     testCleanup,
