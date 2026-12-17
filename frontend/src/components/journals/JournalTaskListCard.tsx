@@ -4,6 +4,7 @@ import { useId, useRef } from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import { TaskIconGlyph } from '@/components/tasks/TaskIconGlyph';
+import { TaskListAddRow } from '@/components/tasks/TaskListAddRow';
 import { TaskListPreviewRows } from '@/components/tasks/TaskListPreviewRows';
 import { journalListSummary } from '@/lib/journal-task-lists';
 import type { JournalTaskListResource } from '@/types/task-lists';
@@ -19,6 +20,7 @@ interface JournalTaskListCardProps {
 export function JournalTaskListCard({ list }: JournalTaskListCardProps) {
   const headingId = useId();
   const nameLink = useRef<HTMLAnchorElement>(null);
+  const addInput = useRef<HTMLInputElement>(null);
   const { name, icon, open_tasks } = list.attributes;
   const href = `/tasks/${list.id}` as Route;
 
@@ -66,6 +68,13 @@ export function JournalTaskListCard({ list }: JournalTaskListCardProps) {
           spoken: `on ${name}`,
         })}
         nameLink={nameLink}
+        addRow={
+          <TaskListAddRow
+            listId={list.id}
+            listName={name}
+            inputRef={addInput}
+          />
+        }
       />
     </article>
   );

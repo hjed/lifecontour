@@ -176,15 +176,45 @@ describe('JournalListsSection', () => {
     expect(screen.getByRole('heading', { name: 'Lists' })).toHaveFocus();
   });
 
-  it('shows nothing for a journal with no lists', async () => {
-    const { container, queryClient } = renderSection();
+  it('says when no list is linked, and offers to link one', async () => {
+    renderSection();
 
-    await waitFor(() =>
-      expect(
-        queryClient.getQueryState(taskKeys.listsOfJournal('42'))?.status
-      ).toBe('success')
+    expect(
+      await screen.findByText('No lists are linked to this journal yet.')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Link a list' })
+    ).toBeInTheDocument();
+  });
+
+  it('adds a task to a list and keeps focus on the add row', async () => {
+    onServer = [createMockJournalTaskList()];
+    renderSection();
+    const addRow = await screen.findByRole('textbox', {
+      name: 'Add a task to Packing',
+    });
+    mockFetch.mockImplementation((_, init) => {
+      if (init?.method === 'POST') {
+        onServer = [createMockJournalTaskList({ open_tasks: tasks(1) })];
+        return Promise.resolve(
+          mockApiResponse({ data: createMockListTaskRead() }, { status: 201 })
+        );
+      }
+      return Promise.resolve(
+        mockApiResponse({ data: onServer, meta: { total: 1 } })
+      );
+    });
+
+    await userEvent.type(addRow, 'Task 1{Enter}');
+
+    expect(
+      await screen.findByRole('checkbox', { name: 'Done: Task 1' })
+    ).toBeInTheDocument();
+    expect(addRow).toHaveFocus();
+    expect(mockFetch).toHaveBeenCalledWith(
+      '/api/task-lists/7/tasks',
+      expect.objectContaining({ method: 'POST' })
     );
-    expect(container).toBeEmptyDOMElement();
   });
 
   it('says so when the lists could not be loaded, and while trying again', async () => {
@@ -194,6 +224,9 @@ describe('JournalListsSection', () => {
     const { queryClient } = renderSection();
     const failure = 'This journal’s lists could not be loaded.';
     expect(await screen.findByText(failure)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Link a list' })
+    ).toBeInTheDocument();
 
     mockFetch.mockReturnValue(new Promise(() => undefined));
     act(() => {
