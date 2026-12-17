@@ -1,88 +1,19 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useId, useRef } from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useRowFocusHandOff } from '@/hooks/useRowFocusHandOff';
 import { TASK_LIST_PREVIEW_SIZE } from '@/lib/task-display';
 import type { TaskListSummaryResource } from '@/types/task-lists';
-import type { ListTaskReadResource } from '@/types/tasks';
 import { JournalRefLink } from './JournalRefLink';
 import { TaskIconGlyph } from './TaskIconGlyph';
-import { TaskRow } from './TaskRow';
+import { TaskListPreviewRows } from './TaskListPreviewRows';
 import { useTaskListCardRows } from './useTaskListCardRows';
 
 interface TaskListCardProps {
   readonly list: TaskListSummaryResource;
-}
-
-interface TaskListCardPreviewProps {
-  readonly listId: string;
-  readonly name: string;
-  readonly rows: readonly ListTaskReadResource[];
-  readonly nameLink: RefObject<HTMLAnchorElement | null>;
-}
-
-function TaskListCardPreview({
-  listId,
-  name,
-  rows,
-  nameLink,
-}: TaskListCardPreviewProps) {
-  const list = useRef<HTMLUListElement>(null);
-  const shown = rows.slice(0, TASK_LIST_PREVIEW_SIZE);
-  const more = rows.length - shown.length;
-  const { onFocus, onBlur } = useRowFocusHandOff(shown, list, nameLink);
-  const moreLinkFocused = useRef(false);
-
-  useLayoutEffect(() => {
-    if (more > 0 || !moreLinkFocused.current) return;
-    moreLinkFocused.current = false;
-    const active = document.activeElement;
-    if (active !== null && active !== document.body) return;
-    const checkboxes =
-      list.current?.querySelectorAll<HTMLElement>('[role="checkbox"]') ?? [];
-    (checkboxes[checkboxes.length - 1] ?? nameLink.current)?.focus();
-  }, [more, nameLink]);
-
-  if (rows.length === 0) {
-    return <p className='text-muted-foreground text-sm'>No open tasks</p>;
-  }
-
-  return (
-    <>
-      <ul
-        ref={list}
-        aria-label={`Open tasks on ${name}`}
-        onFocus={onFocus}
-        onBlur={onBlur}
-      >
-        {shown.map(task => (
-          <TaskRow key={task.id} task={task} />
-        ))}
-      </ul>
-      {more > 0 && (
-        <Link
-          href={`/tasks/${listId}` as Route}
-          onFocus={() => {
-            moreLinkFocused.current = true;
-          }}
-          onBlur={event => {
-            if (event.target.isConnected) moreLinkFocused.current = false;
-          }}
-          className='text-muted-foreground hover:text-foreground self-start text-sm underline-offset-4 hover:underline'
-        >
-          {more} more
-          <span className='sr-only'>
-            {' '}
-            {more === 1 ? 'task' : 'tasks'} on {name}
-          </span>
-        </Link>
-      )}
-    </>
-  );
 }
 
 function TaskListCardLoading({ name }: { readonly name: string }) {
@@ -165,10 +96,15 @@ export function TaskListCard({ list }: TaskListCardProps) {
         </p>
       )}
       {rows.state === 'ready' && (
-        <TaskListCardPreview
+        <TaskListPreviewRows
           listId={list.id}
           name={name}
           rows={rows.rows}
+          limit={TASK_LIST_PREVIEW_SIZE}
+          moreWording={more => ({
+            shown: `${more} more`,
+            spoken: `${more === 1 ? 'task' : 'tasks'} on ${name}`,
+          })}
           nameLink={nameLink}
         />
       )}

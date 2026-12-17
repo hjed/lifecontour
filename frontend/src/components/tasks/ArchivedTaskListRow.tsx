@@ -2,16 +2,22 @@
 
 import Link from 'next/link';
 import type { Route } from 'next';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useUnarchiveTaskList } from '@/lib/api/task-lists';
-import { archivedListNote } from '@/lib/archived-task-lists';
-import type { ArchivedTaskListSummaryResource } from '@/types/task-lists';
+import type { TaskListAttributes } from '@/types/task-lists';
 import { TaskIconGlyph } from './TaskIconGlyph';
 
 interface ArchivedTaskListRowProps {
-  readonly list: ArchivedTaskListSummaryResource;
-  readonly timeZone: string;
-  /** When a read of the archived lists last failed; 0 if none has. */
+  readonly list: {
+    readonly id: string;
+    readonly attributes: Pick<TaskListAttributes, 'name' | 'icon'>;
+  };
+  /** The line under the name. */
+  readonly note: string;
+  /** Says the list is archived, where the page around the row does not. */
+  readonly marked?: boolean;
+  /** When a read of the lists last failed; 0 if none has. */
   readonly readFailedAt: number;
 }
 
@@ -22,7 +28,8 @@ interface ArchivedTaskListRowProps {
  */
 export function ArchivedTaskListRow({
   list,
-  timeZone,
+  note,
+  marked = false,
   readFailedAt,
 }: ArchivedTaskListRowProps) {
   const { name, icon } = list.attributes;
@@ -51,9 +58,12 @@ export function ArchivedTaskListRow({
         >
           {name}
         </Link>
-        <p className='text-muted-foreground text-xs'>
-          {archivedListNote(list, timeZone)}
-        </p>
+        {marked && (
+          <Badge variant='outline' className='ml-2 align-middle'>
+            Archived
+          </Badge>
+        )}
+        <p className='text-muted-foreground text-xs'>{note}</p>
       </div>
       <Button
         type='button'

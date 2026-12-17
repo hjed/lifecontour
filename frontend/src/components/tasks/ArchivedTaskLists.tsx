@@ -15,6 +15,7 @@ import {
   useArchivedTaskLists,
 } from '@/lib/api/task-lists';
 import {
+  archivedListNote,
   archivedListsSummary,
   groupByArchivedMonth,
   type ArchivedMonthGroup,
@@ -61,7 +62,7 @@ function ArchivedMonth({
           <ArchivedTaskListRow
             key={list.id}
             list={list}
-            timeZone={timeZone}
+            note={archivedListNote(list, timeZone)}
             readFailedAt={readFailedAt}
           />
         ))}
