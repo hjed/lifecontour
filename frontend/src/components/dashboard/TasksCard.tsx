@@ -13,6 +13,10 @@
  * hands each row the window's first day, which is what a row's `days_away`
  * counts from.
  *
+ * **A list surfaced through its journal is one row** (**W34**), however many
+ * undated tasks it holds: the card draws `groupDashboardEntries`' entries, and
+ * the cap below counts those rows rather than tasks.
+ *
  * **The cap lives here, and only here** (**W22**): the server sends the *whole*
  * seven-day window with its `total` — it caps nothing — so five rows are drawn
  * and the show-more (**W28**) reveals the remainder **in place** from data
@@ -46,6 +50,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ClipboardList } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DashboardListRow } from './DashboardListRow';
 import { DashboardSectionBoundary } from './DashboardSectionBoundary';
 import {
   DashboardSectionCard,
@@ -63,6 +68,10 @@ import {
 } from '@/lib/api/home-dashboard';
 import type { HomeDashboardTask } from '@/lib/api/home-dashboard';
 import { focusRevealedRow } from '@/lib/dashboard-focus';
+import {
+  groupDashboardEntries,
+  type DashboardTaskEntry,
+} from '@/lib/dashboard-task-entries';
 import { showAllDueLabel, taskTextId } from '@/lib/dashboard-tasks-display';
 
 /** The section's wireframe copy, in one place so the page and its tests agree. */
@@ -149,7 +158,8 @@ function TasksCardBody() {
     : null;
   const windowStart = ready?.window.start_date;
 
-  const shown = expanded ? tasks : tasks?.slice(0, VISIBLE_TASKS);
+  const entries = tasks ? groupDashboardEntries(tasks) : null;
+  const shown = expanded ? entries : entries?.slice(0, VISIBLE_TASKS);
 
   // Counted off the **list** rather than read from the section's `total`. The
   // wire says the two are equal — the server caps nothing, so the whole window
@@ -158,7 +168,7 @@ function TasksCardBody() {
   // pressing it reveals, so it is read off the thing it acts on: were the two
   // ever to disagree, `total` is the half that is not true here.
   const total = tasks?.length ?? 0;
-  const hasMore = !expanded && total > VISIBLE_TASKS;
+  const hasMore = !expanded && (entries?.length ?? 0) > VISIBLE_TASKS;
 
   return (
     <DashboardSectionCard
@@ -191,22 +201,48 @@ function TasksCardBody() {
       }
     >
       {windowStart &&
-        shown?.map(task => (
-          <DashboardTaskRow
-            key={task.task_id}
-            task={task}
+        shown?.map(entry => (
+          <TasksCardEntry
+            key={entryKey(entry)}
+            entry={entry}
             windowStart={windowStart}
-            // Mounted by the card rather than by the row so the row stays a pure
-            // rendering of the payload; `taskTextId` is how the two ends agree
-            // on the id the action group is described by.
-            actions={
-              <DashboardTaskActions
-                taskId={task.task_id}
-                describedById={taskTextId(task.task_id)}
-              />
-            }
           />
         ))}
     </DashboardSectionCard>
   );
+}
+
+function entryKey(entry: DashboardTaskEntry): string {
+  return entry.kind === 'task'
+    ? `task-${entry.task.task_id}`
+    : `list-${entry.tasks[0].task_list.id}`;
+}
+
+function TasksCardEntry({
+  entry,
+  windowStart,
+}: {
+  readonly entry: DashboardTaskEntry;
+  readonly windowStart: string;
+}) {
+  switch (entry.kind) {
+    case 'task':
+      return (
+        <DashboardTaskRow
+          task={entry.task}
+          windowStart={windowStart}
+          // Mounted by the card rather than by the row so the row stays a pure
+          // rendering of the payload; `taskTextId` is how the two ends agree
+          // on the id the action group is described by.
+          actions={
+            <DashboardTaskActions
+              taskId={entry.task.task_id}
+              describedById={taskTextId(entry.task.task_id)}
+            />
+          }
+        />
+      );
+    case 'surfaced-list':
+      return <DashboardListRow entry={entry} windowStart={windowStart} />;
+  }
 }

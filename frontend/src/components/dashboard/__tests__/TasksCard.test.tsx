@@ -30,6 +30,7 @@ import {
   emptyUpcomingDatesFixture,
   FIXTURE_WINDOW,
   homeDashboardDocument,
+  surfacedTaskFixture,
   tasksSectionFixture,
 } from '@/test-utils/home-dashboard';
 import { TasksCard, VISIBLE_TASKS } from '../TasksCard';
@@ -400,6 +401,69 @@ describe('TasksCard', () => {
       ).toBeInTheDocument();
       expect(within(tasksList()).getAllByText(/overdue/i)).toHaveLength(1);
       expect(screen.queryByText(/lapsed/i)).not.toBeInTheDocument();
+    });
+  });
+
+  /**
+   * A list surfaced through its journal costs one row however many undated
+   * tasks it holds (spec *Tasks card*), and the cap counts rows.
+   */
+  describe('with a list surfaced through its journal', () => {
+    const PACKING: TaskListRef = {
+      id: 7,
+      name: 'Hut trip packing',
+      icon: null,
+      archived: false,
+    };
+    const TRIP = { id: 40, title: 'Feathertop hut trip', date: '2026-08-02' };
+
+    function packing(...taskIds: number[]): HomeDashboardTask[] {
+      return taskIds.map(task_id =>
+        surfacedTaskFixture({ task_id, list: PACKING, journal: TRIP })
+      );
+    }
+
+    function rows() {
+      return [...tasksList().querySelectorAll<HTMLLIElement>(':scope > li')];
+    }
+
+    it('draws the list as one row, where its first task arrived', async () => {
+      serveReady([
+        dashboardTask({ task_id: 1, days_away: 0 }),
+        ...packing(20, 21, 22),
+        dashboardTask({ task_id: 2, days_away: 4 }),
+      ]);
+
+      renderWithProviders(<TasksCard />);
+
+      const row = await screen.findByTestId('dashboard-list-7');
+      expect(row).toHaveTextContent('List for Feathertop hut trip · 3 open');
+      expect(rows().map(item => item.dataset.testid)).toEqual([
+        'dashboard-task-1',
+        'dashboard-list-7',
+        'dashboard-task-2',
+      ]);
+    });
+
+    it('counts the list as one row against the cap', async () => {
+      serveReady([...dashboardTasks(4), ...packing(20, 21, 22, 23)]);
+
+      renderWithProviders(<TasksCard />);
+
+      await screen.findByTestId('dashboard-list-7');
+      expect(rows()).toHaveLength(5);
+      expect(showMore()).toBeNull();
+    });
+
+    it('names every task it holds on the show-more, the list’s included', async () => {
+      serveReady([...dashboardTasks(5), ...packing(20, 21)]);
+
+      renderWithProviders(<TasksCard />);
+
+      expect(
+        await screen.findByRole('button', { name: /show all/i })
+      ).toHaveTextContent('Show all 7 tasks');
+      expect(screen.queryByTestId('dashboard-list-7')).toBeNull();
     });
   });
 

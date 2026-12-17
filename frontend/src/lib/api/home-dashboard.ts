@@ -224,6 +224,18 @@ export interface HomeDashboardTask {
   task_list: TaskListRef | null;
   /** Whether a list task's date has passed while it is still not done. */
   overdue: boolean;
+  /**
+   * The journal that put this **undated** list task on the card: the one its
+   * list is associated with, while that journal is coming up or under way.
+   * `null` for every other task. Optional only until the server sends it.
+   */
+  surfacing_journal?: HomeDashboardTaskJournal | null;
+}
+
+/** A task the card draws inside its list's row rather than on a row of its own. */
+export interface SurfacedDashboardTask extends HomeDashboardTask {
+  task_list: TaskListRef;
+  surfacing_journal: HomeDashboardTaskJournal;
 }
 
 /** The span the tasks were read for, in the acting user's timezone. */
