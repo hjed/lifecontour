@@ -25,6 +25,7 @@
  */
 
 import {
+  hashKey,
   useMutation,
   useMutationState,
   useQuery,
@@ -1015,8 +1016,16 @@ function snapshotTaskAttributes(
 // rows carry no `status` to change — Phase 13 left it off the wire deliberately,
 // since it is a constant for everything the section can hold.
 
-/** One removed row: which cache entry it came out of, and what it was. */
-type RemovedDashboardTask = readonly [readonly unknown[], HomeDashboardTask];
+/**
+ * One removed row: which cache entry it came out of, what it was, and the
+ * server's order of that entry's rows — ids — as it stood before the first of
+ * the removals still in flight against it.
+ */
+type RemovedDashboardTask = readonly [
+  readonly unknown[],
+  HomeDashboardTask,
+  readonly number[],
+];
 
 /** The tasks a cached dashboard document is currently showing, if any. */
 function dashboardTasksOf(
@@ -1059,6 +1068,43 @@ function withDashboardTasks(
   };
 }
 
+/**
+ * The server's order a removal still in flight recorded for this cache entry,
+ * if it holds `taskId`.
+ *
+ * Overlapping removals share the order the first of them saw, because each
+ * later one sees a list the earlier ones have already shortened.
+ */
+function pendingServerOrder(
+  queryClient: QueryClient,
+  queryKey: readonly unknown[],
+  taskId: number
+): readonly number[] | undefined {
+  const key = hashKey(queryKey);
+  for (const mutation of queryClient.getMutationCache().getAll()) {
+    if (mutation.state.status !== 'pending') continue;
+    const context: unknown = mutation.state.context;
+    if (!isRemovalContext(context)) continue;
+    const match = context.removed.find(
+      ([removedFrom, , order]) =>
+        hashKey(removedFrom) === key && order.includes(taskId)
+    );
+    if (match) return match[2];
+  }
+  return undefined;
+}
+
+function isRemovalContext(
+  context: unknown
+): context is { removed: readonly RemovedDashboardTask[] } {
+  return (
+    typeof context === 'object' &&
+    context !== null &&
+    'removed' in context &&
+    Array.isArray(context.removed)
+  );
+}
+
 /** Takes a task out of every cached dashboard, reporting what it removed. */
 function removeTaskFromDashboards(
   queryClient: QueryClient,
@@ -1078,7 +1124,11 @@ function removeTaskFromDashboards(
     const index = tasks.findIndex(task => String(task.task_id) === taskId);
     if (index === -1) continue;
 
-    removed.push([queryKey, tasks[index] as HomeDashboardTask]);
+    const task = tasks[index] as HomeDashboardTask;
+    const serverOrder =
+      pendingServerOrder(queryClient, queryKey, task.task_id) ??
+      tasks.map(row => row.task_id);
+    removed.push([queryKey, task, serverOrder]);
     queryClient.setQueryData(
       queryKey,
       withDashboardTasks(
@@ -1100,25 +1150,21 @@ function removeTaskFromDashboards(
  * transient state; restore them in the other order and the list comes back
  * misordered, claiming to be soonest-first when it is not.
  *
- * The comparison is the section's own documented rule — *"soonest first, ties
- * broken by task id"* — read off the two fields every row carries. That is the
- * one place this client is entitled to know the order: the card still draws
- * what it is given and never re-sorts, and this only decides where a row the
- * user did not really remove goes back. `days_away` stands in for the due date
- * because it is a monotonic function of it within one window, and it is what
- * the payload publishes. Overdue rows fit the same comparison: they are placed
- * on their own past dates, so their `days_away` is negative and "oldest first"
- * is ascending too.
+ * So it goes before the first row shown that the server's order put after it,
+ * the order recorded before the first of the overlapping removals. No field on
+ * a row can stand in for that order: a list surfaced through its journal is
+ * placed among the day's rows, and its tasks in the list's own order, by
+ * positions the payload does not carry. A row the server's order never held —
+ * one a refetch brought in since — is passed over.
  */
 function restoredRowIndex(
   tasks: readonly HomeDashboardTask[],
-  task: HomeDashboardTask
+  task: HomeDashboardTask,
+  serverOrder: readonly number[]
 ): number {
-  const after = tasks.findIndex(
-    row =>
-      row.days_away > task.days_away ||
-      (row.days_away === task.days_away && row.task_id > task.task_id)
-  );
+  const rank = new Map(serverOrder.map((id, position) => [id, position]));
+  const own = rank.get(task.task_id) ?? serverOrder.length;
+  const after = tasks.findIndex(row => (rank.get(row.task_id) ?? -1) > own);
 
   return after === -1 ? tasks.length : after;
 }
@@ -1145,14 +1191,14 @@ function restoreTasksToDashboards(
   queryClient: QueryClient,
   removed: readonly RemovedDashboardTask[]
 ): void {
-  for (const [queryKey, task] of removed) {
+  for (const [queryKey, task, serverOrder] of removed) {
     queryClient.setQueryData<HomeDashboardResponse>(queryKey, cached => {
       const tasks = dashboardTasksOf(cached);
       if (!cached || !tasks) return cached;
       if (tasks.some(row => row.task_id === task.task_id)) return cached;
 
       const restored = [...tasks];
-      restored.splice(restoredRowIndex(tasks, task), 0, task);
+      restored.splice(restoredRowIndex(tasks, task, serverOrder), 0, task);
       return withDashboardTasks(cached, restored);
     });
   }

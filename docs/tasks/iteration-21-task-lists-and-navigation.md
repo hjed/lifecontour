@@ -5343,15 +5343,59 @@ worker suite: no worker reads the task models.
     writes "Due …" for every task, so change that text in the same phase, or leave surfaced tasks out of
     the briefing until Phase 10.
 
-#### Phase 8: Tasks card: one expandable row per list
+#### Phase 8: Tasks card: one expandable row per list ✅ DONE
 
 **Prerequisites:** ITER21-004 Phase 2.
-**Estimated diff:** ~180 production → **~900 tracked**
+**Estimated diff:** ~180 production → **~900 tracked** · planned as a two-PR stack (≈ 560 / 600 buffered) ·
+**Actual:** row PR 623 insertions, 15 deletions; expansion PR 720 insertions, 61 deletions including this
+record. About 300 production lines across the two, the rest tests and docs.
 
 **Acceptance Criteria:**
 
-- [ ] Groups tasks that carry a surfacing journal into one row — name, journal, "*n* open".
-- [ ] Lands before the data.
+- [x] Groups tasks that carry a surfacing journal into one row — name, journal, "*n* open".
+- [x] Lands before the data.
+
+**Delivered:**
+- **The type:** `HomeDashboardTask.surfacing_journal?` (optional until the payload sends it) and
+  `SurfacedDashboardTask`, narrowed by `isSurfacedTask`.
+- **Grouping:** `groupDashboardEntries` (`frontend/src/lib/dashboard-task-entries.ts`) turns the server's list
+  into entries: a task, or a list's surfaced tasks (a non-empty tuple) at the place the first arrived, keyed by
+  list id. `surfacedListOf` reads list, journal, day and count off the first task.
+- **The row:** `DashboardListRow` (wireframe **W34**): list link, *"List for ‹journal› · n open"*, the
+  placed-day chip and bar coloured by the journal, and a *Show* / *Hide* `Collapsible` holding the first five
+  tasks with `DashboardTaskCheckbox`es and *"‹n› more on the list"*. The card's cap counts entries; the
+  show-more still names every task.
+- **Focus:** ticking a task moves focus to the next checkbox, else the previous; ticking the last asks the
+  card (`focusNeighbourRow`) to focus the next row, else the previous, else the card's header link.
+- **Rollback:** `restoredRowIndex` now puts any failed tick back by the server's order recorded before the
+  first of the overlapping removals (shared through the pending removals' context), replacing the
+  `days_away`-then-id comparison, which cannot place a surfaced list among the day's rows or a task within its
+  list.
+
+**Tests:**
+- **Unit:** `dashboard-task-entries.test.ts`; `tasks.test.ts` › *restoring a task surfaced through its list's
+  journal*.
+- **RTL:** `DashboardListRow.test.tsx`, `DashboardTaskCheckbox.test.tsx`, `TasksCard.test.tsx` › *with a list
+  surfaced through its journal* (one row in place, cap counts rows, show-more wording, tick in the row, focus
+  when the row empties).
+- **E2E:** `home-dashboard.spec.ts` › *draws an associated list as one row, expandable in place, overflowing
+  nothing at phone width*, at 390px on Firefox and Mobile Chrome (`--repeat-each 3`): a real journal four days
+  out, a real list linked to it and two real undated tasks, marked surfaced in the real response by a route
+  that **replaces** any row the server sends for them.
+- **Gates run locally:** `pnpm quality:check`; jest; the spec on both projects.
+
+**Decisions:**
+- **Five tasks when expanded**, not the canvas's four: the card's own cap and the journal Lists card's
+  "first five", so two surfaces of one list agree.
+- **The disclosure is the shadcn `Collapsible`**, as `TomorrowDisclosure` (**W19**) uses; the toggle is
+  described by the list's name so two rows' toggles differ.
+- **A checkbox of its own** (`DashboardTaskCheckbox`) rather than `TaskStatusCheckbox`, whose job is the list
+  page's two-way status toggle; a dashboard task only ever ticks forward.
+- **Ticking is RTL's, not E2E's**: the injecting route would put a ticked task back on the refetch.
+
+**Notes for later phases:**
+- *Phase 9:* make `surfacing_journal` required (`| null`) on `HomeDashboardTask` once the dashboard sends it,
+  and convert the injected E2E above to real data (its route already tolerates the server sending the rows).
 
 #### Phase 9: Dashboard payload and upcoming tasks
 

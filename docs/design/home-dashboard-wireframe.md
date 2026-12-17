@@ -18,7 +18,7 @@ that bundle is published.
 
 ## How to use this document
 
-Iteration 18 acceptance criteria cite the numbered elements below (**W1**–**W33**) so that "matches the
+Iteration 18 acceptance criteria cite the numbered elements below (**W1**–**W34**) so that "matches the
 wireframe" is reviewable without opening a design tool. Every **dashboard** UI-bearing acceptance criterion
 references at least one `W` number, and every `W` number is claimed by at least one acceptance criterion.
 UI outside the dashboard — the journal task surface, the delete-failure dialog, the history feed — has no
@@ -76,6 +76,7 @@ wireframe and the specification disagree, the specification wins and the diverge
 | **W27** | Linked contacts | For each linked contact, an avatar plus the contact's full name in muted text. Zero contacts renders nothing (rows 3 and 5 in the wireframe). |
 | **W28** | Show more | A centred muted `link`-variant button naming the full count — *"Show all 7 tasks"* — revealing the remainder in place. The wireframe wrote *"Show all 7 due this week"*, which an overdue task makes false (ITER21-004 Phase 2). |
 | **W29** | Empty state | Centred in the card body: a check icon and one muted line *"Nothing overdue or due in the next seven days."* (ITER21-004 Phase 2; was *"Nothing due in the next seven days."*). Reads as a good outcome, not an error. |
+| **W34** | Surfaced list row | A list surfaced through its associated journal (spec *Tasks card*) takes **one** row of W22, at the place its first task arrived, however many undated tasks it holds: the list's name as a link to `/tasks/{id}`, a muted *"List for ‹journal›"* line with the journal linked and *"· n open"*, and a W25 chip for the day its tasks were placed on, coloured with its bar by the journal. An `outline` **Show** / **Hide** button expands it in place into the first five tasks, each with a checkbox named *"Done: ‹text›"* that ticks it off, then *"‹n› more on the list"* linking the list. It counts against W22's five as one row (ITER21-005 Phase 8; drawn on the design canvas's *Dashboard* artboard, not in this wireframe). |
 
 ## Upcoming dates
 

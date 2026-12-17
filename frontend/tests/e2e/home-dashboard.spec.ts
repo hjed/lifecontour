@@ -31,6 +31,7 @@ import {
 } from './utils/domain-events';
 import {
   expectNoHorizontalScroll,
+  expectTouchHitArea,
   expectTouchTarget,
 } from './utils/phone-layout';
 import { expectInsideRow, expectTextNotClipped } from './utils/task-row-layout';
@@ -1795,7 +1796,7 @@ test.describe('Home Dashboard — the tasks card', () => {
    * push the row behind the five-row cap. Ticking is not exercised here — the route would put a
    * ticked task back on the refetch; RTL owns that.
    */
-  test('draws an associated list as one row, overflowing nothing at phone width', async ({
+  test('draws an associated list as one row, expandable in place, overflowing nothing at phone width', async ({
     authenticatedPage: page,
     testCleanup,
   }) => {
@@ -1881,6 +1882,22 @@ test.describe('Home Dashboard — the tasks card', () => {
     }
     await expectTouchTarget(row.getByRole('link', { name: list.name }));
     await expectTouchTarget(row.getByRole('link', { name: trip.title }));
+    await expectNoHorizontalScroll(page);
+
+    const toggle = row.getByRole('button', { name: 'Show' });
+    await expectTouchTarget(toggle);
+    await toggle.click();
+    await expect(row.getByRole('button', { name: 'Hide' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
+    for (const task of tasks) {
+      const checkbox = row.getByRole('checkbox', {
+        name: `Done: ${task.text}`,
+      });
+      await expect(checkbox).not.toBeChecked();
+      await expectTouchHitArea(checkbox);
+    }
     await expectNoHorizontalScroll(page);
 
     await row.getByRole('link', { name: list.name }).click();

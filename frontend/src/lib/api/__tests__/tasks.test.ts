@@ -45,6 +45,7 @@ import {
   dashboardTaskFixture,
   dashboardWithTasks,
   homeDashboardDocument,
+  surfacedTaskFixture,
   tasksIn,
 } from '@/test-utils/home-dashboard';
 import { useHomeDashboard } from '../home-dashboard';
@@ -997,6 +998,36 @@ describe('Task API client', () => {
       );
     }
 
+    /**
+     * Tick `first` off, then `second` while the first is still in flight;
+     * both writes fail, and the first fails first.
+     */
+    async function failOverlappingTicks(
+      first: string,
+      second: string
+    ): Promise<void> {
+      const releases = [first, second].map(() =>
+        heldRequest(() =>
+          errorResponse(500, 'INTERNAL_ERROR', 'Something went wrong')
+        )
+      );
+      const settled: Promise<unknown>[] = [];
+      for (const taskId of [first, second]) {
+        settled.push(
+          updateHook()
+            .current.mutateAsync({ taskId, status: TaskStatus.DONE })
+            .catch(() => undefined)
+        );
+        await waitFor(() => {
+          expect(cachedTaskIds()).not.toContain(Number(taskId));
+        });
+      }
+      for (const [index, release] of releases.entries()) {
+        release?.();
+        await settled[index];
+      }
+    }
+
     /** The tasks section as it currently sits in the cache. */
     function cachedSection() {
       const section = queryClient.getQueryData<HomeDashboardResponse>(
@@ -1200,34 +1231,8 @@ describe('Task API client', () => {
      */
     it('restores two failed rows in the server’s order, not the order they failed in', async () => {
       seedDashboard([dashboardTask(1), dashboardTask(2), dashboardTask(3)]);
-      const releaseFirst = heldRequest(() =>
-        errorResponse(500, 'INTERNAL_ERROR', 'Something went wrong')
-      );
-      const releaseSecond = heldRequest(() =>
-        errorResponse(500, 'INTERNAL_ERROR', 'Something went wrong')
-      );
-
-      const first = updateHook();
-      const firstSettled = first.current
-        .mutateAsync({ taskId: '1', status: TaskStatus.DONE })
-        .catch(() => undefined);
-      await waitFor(() => {
-        expect(cachedTaskIds()).toEqual([2, 3]);
-      });
-
-      const second = updateHook();
-      const secondSettled = second.current
-        .mutateAsync({ taskId: '2', status: TaskStatus.DONE })
-        .catch(() => undefined);
-      await waitFor(() => {
-        expect(cachedTaskIds()).toEqual([3]);
-      });
-
       // Row 1 comes back first, into a list its own index no longer describes.
-      releaseFirst();
-      await firstSettled;
-      releaseSecond();
-      await secondSettled;
+      await failOverlappingTicks('1', '2');
 
       expect(cachedTaskIds()).toEqual([1, 2, 3]);
     });
@@ -1252,6 +1257,100 @@ describe('Task API client', () => {
       ).rejects.toThrow();
 
       expect(cachedTaskIds()).toEqual([7, 8]);
+    });
+
+    /**
+     * A list's surfaced tasks follow the day's dated ones, together and in the
+     * list's own order, which neither `days_away` nor the task id says. A
+     * failed tick puts one back beside its list, or after the day's dated
+     * rows, so the list's row does not jump ahead of them.
+     */
+    describe('restoring a task surfaced through its list’s journal', () => {
+      const PACKING = { id: 7, name: 'Packing', icon: null, archived: false };
+      const TRIP = { id: 40, title: 'Hut trip', date: '2026-08-02' };
+      const surfaced = (taskId: number) =>
+        surfacedTaskFixture({
+          task_id: taskId,
+          list: PACKING,
+          journal: TRIP,
+          days_away: 2,
+        });
+      const datedOn = (taskId: number, daysAway: number) => ({
+        ...dashboardTask(taskId),
+        days_away: daysAway,
+      });
+
+      async function failTick(taskId: string) {
+        mockFetch.mockResolvedValueOnce(
+          errorResponse(500, 'INTERNAL_ERROR', 'Something went wrong')
+        );
+        const result = updateHook();
+        await expect(
+          result.current.mutateAsync({ taskId, status: TaskStatus.DONE })
+        ).rejects.toThrow();
+      }
+
+      it('puts it back after the rest of its list', async () => {
+        seedDashboard([datedOn(5, 2), surfaced(10), surfaced(3)]);
+
+        await failTick('3');
+
+        expect(cachedTaskIds()).toEqual([5, 10, 3]);
+      });
+
+      it('puts it back where it was among its list, inside the row’s first five', async () => {
+        seedDashboard([1, 2, 3, 4, 5, 6].map(surfaced));
+
+        await failTick('1');
+
+        expect(cachedTaskIds()).toEqual([1, 2, 3, 4, 5, 6]);
+      });
+
+      it('keeps the list’s order when two of its ticks fail', async () => {
+        seedDashboard([surfaced(1), surfaced(2), surfaced(3)]);
+        await failOverlappingTicks('1', '2');
+
+        expect(cachedTaskIds()).toEqual([1, 2, 3]);
+      });
+
+      it('puts a list’s only task back in its list’s place among the day’s lists', async () => {
+        const lists = [1, 2, 3, 4, 5, 6].map(id =>
+          surfacedTaskFixture({
+            task_id: id,
+            list: { ...PACKING, id: 100 + id },
+            journal: TRIP,
+            days_away: 2,
+          })
+        );
+        seedDashboard(lists);
+
+        await failTick('1');
+
+        expect(cachedTaskIds()).toEqual([1, 2, 3, 4, 5, 6]);
+      });
+
+      it('keeps the list’s order when its ticks fail out of order', async () => {
+        seedDashboard([surfaced(1), surfaced(2), surfaced(3)]);
+        await failOverlappingTicks('2', '1');
+
+        expect(cachedTaskIds()).toEqual([1, 2, 3]);
+      });
+
+      it('puts the list’s only task back after the day’s dated tasks', async () => {
+        seedDashboard([datedOn(5, 2), surfaced(1), datedOn(9, 3)]);
+
+        await failTick('1');
+
+        expect(cachedTaskIds()).toEqual([5, 1, 9]);
+      });
+
+      it('puts a dated task back ahead of the day’s surfaced lists', async () => {
+        seedDashboard([datedOn(5, 2), surfaced(1), datedOn(9, 3)]);
+
+        await failTick('5');
+
+        expect(cachedTaskIds()).toEqual([5, 1, 9]);
+      });
     });
 
     /**

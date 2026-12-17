@@ -7,11 +7,26 @@
  * the day the server placed them — the journal's first day, or today while it
  * is under way. The same bordered row and accent bar as `DashboardTaskRow`,
  * coloured by the journal as a task due in it would be.
+ *
+ * It expands in place to tick tasks off, as the agenda's tomorrow does
+ * (**W19**): the first {@link EXPANDED_TASKS}, then a link to the rest on the
+ * list. Ticking one off moves the keyboard to its neighbour before the task
+ * leaves; ticking off the last hands it to the card through `onEmptied`.
  */
 
+'use client';
+
+import { useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
-import { CalendarClock } from 'lucide-react';
+import { CalendarClock, ChevronDown, ChevronUp } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
+import { DashboardTaskCheckbox } from './DashboardTaskCheckbox';
 import {
   surfacedListOf,
   type SurfacedListEntry,
@@ -23,17 +38,36 @@ import {
 } from '@/lib/dashboard-tasks-display';
 import { cn } from '@/lib/utils';
 
+/** How many of a list's tasks an expanded row shows, as the card shows rows. */
+export const EXPANDED_TASKS = 5;
+
 interface DashboardListRowProps {
   readonly entry: SurfacedListEntry;
   /** The window's first day, `YYYY-MM-DD`, that `days_away` counts from. */
   readonly windowStart: string;
+  /** Its last task is being ticked off, so the row is about to go. */
+  readonly onEmptied: () => void;
 }
 
 export function DashboardListRow({
   entry,
   windowStart,
+  onEmptied,
 }: DashboardListRowProps) {
   const { list, journal, daysAway, openCount } = surfacedListOf(entry);
+  const [expanded, setExpanded] = useState(false);
+  const nameId = useId();
+  const tasksRef = useRef<HTMLUListElement>(null);
+  const shown = entry.tasks.slice(0, EXPANDED_TASKS);
+  const notShown = openCount - shown.length;
+
+  const focusNeighbourOf = (position: number) => {
+    const boxes =
+      tasksRef.current?.querySelectorAll<HTMLElement>('[role="checkbox"]');
+    const neighbour = boxes?.[position + 1] ?? boxes?.[position - 1];
+    if (neighbour) neighbour.focus();
+    else onEmptied();
+  };
   const placed = { days_away: daysAway };
   const tone = rowTone({ overdue: false, due_journal: journal });
 
@@ -50,6 +84,7 @@ export function DashboardListRow({
 
       <div className='flex flex-wrap items-start justify-between gap-x-3 gap-y-1'>
         <Link
+          id={nameId}
           href={`/tasks/${list.id}` as Route}
           className='inline-flex min-w-0 items-center font-medium wrap-anywhere underline-offset-4 hover:underline max-sm:min-h-11'
         >
@@ -81,6 +116,54 @@ export function DashboardListRow({
         </Link>{' '}
         · {openCount} open
       </p>
+
+      <Collapsible open={expanded} onOpenChange={setExpanded}>
+        <CollapsibleTrigger asChild>
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            aria-describedby={nameId}
+            className='mt-2 max-sm:min-h-11'
+          >
+            {expanded ? 'Hide' : 'Show'}
+            {expanded ? (
+              <ChevronUp aria-hidden='true' />
+            ) : (
+              <ChevronDown aria-hidden='true' />
+            )}
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className='border-border mt-2 border-t pt-1'>
+          <ul ref={tasksRef} data-testid='dashboard-list-tasks'>
+            {shown.map((task, position) => (
+              <li
+                key={task.task_id}
+                className='flex min-h-12 items-center gap-3'
+              >
+                <span className='flex size-6 shrink-0 items-center justify-center'>
+                  <DashboardTaskCheckbox
+                    taskId={task.task_id}
+                    text={task.text}
+                    onTicked={() => focusNeighbourOf(position)}
+                  />
+                </span>
+                <span className='min-w-0 text-sm wrap-anywhere'>
+                  {task.text}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {notShown > 0 && (
+            <Link
+              href={`/tasks/${list.id}` as Route}
+              className='text-foreground inline-flex items-center py-1.5 text-sm underline underline-offset-2 max-sm:min-h-11'
+            >
+              {notShown} more on the list
+            </Link>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
     </li>
   );
 }

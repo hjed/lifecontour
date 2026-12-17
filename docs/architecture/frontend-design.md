@@ -2838,6 +2838,26 @@ elements are numbered **W1**–**W33**.
   three cannot be confused. The `tasks` array is guarded with
   `Array.isArray` for the same reason the agenda guards its `tomorrow`, and
   with the same limit.
+  **A list surfaced through its journal is one row** (**W34**, ITER21-005
+  Phase 8): the card draws `groupDashboardEntries`' entries
+  (`lib/dashboard-task-entries.ts`) — a task, or every task carrying a
+  `surfacing_journal` grouped by its list at its first task's place — and the
+  cap of five counts **entries**; the show-more still names every task held.
+  `DashboardListRow` draws the list, *"List for ‹journal› · n open"* and the
+  placed-day chip coloured by the journal, and expands through the shadcn
+  `Collapsible` (as `TomorrowDisclosure` does) into the first five tasks with
+  `DashboardTaskCheckbox`es (the Done button's `useUpdateTask` write) and
+  *"‹n› more on the list"*. Ticking one moves focus to the next checkbox, else
+  the previous; ticking the last asks the card (`focusNeighbourRow`) to focus
+  the next row, else the previous, else the card's header link, before the
+  row leaves. A failed tick (any row's, not only a list's) is put back by the
+  server's order as it stood before the first of the overlapping removals:
+  each removal records it, taking it from a removal still in flight against
+  the same cache entry when there is one (`restoredRowIndex`). No field could
+  stand in for it — a surfaced list's place among the day's rows and its
+  tasks' order within the list travel in none — so a failed task stays in the
+  row's first five and the row does not move. `surfacing_journal` is
+  optional on `HomeDashboardTask` until the payload sends it (Phase 9).
   - **The cap and the inline write meet at the show-more.** Ticking a row
     changes the very list the cap is measured against: six rows collapsed
     become five and the button withdraws, promoting the sixth into view; an
