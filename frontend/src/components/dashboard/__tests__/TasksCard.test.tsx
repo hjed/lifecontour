@@ -423,6 +423,18 @@ describe('TasksCard', () => {
       );
     }
 
+    /** Render the card, open the list's row and tick its first task, 20. */
+    async function tickFirstInListRow() {
+      const user = userEvent.setup();
+      renderWithProviders(<TasksCard />);
+      const row = await screen.findByTestId('dashboard-list-7');
+      await user.click(within(row).getByRole('button', { name: 'Show' }));
+      await user.click(
+        within(row).getByRole('checkbox', { name: 'Done: Commitment 20' })
+      );
+      return row;
+    }
+
     function rows() {
       return [...tasksList().querySelectorAll<HTMLLIElement>(':scope > li')];
     }
@@ -453,6 +465,44 @@ describe('TasksCard', () => {
       await screen.findByTestId('dashboard-list-7');
       expect(rows()).toHaveLength(5);
       expect(showMore()).toBeNull();
+    });
+
+    it('ticks a task off inside the list’s row, counting one fewer open', async () => {
+      serveTickableTasks([dashboardTask({ task_id: 1 }), ...packing(20, 21)]);
+
+      const row = await tickFirstInListRow();
+
+      await waitFor(() => {
+        expect(row).toHaveTextContent('List for Feathertop hut trip · 1 open');
+      });
+      expect(
+        within(row).getByRole('checkbox', { name: 'Done: Commitment 21' })
+      ).toHaveFocus();
+    });
+
+    it('drops the row when its last task is ticked off, handing the keyboard to the next row', async () => {
+      serveTickableTasks([
+        dashboardTask({ task_id: 1, days_away: 0 }),
+        ...packing(20),
+        dashboardTask({ task_id: 2, days_away: 4 }),
+      ]);
+
+      await tickFirstInListRow();
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('dashboard-list-7')).toBeNull();
+      });
+      const next = screen.getByTestId('dashboard-task-2');
+      expect(next).toContainElement(document.activeElement as HTMLElement);
+    });
+
+    it('hands the keyboard to the card’s header when the list was its only row', async () => {
+      serveTickableTasks(packing(20));
+
+      await tickFirstInListRow();
+
+      expect(await screen.findByText(EMPTY_LINE)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'All lists' })).toHaveFocus();
     });
 
     it('names every task it holds on the show-more, the list’s included', async () => {

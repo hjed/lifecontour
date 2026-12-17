@@ -67,7 +67,7 @@ import {
   useHomeDashboard,
 } from '@/lib/api/home-dashboard';
 import type { HomeDashboardTask } from '@/lib/api/home-dashboard';
-import { focusRevealedRow } from '@/lib/dashboard-focus';
+import { focusNeighbourRow, focusRevealedRow } from '@/lib/dashboard-focus';
 import {
   groupDashboardEntries,
   type DashboardTaskEntry,
@@ -201,11 +201,12 @@ function TasksCardBody() {
       }
     >
       {windowStart &&
-        shown?.map(entry => (
+        shown?.map((entry, index) => (
           <TasksCardEntry
             key={entryKey(entry)}
             entry={entry}
             windowStart={windowStart}
+            onEmptied={() => focusNeighbourRow(listRef.current, index)}
           />
         ))}
     </DashboardSectionCard>
@@ -221,9 +222,11 @@ function entryKey(entry: DashboardTaskEntry): string {
 function TasksCardEntry({
   entry,
   windowStart,
+  onEmptied,
 }: {
   readonly entry: DashboardTaskEntry;
   readonly windowStart: string;
+  readonly onEmptied: () => void;
 }) {
   switch (entry.kind) {
     case 'task':
@@ -243,6 +246,12 @@ function TasksCardEntry({
         />
       );
     case 'surfaced-list':
-      return <DashboardListRow entry={entry} windowStart={windowStart} />;
+      return (
+        <DashboardListRow
+          entry={entry}
+          windowStart={windowStart}
+          onEmptied={onEmptied}
+        />
+      );
   }
 }

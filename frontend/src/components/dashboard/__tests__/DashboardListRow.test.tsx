@@ -2,7 +2,9 @@
  * @jest-environment jsdom
  */
 
-import { render, screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { renderWithProviders } from '@/test-utils';
 import { DashboardListRow } from '../DashboardListRow';
 import {
   groupDashboardEntries,
@@ -13,6 +15,10 @@ import {
   dueChipClassName,
 } from '@/lib/dashboard-tasks-display';
 import { surfacedTaskFixture } from '@/test-utils/home-dashboard';
+
+// A tick's write is held open: these assert where focus goes as it starts.
+globalThis.fetch = jest.fn(() => new Promise<Response>(() => undefined));
+jest.mock('@/lib/constants', () => jest.requireActual('@/lib/constants'));
 
 /** A Wednesday, which `days_away` counts from. */
 const WINDOW_START = '2026-07-29';
@@ -38,12 +44,24 @@ function packingRow(count: number, daysAway = 3): SurfacedListEntry {
   return entry;
 }
 
-function renderRow(entry: SurfacedListEntry) {
-  return render(
+function renderRow(entry: SurfacedListEntry, onEmptied = jest.fn()) {
+  return renderWithProviders(
     <ul>
-      <DashboardListRow entry={entry} windowStart={WINDOW_START} />
+      <DashboardListRow
+        entry={entry}
+        windowStart={WINDOW_START}
+        onEmptied={onEmptied}
+      />
     </ul>
   );
+}
+
+function toggle() {
+  return screen.getByRole('button', { name: /show|hide/i });
+}
+
+function taskCheckboxes() {
+  return screen.queryAllByRole('checkbox');
 }
 
 describe('DashboardListRow', () => {
@@ -96,5 +114,95 @@ describe('DashboardListRow', () => {
     renderRow(packingRow(2));
 
     expect(screen.queryByText('Commitment 1')).toBeNull();
+  });
+  describe('expanded in place', () => {
+    it('starts collapsed, offering to show its tasks', () => {
+      renderRow(packingRow(2));
+
+      expect(toggle()).toHaveTextContent('Show');
+      expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+      expect(taskCheckboxes()).toHaveLength(0);
+    });
+
+    it('is described by the list it opens, so two rows’ toggles differ', () => {
+      renderRow(packingRow(2));
+
+      expect(toggle()).toHaveAccessibleDescription('Hut trip packing');
+    });
+
+    it('shows each open task with a checkbox to tick it off, and hides them again', async () => {
+      const user = userEvent.setup();
+      renderRow(packingRow(2));
+
+      await user.click(toggle());
+
+      expect(toggle()).toHaveTextContent('Hide');
+      expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+      expect(
+        screen.getByRole('checkbox', { name: 'Done: Commitment 1' })
+      ).not.toBeChecked();
+      expect(
+        screen.getByRole('checkbox', { name: 'Done: Commitment 2' })
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/more on the list/)).toBeNull();
+
+      await user.click(toggle());
+
+      expect(taskCheckboxes()).toHaveLength(0);
+    });
+
+    it('shows the first five and links the rest to the list', async () => {
+      const user = userEvent.setup();
+      renderRow(packingRow(8));
+
+      await user.click(toggle());
+
+      expect(taskCheckboxes()).toHaveLength(5);
+      expect(
+        screen.getByRole('link', { name: '3 more on the list' })
+      ).toHaveAttribute('href', '/tasks/7');
+    });
+
+    it('keeps the keyboard in the list when a task is ticked off', async () => {
+      const user = userEvent.setup();
+      renderRow(packingRow(3));
+      await user.click(toggle());
+      const panel = screen.getByTestId('dashboard-list-tasks');
+
+      await user.click(
+        within(panel).getByRole('checkbox', { name: 'Done: Commitment 2' })
+      );
+
+      expect(
+        within(panel).getByRole('checkbox', { name: 'Done: Commitment 3' })
+      ).toHaveFocus();
+    });
+
+    it('moves to the task before when the last one shown is ticked off', async () => {
+      const user = userEvent.setup();
+      renderRow(packingRow(2));
+      await user.click(toggle());
+
+      await user.click(
+        screen.getByRole('checkbox', { name: 'Done: Commitment 2' })
+      );
+
+      expect(
+        screen.getByRole('checkbox', { name: 'Done: Commitment 1' })
+      ).toHaveFocus();
+    });
+
+    it('hands the keyboard back to the card when its only task is ticked off', async () => {
+      const user = userEvent.setup();
+      const onEmptied = jest.fn();
+      renderRow(packingRow(1), onEmptied);
+      await user.click(toggle());
+
+      await user.click(
+        screen.getByRole('checkbox', { name: 'Done: Commitment 1' })
+      );
+
+      expect(onEmptied).toHaveBeenCalledTimes(1);
+    });
   });
 });

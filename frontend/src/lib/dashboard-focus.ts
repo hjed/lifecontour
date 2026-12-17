@@ -40,3 +40,22 @@ export function focusRevealedRow(
   const row = list?.querySelectorAll<HTMLLIElement>(':scope > li')[index];
   row?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
 }
+
+/**
+ * Focus the first control of the row after `index`, else the one before, else
+ * the card's own first control (its header link).
+ *
+ * For a row about to leave the list — a surfaced list whose last task is being
+ * ticked off — while it and its neighbours are all still mounted.
+ */
+export function focusNeighbourRow(
+  list: HTMLUListElement | null,
+  index: number
+): void {
+  const rows = list?.querySelectorAll<HTMLLIElement>(':scope > li');
+  const neighbour = rows?.[index + 1] ?? rows?.[index - 1];
+  const target =
+    neighbour?.querySelector<HTMLElement>(FOCUSABLE) ??
+    list?.closest('[data-slot="card"]')?.querySelector<HTMLElement>(FOCUSABLE);
+  target?.focus();
+}
