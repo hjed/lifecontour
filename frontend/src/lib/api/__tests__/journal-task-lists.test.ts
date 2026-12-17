@@ -14,7 +14,12 @@ import {
   useMoveTaskToList,
   useReorderListTask,
 } from '../list-tasks';
-import { useMoveTaskList, useUpdateTaskList } from '../task-lists';
+import { toast } from 'sonner';
+import {
+  useCreateJournalTaskList,
+  useMoveTaskList,
+  useUpdateTaskList,
+} from '../task-lists';
 import { taskKeys, useLinkTaskContact, useUpdateTask } from '../tasks';
 import { QUERY_CLIENT_DEFAULT_OPTIONS } from '@/lib/query-client-options';
 import { createQueryTestHarness, mockApiResponse } from '@/test-utils';
@@ -241,4 +246,88 @@ describe('a reordering that settles while a tick is out', () => {
 
   it('of the lists leaves the tick shown until it settles', () =>
     expectTickKept(useMoveTaskList, { listId: '7', index: 0 }));
+});
+
+describe('useCreateJournalTaskList', () => {
+  const NOT_LINKED =
+    'The list was created, but could not be linked to this journal. Use “Link a list” to try again.';
+
+  async function createWith(
+    create: () => Promise<Response>,
+    link: () => Promise<Response>
+  ) {
+    const { queryClient, wrapper } = createQueryTestHarness();
+    queryClient.setQueryData(key, journalLists());
+    mockFetch.mockImplementation((_, init) =>
+      init?.method === 'POST' ? create() : link()
+    );
+    const { result } = renderHook(() => useCreateJournalTaskList(), {
+      wrapper,
+    });
+    act(() =>
+      result.current.mutate({ journalId: '42', name: 'Packing', icon: 'tent' })
+    );
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    return { queryClient, result };
+  }
+
+  const created = () =>
+    Promise.resolve(
+      mockApiResponse({ data: createMockTaskList() }, { status: 201 })
+    );
+
+  const sent = () =>
+    mockFetch.mock.calls.map(([url, init]) => [
+      `${init?.method} ${String(url)}`,
+      JSON.parse(String(init?.body)).data.attributes,
+    ]);
+
+  it('creates the list, links it and announces it once', async () => {
+    const { queryClient } = await createWith(created, () =>
+      Promise.resolve(
+        mockApiResponse({
+          data: createMockTaskList({ associated_journal_id: 42 }),
+        })
+      )
+    );
+
+    expect(sent()).toEqual([
+      ['POST /api/task-lists', { name: 'Packing', icon: 'tent' }],
+      ['PATCH /api/task-lists/7', { associated_journal_id: 42 }],
+    ]);
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith('List created');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'is refused',
+      () => Promise.resolve(refusal(404, 'TASK_LIST_JOURNAL_NOT_FOUND')),
+    ],
+    [
+      'has its answer lost',
+      () => Promise.reject(new TypeError('Failed to fetch')),
+    ],
+  ])('keeps the list and says so once when the link %s', async (_, link) => {
+    const { queryClient, result } = await createWith(created, link);
+
+    expect(result.current.isSuccess).toBe(true);
+    // A lost answer may still have linked the list, so the journal is re-read.
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(jest.mocked(toast.error).mock.calls).toEqual([[NOT_LINKED]]);
+  });
+
+  it('links nothing when the list is refused', async () => {
+    const { result } = await createWith(
+      () => Promise.resolve(refusal(422, 'TASK_LIST_VALIDATION_ERROR')),
+      created
+    );
+
+    expect(result.current.isError).toBe(true);
+    expect(sent()).toHaveLength(1);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
 });
