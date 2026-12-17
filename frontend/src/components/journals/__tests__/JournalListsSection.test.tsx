@@ -11,6 +11,7 @@ import {
   createMockListTaskRead,
 } from '@/test-utils/tasks';
 import type { JournalTaskListResource } from '@/types/task-lists';
+import { toast } from 'sonner';
 import { JournalListsSection } from '../JournalListsSection';
 
 globalThis.fetch = jest.fn();
@@ -239,5 +240,157 @@ describe('JournalListsSection', () => {
       ).toBe('pending')
     );
     expect(screen.getByText(failure)).toBeInTheDocument();
+  });
+
+  describe("a list's menu", () => {
+    /** Serves `after` from the write on, which answers `answer`. */
+    function serveAfterWrite(
+      after: JournalTaskListResource[],
+      answer = () => mockApiResponse({ data: createMockJournalTaskList() })
+    ) {
+      mockFetch.mockImplementation((input, init) => {
+        if ((init?.method ?? 'GET') !== 'GET') {
+          writes.push(`${init?.method} ${String(input)} ${init?.body ?? ''}`);
+          onServer = after;
+          return Promise.resolve(answer());
+        }
+        return Promise.resolve(
+          mockApiResponse({ data: onServer, meta: { total: onServer.length } })
+        );
+      });
+    }
+
+    async function choose(item: string) {
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Actions for Packing' })
+      );
+      await userEvent.click(
+        await screen.findByRole('menuitem', { name: item })
+      );
+    }
+
+    it('unlinks the list, then puts focus on the heading', async () => {
+      const staying = createMockJournalTaskList({ id: '8', name: 'Food' });
+      onServer = [createMockJournalTaskList(), staying];
+      serveAfterWrite([staying]);
+      renderSection();
+
+      await choose('Unlink from this journal');
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('article', { name: 'Packing' })
+        ).not.toBeInTheDocument()
+      );
+      expect(screen.getByRole('article', { name: 'Food' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Lists' })).toHaveFocus();
+      expect(writes).toEqual([
+        `PATCH /api/task-lists/7 ${JSON.stringify({
+          data: {
+            type: 'task-lists',
+            id: '7',
+            attributes: { associated_journal_id: null },
+          },
+        })}`,
+      ]);
+    });
+
+    it('archives the list, which becomes a read-only row', async () => {
+      onServer = [createMockJournalTaskList()];
+      serveAfterWrite([archived({})]);
+      renderSection();
+
+      await choose('Archive');
+
+      expect(
+        await screen.findByRole('button', { name: 'Unarchive Packing' })
+      ).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Lists' })).toHaveFocus();
+      expect(writes).toEqual(['POST /api/task-lists/7/archive ']);
+    });
+
+    it('keeps the list, and focus on its menu, when the write fails', async () => {
+      onServer = [createMockJournalTaskList()];
+      serveAfterWrite(onServer, () =>
+        mockApiResponse({ errors: [{ status: '500' }] }, { status: 500 })
+      );
+      renderSection();
+
+      await choose('Unlink from this journal');
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+      expect(
+        screen.getByRole('button', { name: 'Actions for Packing' })
+      ).toHaveFocus();
+    });
+  });
+
+  describe('a list leaving after a change made elsewhere', () => {
+    async function leaveWhile(act_: () => Promise<void>) {
+      onServer = [createMockJournalTaskList({ open_tasks: tasks(1) })];
+      const { queryClient } = renderSection();
+      await screen.findByRole('article', { name: 'Packing' });
+      await act_();
+      onServer = [];
+      await act(() =>
+        queryClient.invalidateQueries({ queryKey: taskKeys.onLists() })
+      );
+      await screen.findByText('No lists are linked to this journal yet.');
+    }
+
+    const heading = () => screen.getByRole('heading', { name: 'Lists' });
+
+    it('puts focus on the heading when its menu was open', async () => {
+      await leaveWhile(async () => {
+        await userEvent.click(
+          screen.getByRole('button', { name: 'Actions for Packing' })
+        );
+        await screen.findByRole('menu');
+      });
+
+      await waitFor(() => expect(heading()).toHaveFocus());
+    });
+
+    it('puts focus on the heading when anything on the list held it', async () => {
+      await leaveWhile(() =>
+        userEvent.click(screen.getByRole('textbox', { name: /^Add a task/ }))
+      );
+
+      await waitFor(() => expect(heading()).toHaveFocus());
+    });
+
+    it('leaves focus alone when it was elsewhere', async () => {
+      const opener = () => screen.getByRole('button', { name: 'Link a list' });
+      await leaveWhile(() => Promise.resolve(opener().focus()));
+
+      expect(opener()).toHaveFocus();
+    });
+  });
+
+  it('creates a list already linked to the journal', async () => {
+    renderSection();
+    const opener = await screen.findByRole('button', { name: 'New list' });
+    mockFetch.mockImplementation((input, init) => {
+      if (init?.method === 'PATCH') onServer = [createMockJournalTaskList()];
+      return Promise.resolve(
+        mockApiResponse(
+          init?.method
+            ? { data: createMockJournalTaskList() }
+            : { data: onServer, meta: { total: onServer.length } }
+        )
+      );
+    });
+
+    await userEvent.click(opener);
+    const dialog = await screen.findByRole('dialog', { name: 'New list' });
+    const name = within(dialog).getByRole('textbox', { name: 'Name' });
+    expect(name).toHaveFocus();
+    await userEvent.type(name, 'Packing{Enter}');
+
+    expect(
+      await screen.findByRole('article', { name: 'Packing' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
   });
 });
