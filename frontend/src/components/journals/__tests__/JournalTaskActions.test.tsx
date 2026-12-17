@@ -19,7 +19,7 @@
  *   the button the user actually presses.
  */
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { JournalTaskActions } from '../JournalTaskActions';
@@ -31,6 +31,11 @@ import {
   createTestQueryClient,
 } from '../test-helpers';
 import { taskKeys } from '@/lib/api/tasks';
+import { mockApiResponse } from '@/test-utils';
+import {
+  createMockJournalTaskList,
+  createMockListTaskRead,
+} from '@/test-utils/tasks';
 import {
   TaskLinkRole,
   TaskStatus,
@@ -159,6 +164,7 @@ function actionGroup(): HTMLElement {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFetch.mockReset();
 });
 
 describe('JournalTaskActions', () => {
@@ -587,6 +593,10 @@ describe('JournalTaskActions', () => {
         taskKeys.journalList(JOURNAL_ID),
         cachedListing(task)
       );
+      queryClient.setQueryData(taskKeys.listsOfJournal(JOURNAL_ID), {
+        data: [],
+        meta: { total: 0 },
+      });
 
       return render(
         <QueryClientProvider client={queryClient}>
@@ -627,6 +637,97 @@ describe('JournalTaskActions', () => {
       await waitFor(() => {
         expect(group).toHaveAttribute('aria-busy', 'false');
       });
+    });
+
+    it('keeps an open dialog and its text while a failed lists read is retried', async () => {
+      const queryClient = createTestQueryClient();
+      queryClient.setQueryData(
+        taskKeys.journalList(JOURNAL_ID),
+        cachedListing(createMockJournalTask())
+      );
+      mockFetch.mockResolvedValue(
+        mockApiResponse({ errors: [{ status: '404' }] }, { status: 404 })
+      );
+      render(
+        <QueryClientProvider client={queryClient}>
+          <JournalTasksSection journalId={JOURNAL_ID} />
+        </QueryClientProvider>
+      );
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'New task' })
+      );
+      const text = within(screen.getByRole('dialog')).getByRole('textbox', {
+        name: 'What needs doing',
+      });
+      await userEvent.type(text, 'Book the hut');
+
+      const lists = taskKeys.listsOfJournal(JOURNAL_ID);
+      expect(queryClient.getQueryState(lists)?.status).toBe('error');
+      mockFetch.mockReturnValue(new Promise(() => undefined));
+      await act(async () => {
+        void queryClient.invalidateQueries({ queryKey: lists });
+        // React Query tells its observers on a timeout, not at once.
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      expect(queryClient.getQueryState(lists)?.status).toBe('pending');
+
+      expect(text).toBeInTheDocument();
+      expect(text).toHaveValue('Book the hut');
+    });
+
+    it('hands focus to the next row when a reopened task returns to its list', async () => {
+      const reopened = createMockListTask({
+        id: '1',
+        text: 'Pack the tent',
+        status: TaskStatus.DONE,
+      });
+      const staying = createMockJournalTask({ id: '2', text: 'Book the hut' });
+      const lists = { data: [createMockJournalTaskList()], meta: { total: 1 } };
+      const reopenedLists = {
+        data: [
+          createMockJournalTaskList({
+            open_tasks: [createMockListTaskRead({ id: '1' })],
+          }),
+        ],
+        meta: { total: 1 },
+      };
+      const listing = {
+        data: [reopened, staying],
+        meta: { groups: { due: [1, 2], created: [], mentioned: [] } },
+      };
+      let saved = false;
+      mockFetch.mockImplementation((url, init) => {
+        if (init?.method === 'PATCH') {
+          saved = true;
+          return Promise.resolve(okResponse(TaskStatus.NOT_DONE));
+        }
+        const body = String(url).endsWith('/task-lists')
+          ? saved
+            ? reopenedLists
+            : lists
+          : listing;
+        return Promise.resolve(mockApiResponse(body));
+      });
+      const queryClient = createTestQueryClient();
+      render(
+        <QueryClientProvider client={queryClient}>
+          <JournalTasksSection journalId={JOURNAL_ID} />
+        </QueryClientProvider>
+      );
+      const row = await screen.findByTestId('journal-task-1');
+
+      await userEvent.click(
+        within(row).getByRole('button', { name: 'Return to not done' })
+      );
+
+      await waitFor(() =>
+        expect(screen.queryByTestId('journal-task-1')).not.toBeInTheDocument()
+      );
+      expect(
+        within(screen.getByTestId('journal-task-2')).getByRole('button', {
+          name: 'Mark done',
+        })
+      ).toHaveFocus();
     });
 
     it('leaves the group unbusy at rest', () => {

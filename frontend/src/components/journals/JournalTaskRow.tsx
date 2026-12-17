@@ -73,6 +73,13 @@ function accentClass(status: TaskStatus, datePassed: boolean): string {
     : 'bg-muted-foreground/40';
 }
 
+/**
+ * A row's id within the card: a task holding two roles is rendered once per
+ * group, and each copy needs one of its own.
+ */
+export const journalRowId = (role: TaskLinkRole, taskId: string) =>
+  `${role}:${taskId}`;
+
 export function JournalTaskRow({ task, journalId, role }: JournalTaskRowProps) {
   const {
     text,
@@ -118,6 +125,7 @@ export function JournalTaskRow({ task, journalId, role }: JournalTaskRowProps) {
   return (
     <li
       data-testid={`journal-task-${task.id}`}
+      data-journal-row={journalRowId(role, task.id)}
       className='border-border relative overflow-hidden rounded-lg border py-3 pr-3 pl-4 transition-shadow hover:shadow-sm'
     >
       <span

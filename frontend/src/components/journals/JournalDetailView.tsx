@@ -51,6 +51,7 @@ import { JournalContactBadge } from './JournalContactBadge';
 import { JournalSeriesBadge } from './JournalSeriesBadge';
 import { JournalTagsEditor } from './JournalTagsEditor';
 import { JournalChildrenList } from './JournalChildrenList';
+import { JournalListsSection } from './JournalListsSection';
 import { JournalTasksSection } from './JournalTasksSection';
 import { JournalParentSelector } from './JournalParentSelector';
 import { JournalTypeSection } from './JournalTypeSection';
@@ -683,6 +684,8 @@ export function JournalDetailView({
           )}
         </CardContent>
       </Card>
+
+      <JournalListsSection journalId={journal.id} />
 
       {/* Tasks linked to this journal, grouped by link role. Renders nothing
           when the journal has no tasks, which is most journals. Read-only

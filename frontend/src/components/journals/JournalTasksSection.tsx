@@ -19,6 +19,11 @@
  * the one with nothing on it yet; a card that hid itself would put them out of
  * reach precisely where they are wanted.
  *
+ * **A task shown on one of the journal's active lists is not repeated here.**
+ * The Lists card above has it, so the groups wait for that read's first answer
+ * rather than show a task and take it away. Should the read fail, every task is
+ * shown. An archived list shows no tasks, so its tasks stay in their groups.
+ *
  * **A failed listing carries the create affordance but not the attach one.**
  * Attaching must exclude the tasks already linked here and reads that set from
  * this listing; creating needs nothing from it.
@@ -26,9 +31,12 @@
 
 'use client';
 
-import { useId } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useRowFocusHandOff, type RowFocus } from '@/hooks/useRowFocusHandOff';
+import { useJournalTaskLists } from '@/lib/api/list-tasks';
 import { useJournalTasks } from '@/lib/api/tasks';
+import { activeListTaskIds } from '@/lib/journal-task-lists';
 import { AttachTaskDialog } from './AttachTaskDialog';
 import { CreateTaskDialog } from './CreateTaskDialog';
 import {
@@ -36,7 +44,7 @@ import {
   type JournalTaskGroupIds,
   type JournalTaskResource,
 } from '@/types/tasks';
-import { JournalTaskRow } from './JournalTaskRow';
+import { JournalTaskRow, journalRowId } from './JournalTaskRow';
 
 interface JournalTasksSectionProps {
   /** The journal being viewed. */
@@ -73,17 +81,60 @@ const GROUPS: ReadonlyArray<{
   },
 ];
 
+const JOURNAL_TASK_ROW_FOCUS: RowFocus = {
+  idAttribute: 'data-journal-row',
+  target: 'button',
+};
+
 export function JournalTasksSection({ journalId }: JournalTasksSectionProps) {
   // A prefix rather than an id: each group's heading needs one of its own for
   // its region to be labelled by it, and two sections on one page must not
   // collide.
   const idPrefix = useId();
   const { data, isLoading, isError } = useJournalTasks(journalId);
+  const lists = useJournalTaskLists(journalId);
+  // Remembered once settled: refetching a read that has only ever failed makes
+  // it load afresh, and the card must not go, taking an open dialog with it.
+  const [listsSettledFor, setListsSettledFor] = useState<string | null>(null);
+  const listsSettled = !lists.isLoading || lists.failureCount > 0;
+  if (listsSettled && listsSettledFor !== journalId) {
+    setListsSettledFor(journalId);
+  }
+  const awaitingLists = !listsSettled && listsSettledFor !== journalId;
+
+  const onLists = activeListTaskIds(lists.data?.data ?? []);
+
+  // A task holding more than one role in this journal is returned **once** in
+  // `data` — JSON:API forbids the same resource twice — and named in each of
+  // its groups, so the grouping is read from `meta.groups` and the resource
+  // looked up by id. It is rendered under every group it belongs to.
+  const byId = new Map<string, JournalTaskResource>(
+    data?.data
+      .filter(resource => !onLists.has(resource.id))
+      .map(resource => [resource.id, resource])
+  );
+  const groups = GROUPS.map(group => ({
+    ...group,
+    tasks: (data?.meta.groups[group.key] ?? [])
+      .map(id => byId.get(String(id)))
+      .filter((task): task is JournalTaskResource => task !== undefined),
+  })).filter(group => group.tasks.length > 0);
+
+  const heading = useRef<HTMLHeadingElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const handOff = useRowFocusHandOff(
+    groups.flatMap(group =>
+      group.tasks.map(task => ({ id: journalRowId(group.role, task.id) }))
+    ),
+    content,
+    heading,
+    JOURNAL_TASK_ROW_FOCUS
+  );
 
   // Nothing while the listing loads. Most journals hold no tasks, so a skeleton
   // would flash on nearly every journal detail view for a section that is
   // usually about to render nothing anyway.
-  if (isLoading) return null;
+  if (isLoading || awaitingLists) return null;
 
   // A failure is *not* silent. Hiding the section here would be
   // indistinguishable from "this journal has no tasks", and a journal whose
@@ -124,30 +175,22 @@ export function JournalTasksSection({ journalId }: JournalTasksSectionProps) {
 
   if (!data) return null;
 
-  // A task holding more than one role in this journal is returned **once** in
-  // `data` — JSON:API forbids the same resource twice — and named in each of
-  // its groups, so the grouping is read from `meta.groups` and the resource
-  // looked up by id. It is rendered under every group it belongs to.
-  const byId = new Map<string, JournalTaskResource>(
-    data.data.map(resource => [resource.id, resource])
-  );
-  const groups = GROUPS.map(group => ({
-    ...group,
-    tasks: data.meta.groups[group.key]
-      .map(id => byId.get(String(id)))
-      .filter((task): task is JournalTaskResource => task !== undefined),
-  })).filter(group => group.tasks.length > 0);
-
   // Every task the journal holds in any role, which is what the attach dialog
   // has to exclude: one already mentioned here would be a no-op, and one
-  // anchored here is a 409. Read from the listing already in hand rather than
-  // fetched again.
-  const linkedTaskIds = data.data.map(resource => resource.id);
+  // anchored here is a 409. A task on a list above is excluded too, since once
+  // attached it would not be shown here. Read from the listings already in
+  // hand rather than fetched again.
+  const linkedTaskIds = [
+    ...new Set([...data.data.map(resource => resource.id), ...onLists]),
+  ];
+  const someShownAbove = data.data.some(resource => onLists.has(resource.id));
 
   return (
     <Card data-testid='journal-tasks-section'>
       <CardHeader className='flex flex-row items-center justify-between gap-3 space-y-0'>
-        <CardTitle className='text-lg'>Tasks</CardTitle>
+        <CardTitle ref={heading} tabIndex={-1} className='text-lg outline-none'>
+          Tasks
+        </CardTitle>
         <div className='flex items-center gap-2'>
           <AttachTaskDialog
             journalId={journalId}
@@ -156,8 +199,18 @@ export function JournalTasksSection({ journalId }: JournalTasksSectionProps) {
           <CreateTaskDialog journalId={journalId} />
         </div>
       </CardHeader>
-      <CardContent className='space-y-6'>
-        {groups.length === 0 && (
+      <CardContent
+        ref={content}
+        onFocus={handOff.onFocus}
+        onBlur={handOff.onBlur}
+        className='space-y-6'
+      >
+        {someShownAbove && (
+          <p className='text-muted-foreground text-sm'>
+            Tasks on a list above are not repeated here.
+          </p>
+        )}
+        {groups.length === 0 && !someShownAbove && (
           <p className='text-muted-foreground text-sm'>
             No tasks are linked to this journal yet.
           </p>

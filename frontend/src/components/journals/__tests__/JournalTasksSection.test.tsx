@@ -9,6 +9,13 @@
  */
 
 import { render, screen, within } from '@testing-library/react';
+import {
+  createMockJournalTaskList,
+  createMockListTaskRead,
+} from '@/test-utils/tasks';
+import type { JournalTaskListResource } from '@/types/task-lists';
+import { useJournalTaskLists } from '@/lib/api/list-tasks';
+import { AttachTaskDialog } from '../AttachTaskDialog';
 import { JournalTasksSection } from '../JournalTasksSection';
 import {
   createMockJournalTask,
@@ -24,6 +31,7 @@ import { useJournalTasks } from '@/lib/api/tasks';
 // the grouping contract, and the actions carry their own tests.
 jest.mock('@/lib/api/list-tasks', () => ({
   ...jest.requireActual('@/lib/api/list-tasks'),
+  useJournalTaskLists: jest.fn(),
   useMoveTaskToList: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useRemoveTaskFromList: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
@@ -58,6 +66,28 @@ const mockUseJournalTasks = useJournalTasks as jest.MockedFunction<
   typeof useJournalTasks
 >;
 
+jest.mock('../AttachTaskDialog', () => {
+  const { AttachTaskDialog: Actual } = jest.requireActual<
+    typeof import('../AttachTaskDialog')
+  >('../AttachTaskDialog');
+  return { AttachTaskDialog: jest.fn(Actual) };
+});
+
+const mockUseJournalTaskLists = jest.mocked(useJournalTaskLists);
+
+/** Point the mocked lists read at a state: by default, a journal with none. */
+function mockLists(
+  lists: JournalTaskListResource[] | undefined,
+  state: { isLoading?: boolean; failureCount?: number } = {}
+) {
+  mockUseJournalTaskLists.mockReturnValue({
+    data: lists && { data: lists, meta: { total: lists.length } },
+    isLoading: false,
+    failureCount: 0,
+    ...state,
+  } as unknown as ReturnType<typeof useJournalTaskLists>);
+}
+
 type Groups = Partial<JournalTasksResponse['meta']['groups']>;
 
 /** Point the mocked hook at a settled listing. */
@@ -87,6 +117,7 @@ const MENTIONED_HEADING = 'Mentioned in this journal';
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLists([]);
 });
 
 describe('JournalTasksSection', () => {
@@ -494,6 +525,111 @@ describe('JournalTasksSection', () => {
 
       expect(container).not.toBeEmptyDOMElement();
       expect(screen.getByRole('status')).toHaveTextContent(/tasks/i);
+    });
+  });
+
+  describe("beside the journal's lists", () => {
+    const NOTE = 'Tasks on a list above are not repeated here.';
+    const onCard = createMockListTask({ id: '1', text: 'Pack the tent' });
+    const own = createMockJournalTask({ id: '2', text: 'Book the shuttle' });
+    const packing = createMockJournalTaskList({
+      open_tasks: [createMockListTaskRead({ id: '1' })],
+    });
+
+    it('leaves out of every group a task shown on an active list', () => {
+      mockLists([packing]);
+      mockListing([onCard, own], { due: [1, 2], created: [1] });
+
+      render(<JournalTasksSection journalId='7' />);
+
+      expect(screen.queryByText('Pack the tent')).not.toBeInTheDocument();
+      expect(screen.getByText('Book the shuttle')).toBeInTheDocument();
+      expect(screen.queryByText(CREATED_HEADING)).not.toBeInTheDocument();
+      expect(screen.getByText(NOTE)).toBeInTheDocument();
+    });
+
+    it('never calls a journal empty whose tasks are all on lists above', () => {
+      mockLists([packing]);
+      mockListing([onCard], { due: [1] });
+
+      render(<JournalTasksSection journalId='7' />);
+
+      expect(screen.getByText(NOTE)).toBeInTheDocument();
+      expect(
+        screen.queryByText('No tasks are linked to this journal yet.')
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps a task whose list is archived, which the card does not show', () => {
+      mockLists([
+        createMockJournalTaskList({
+          archived: true,
+          open_tasks: [createMockListTaskRead({ id: '1' })],
+        }),
+      ]);
+      mockListing([onCard], { due: [1] });
+
+      render(<JournalTasksSection journalId='7' />);
+
+      expect(screen.getByText('Pack the tent')).toBeInTheDocument();
+      expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    });
+
+    it('waits for the lists, then shows every task if they fail', () => {
+      mockLists(undefined, { isLoading: true });
+      mockListing([onCard], { due: [1] });
+      const { container, rerender } = render(
+        <JournalTasksSection journalId='7' />
+      );
+      expect(container).toBeEmptyDOMElement();
+
+      mockLists(undefined, { isLoading: true, failureCount: 1 });
+      rerender(<JournalTasksSection journalId='7' />);
+
+      expect(screen.getByText('Pack the tent')).toBeInTheDocument();
+    });
+
+    it('offers for attaching neither its own tasks nor those on a list above', () => {
+      mockLists([packing]);
+      mockListing([own], { due: [2] });
+
+      render(<JournalTasksSection journalId='7' />);
+
+      expect(jest.mocked(AttachTaskDialog).mock.lastCall?.[0]).toEqual({
+        journalId: '7',
+        linkedTaskIds: ['2', '1'],
+      });
+    });
+
+    it('puts focus on the heading when the last task of the card leaves', () => {
+      mockListing([onCard], { due: [1] });
+      const { rerender } = render(<JournalTasksSection journalId='7' />);
+      screen.getByRole('button', { name: /show history/i }).focus();
+
+      mockLists([packing]);
+      rerender(<JournalTasksSection journalId='7' />);
+
+      expect(screen.getByRole('heading', { name: 'Tasks' })).toHaveFocus();
+    });
+
+    it('moves focus on within the group of the copy that had it', () => {
+      const due = createMockJournalTask({ id: '2', text: 'Due only' });
+      const created = createMockJournalTask({ id: '3', text: 'Created only' });
+      mockListing([onCard, due, created], { due: [1, 2], created: [1, 3] });
+      const { rerender } = render(<JournalTasksSection journalId='7' />);
+      const createdGroup = screen.getByRole('region', {
+        name: CREATED_HEADING,
+      });
+      within(createdGroup)
+        .getAllByRole('button', { name: /show history/i })[0]
+        .focus();
+
+      mockLists([packing]);
+      rerender(<JournalTasksSection journalId='7' />);
+
+      expect(
+        within(createdGroup).getByTestId('journal-task-3')
+      ).toContainElement(document.activeElement as HTMLElement);
     });
   });
 });
