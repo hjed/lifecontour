@@ -209,6 +209,15 @@ export const taskKeys = {
   /** A list's done and cancelled tasks, paged; the page size is part of the key. */
   completedOnList: (listId: string, limit: number) =>
     [...taskKeys.onList(listId), 'completed', { limit }] as const,
+  /**
+   * Journals' lists, each with its open tasks. The resources are lists, but
+   * what they embed is tasks, so they sit where every write that reaches a
+   * list's tasks reaches them. A list id is numeric, so `of-journal` is no
+   * list's key.
+   */
+  listsOfJournals: () => [...taskKeys.onLists(), 'of-journal'] as const,
+  listsOfJournal: (journalId: string) =>
+    [...taskKeys.listsOfJournals(), journalId] as const,
 };
 
 /**
@@ -748,8 +757,20 @@ interface OptimisticTaskPatch {
 
 /** A task resource as it sits in any cached payload, whatever else it carries. */
 interface CachedTaskResource {
+  readonly type?: string;
   readonly id: string;
   readonly attributes: object;
+}
+
+/** A list with its open tasks inside it, as a journal's lists hold them. */
+interface CachedTaskListResource extends CachedTaskResource {
+  readonly attributes: { readonly open_tasks: readonly CachedTaskResource[] };
+}
+
+function holdsTasks(
+  resource: CachedTaskResource
+): resource is CachedTaskListResource {
+  return resource.type === 'task-lists';
 }
 
 /**
@@ -759,6 +780,9 @@ interface CachedTaskResource {
  * at: the single-resource detail read, and the array-shaped journal listing,
  * upcoming window and list reads. Patching one and not the other would leave a
  * namespace showing the status the user just changed.
+ *
+ * A journal's lists are array-shaped too, but their tasks are nested in each
+ * list, whose own id is a list's and must never be matched as a task's.
  */
 interface CachedTaskPage {
   readonly data: CachedTaskResource | readonly CachedTaskResource[];
@@ -824,6 +848,18 @@ function patchResource(
   taskId: string,
   patch: OptimisticTaskPatch
 ): CachedTaskResource {
+  if (holdsTasks(resource)) {
+    return {
+      ...resource,
+      attributes: {
+        ...resource.attributes,
+        open_tasks: resource.attributes.open_tasks.map(task =>
+          patchResource(task, taskId, patch)
+        ),
+      },
+    };
+  }
+
   return resource.id === taskId
     ? { ...resource, attributes: { ...resource.attributes, ...patch } }
     : resource;
@@ -874,7 +910,12 @@ function findInPage(
   const { data } = page;
 
   if (Array.isArray(data)) {
-    return data.find(resource => resource.id === taskId);
+    const resources: readonly CachedTaskResource[] = data;
+    return resources
+      .flatMap(resource =>
+        holdsTasks(resource) ? resource.attributes.open_tasks : [resource]
+      )
+      .find(resource => resource.id === taskId);
   }
 
   const single = data as CachedTaskResource | undefined;
@@ -1185,6 +1226,21 @@ export function deferSharedRefresh(queryClient: QueryClient): void {
 /** A write about to run the shared refresh itself settles any debt with it. */
 export function repaidSharedRefresh(queryClient: QueryClient): void {
   owedSharedRefresh.delete(queryClient);
+}
+
+/**
+ * The journals' lists for a reordering to refresh: now, or — while a task write
+ * is out — by whichever settles last, so the re-read cannot bring back a status
+ * that write has patched.
+ */
+export function journalListsToRefresh(
+  queryClient: QueryClient
+): InvalidateQueryFilters[] {
+  if (queryClient.isMutating({ predicate: isTaskWrite }) === 0) {
+    return [{ queryKey: taskKeys.listsOfJournals() }];
+  }
+  deferSharedRefresh(queryClient);
+  return [];
 }
 
 /**

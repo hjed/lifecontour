@@ -16,7 +16,11 @@
  * `journalRefReaders()`.
  *
  * A **list's tasks** are the exception that proves the rule: they are task
- * resources, so they live under `taskKeys` (`taskKeys.onLists()`).
+ * resources, so they live under `taskKeys` (`taskKeys.onLists()`). A
+ * **journal's lists** are there too (`taskKeys.listsOfJournal()`): each list
+ * carries its open tasks, so a write to any of those must patch and refresh it.
+ * The optimistic patch tells the lists from the tasks inside them by resource
+ * type, so a list is never patched as the task sharing its id.
  *
  * Kept in its own module so `tasks.ts` can name these keys without importing
  * the list hooks, which import from `tasks.ts`.

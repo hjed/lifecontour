@@ -8,6 +8,8 @@ import {
 import type {
   ArchivedTaskListSummaryAttributes,
   ArchivedTaskListSummaryResource,
+  JournalTaskListAttributes,
+  JournalTaskListResource,
   TaskListAttributes,
   TaskListRef,
   TaskListResource,
@@ -121,5 +123,23 @@ export function createMockArchivedTaskList(
   return {
     ...list,
     attributes: { ...attributes, archived: true, archived_at },
+  };
+}
+
+/** List 7, "Packing", as its journal's page reads it: active, with no tasks. */
+export function createMockJournalTaskList(
+  partial?: ResourceOverrides<
+    Omit<JournalTaskListAttributes, 'open_task_count'>
+  >
+): JournalTaskListResource {
+  const { open_tasks = [], completed_task_count = 0, ...rest } = partial ?? {};
+  const { attributes, ...list } = createMockTaskListSummary({
+    ...rest,
+    open_task_count: open_tasks.length,
+  });
+
+  return {
+    ...list,
+    attributes: { ...attributes, completed_task_count, open_tasks },
   };
 }
