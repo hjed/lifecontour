@@ -178,11 +178,11 @@ export function TaskPlacementField({
 }
 
 /**
- * The labelled Select both list fields share: the lists, then an optional
+ * The labelled Select every list field shares: the lists, then an optional
  * last item after a separator, a retry for a failed listing, and whatever
  * the field shows below it.
  */
-function ListSelectField({
+export function ListSelectField({
   inputId,
   lists,
   selected,

@@ -1,12 +1,13 @@
 'use client';
 
-import { useRef, type ReactNode, type Ref } from 'react';
+import { useRef } from 'react';
 import { ArchivedTaskListRow } from '@/components/tasks/ArchivedTaskListRow';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useRowFocusHandOff, type RowFocus } from '@/hooks/useRowFocusHandOff';
 import { useJournalTaskLists } from '@/lib/api/list-tasks';
 import { readOnlyListNote } from '@/lib/journal-task-lists';
 import { JournalTaskListCard } from './JournalTaskListCard';
+import { LinkTaskListDialog } from './LinkTaskListDialog';
 
 const ARCHIVED_ROW_FOCUS: RowFocus = {
   idAttribute: 'data-list-id',
@@ -16,29 +17,6 @@ const ARCHIVED_ROW_FOCUS: RowFocus = {
 interface JournalListsSectionProps {
   /** The journal being viewed. */
   readonly journalId: string;
-}
-
-function ListsCard({
-  headingRef,
-  children,
-}: {
-  readonly headingRef?: Ref<HTMLHeadingElement>;
-  readonly children: ReactNode;
-}) {
-  return (
-    <Card data-testid='journal-lists-section'>
-      <CardHeader>
-        <CardTitle
-          ref={headingRef}
-          tabIndex={-1}
-          className='text-lg outline-none'
-        >
-          Lists
-        </CardTitle>
-      </CardHeader>
-      <CardContent className='space-y-4'>{children}</CardContent>
-    </Card>
-  );
 }
 
 /**
@@ -61,42 +39,50 @@ export function JournalListsSection({ journalId }: JournalListsSectionProps) {
     ARCHIVED_ROW_FOCUS
   );
 
-  if (!data && errorUpdateCount > 0) {
-    return (
-      <ListsCard>
-        <p role='status' className='text-muted-foreground text-sm'>
-          This journal&rsquo;s lists could not be loaded.
-        </p>
-      </ListsCard>
-    );
-  }
-
-  if (lists.length === 0) return null;
+  if (!data && errorUpdateCount === 0) return null;
 
   return (
-    <ListsCard headingRef={heading}>
-      {active.map(list => (
-        <JournalTaskListCard key={list.id} list={list} />
-      ))}
-      {archived.length > 0 && (
-        <ul
-          ref={archivedRows}
-          aria-label='Archived lists'
-          onFocus={handOff.onFocus}
-          onBlur={handOff.onBlur}
-          className='rounded-xl border border-dashed px-4 max-sm:px-3 [&>li:last-child]:border-b-0'
-        >
-          {archived.map(list => (
-            <ArchivedTaskListRow
-              key={list.id}
-              list={list}
-              note={readOnlyListNote(list)}
-              marked
-              readFailedAt={errorUpdatedAt}
-            />
-          ))}
-        </ul>
-      )}
-    </ListsCard>
+    <Card data-testid='journal-lists-section'>
+      <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-3 space-y-0'>
+        <CardTitle ref={heading} tabIndex={-1} className='text-lg outline-none'>
+          Lists
+        </CardTitle>
+        <LinkTaskListDialog journalId={journalId} />
+      </CardHeader>
+      <CardContent className='space-y-4'>
+        {!data && (
+          <p role='status' className='text-muted-foreground text-sm'>
+            This journal&rsquo;s lists could not be loaded.
+          </p>
+        )}
+        {data && lists.length === 0 && (
+          <p className='text-muted-foreground text-sm'>
+            No lists are linked to this journal yet.
+          </p>
+        )}
+        {active.map(list => (
+          <JournalTaskListCard key={list.id} list={list} />
+        ))}
+        {archived.length > 0 && (
+          <ul
+            ref={archivedRows}
+            aria-label='Archived lists'
+            onFocus={handOff.onFocus}
+            onBlur={handOff.onBlur}
+            className='rounded-xl border border-dashed px-4 max-sm:px-3 [&>li:last-child]:border-b-0'
+          >
+            {archived.map(list => (
+              <ArchivedTaskListRow
+                key={list.id}
+                list={list}
+                note={readOnlyListNote(list)}
+                marked
+                readFailedAt={errorUpdatedAt}
+              />
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   );
 }
