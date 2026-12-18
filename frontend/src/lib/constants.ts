@@ -223,6 +223,8 @@ export const ERROR_MESSAGES = {
   SEARCH_FAILED: 'Search failed. Please try again.',
   TASK_LIST_DELETE_ARCHIVED:
     'This list is archived. Unarchive it to delete it.',
+  TASK_LIST_CREATED_NOT_LINKED:
+    'The list was created, but could not be linked to this journal. Use “Link a list” to try again.',
 } as const;
 
 // Info Messages: nothing failed, but the user's action did not take effect

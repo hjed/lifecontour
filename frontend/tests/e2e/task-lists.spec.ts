@@ -101,7 +101,22 @@ async function createListFromSidebar(
   name: string
 ): Promise<string> {
   await expect(section.getByText('Loading lists...')).toHaveCount(0);
-  await section.getByRole('button', { name: 'New list' }).click();
+  return createListFromButton(
+    page,
+    data,
+    section.getByRole('button', { name: 'New list' }),
+    name
+  );
+}
+
+/** Create a list in the form `button` opens, tracked for cleanup. */
+async function createListFromButton(
+  page: Page,
+  data: TestDataManager,
+  button: Locator,
+  name: string
+): Promise<string> {
+  await button.click();
   const form = page.getByRole('dialog', { name: 'New list' });
   await form.getByRole('textbox', { name: 'Name' }).fill(name);
   const created = page.waitForResponse(
@@ -3140,6 +3155,50 @@ test.describe('Journal page lists', () => {
       await expect(taskCheckbox(page, text, card)).toBeVisible();
     });
 
+    test('creates a list linked to the journal, then unlinks it', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const trip = await data.createFutureJournal({
+        title: 'Hut trip',
+        daysAhead: 5,
+      });
+      const name = unique('Food');
+      await page.goto(`/journals/${trip.id}`);
+
+      const section = page.getByTestId('journal-lists-section');
+      const listId = await createListFromButton(
+        page,
+        data,
+        section.getByRole('button', { name: 'New list' }),
+        name
+      );
+
+      const card = listOnJournal(page, listId);
+      await expect(card.getByRole('heading', { name })).toBeVisible();
+      await expect(
+        section.getByRole('button', { name: 'New list' })
+      ).toBeFocused();
+
+      await card.getByRole('button', { name: `Actions for ${name}` }).click();
+      await page
+        .getByRole('menuitem', { name: 'Unlink from this journal' })
+        .click();
+
+      await expect(card).toHaveCount(0);
+      await expect(
+        section.getByRole('heading', { name: 'Lists' })
+      ).toBeFocused();
+      await page.reload();
+      await expect(
+        section.getByText('No lists are linked to this journal yet.')
+      ).toBeVisible();
+      await gotoTaskList(page, listId);
+      await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+    });
+
     test('marks an archived list read-only until it is unarchived', async ({
       authenticatedPage: page,
       testCleanup,
@@ -3188,6 +3247,14 @@ test.describe('Journal page lists', () => {
         page.getByRole('button', { name: 'Link a list' })
       );
       await expectTouchTarget(card.getByRole('link', { name: 'Open list' }));
+      await expectTouchTarget(
+        card.getByRole('button', { name: `Actions for ${list.name}` })
+      );
+      await expectTouchTarget(
+        page
+          .getByTestId('journal-lists-section')
+          .getByRole('button', { name: 'New list' })
+      );
       const checkbox = taskCheckbox(page, task.text, card);
       await checkbox.scrollIntoViewIfNeeded();
       await expectTouchHitArea(checkbox);
@@ -3195,6 +3262,30 @@ test.describe('Journal page lists', () => {
         page.getByRole('button', { name: `Unarchive ${archived.name}` })
       );
       await expectNoHorizontalScroll(page);
+
+      await page.getByRole('button', { name: 'Link a list' }).click();
+      const linkDialog = page.getByRole('dialog', { name: 'Link a list' });
+      await expectTouchTarget(linkDialog.getByRole('combobox'), {
+        retry: true,
+      });
+      await expectTouchTarget(
+        linkDialog.getByRole('button', { name: 'Cancel' }),
+        { retry: true }
+      );
+      await expectNoHorizontalScroll(page);
+      await linkDialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(linkDialog).toBeHidden();
+
+      await card
+        .getByRole('button', { name: `Actions for ${list.name}` })
+        .click();
+      await expectTouchTarget(
+        page.getByRole('menuitem', { name: 'Unlink from this journal' }),
+        { retry: true }
+      );
+      await expectTouchTarget(page.getByRole('menuitem', { name: 'Archive' }), {
+        retry: true,
+      });
     });
   });
 });

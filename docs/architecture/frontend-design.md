@@ -381,6 +381,7 @@ send no `If-Match` and share no write scope. A new edit hook:
 | `journalList(journalId, role?)` | `['tasks', 'journal', id, role \| null]` | a journal's task section |
 | `upcomingWindow(days)` | `['tasks', 'upcoming', days]` | the home dashboard's task section — **reserved, with no hook yet**: the listing endpoint landed in ITER18-001 Phase 14, but nothing reads it until the dashboard is built (ITER18-004) |
 | `openOnList(listId)`, `completedOnList(listId, limit)` (under `onLists()` / `onList(listId)`) | `['tasks', 'list', id, 'open' \| 'completed', …]` | a list's open tasks and its *Completed* group (ITER21-002) |
+| `listsOfJournal(journalId)` (under `onLists()` / `listsOfJournals()`) | `['tasks', 'list', 'of-journal', id]` | a journal's lists, each with its open tasks: the journal page's *Lists* card |
 
 - **The sibling arrangement is the contract**, not an accident of naming: a
   journal's task list and the dashboard's task section must be invalidatable
@@ -423,6 +424,13 @@ send no `If-Match` and share no write scope. A new edit hook:
   status tick patches them like any other surface.
   `taskListKeys.listing({archived})` takes an object so later filters extend
   it.
+- **A journal's lists are the exception: list resources under `taskKeys`.**
+  Each carries its open tasks whole, so every write that reaches a list's tasks
+  must patch and refresh them, and under `onLists()` all of those do already.
+  Because list and task ids share no space, the optimistic patch reads the
+  resource `type`: a `task-lists` resource is never patched itself, only the
+  `open_tasks` inside it. Task reorders and list moves refresh nothing else
+  under `onLists()`, so they name `listsOfJournals()` themselves.
 - **A journal's refs live in two roots.** A task embeds its journals and a list
   embeds its `associated_journal` (title, first day in the user's zone,
   cancelled), so every journal write that changes them — update, inline field,
@@ -583,7 +591,8 @@ send no `If-Match` and share no write scope. A new edit hook:
 journal's tasks in the three groups the specification names — due, created and
 mentioned — with `JournalTaskRow` for each entry. Journals are where a
 journal's tasks are worked with; list tasks are worked with on `/tasks` and
-`/tasks/[id]` (see *The Tasks Overview* and *The List Page*).
+`/tasks/[id]` (see *The Tasks Overview* and *The List Page*), and on the page of
+the journal their list is linked to (see *The Journal's Lists*).
 
 - **The grouping comes from `meta.groups`, never from `link_roles`.** A task
   holding two roles in the same journal (both anchors, or a due journal it
@@ -602,6 +611,14 @@ journal's tasks are worked with; list tasks are worked with on `/tasks` and
   refused by the backend (`TASK_LIST_ARCHIVED`) while the list is archived, so
   none is offered. The flag, icon, status badge and the History disclosure
   stay; the History trigger is 44px tall on phones, as the row's one control.
+- **A task on one of the journal's active lists is not repeated here.** The
+  *Lists* card above has it, so the section leaves out every task in those
+  lists' `open_tasks`, including the ones behind "*n* more open tasks", and says
+  "Tasks on a list above are not repeated here." It waits for that read's first
+  answer or failure, so a task never shows and then vanishes; if it fails,
+  nothing is left out. A later refetch never hides the card, which would close
+  its dialogs. A closed task, or one on an archived list, is not on the Lists
+  card, so it stays in its groups.
 - **Every status is shown, lapsed included.** A lapsed task leaves the dashboard
   silently, and its journals are where the user is meant to meet it again, so
   this listing must never filter one out. Done and cancelled rows are
@@ -1278,9 +1295,9 @@ so it is reachable on a journal holding no tasks at all.
 - **Two exclusions keep the server's refusals off the screen.** The journal
   being viewed cannot be its own source (`excludeJournalId`), and a task already
   linked here in any role is not offered: one already mentioned here is a no-op,
-  and one anchored here is a 409. The linked set is the listing
-  `JournalTasksSection` is already rendering, passed down rather than fetched
-  again.
+  and one anchored here is a 409. Nor is a task on the *Lists* card, which the
+  section would not show once attached. Both sets come from reads
+  `JournalTasksSection` already has, passed down rather than fetched again.
 - **Typing over the chosen journal puts it down**, along with the task picked
   out of it. `JournalSearchCombobox` reports `onClear` only when its input goes
   fully *empty*, so editing "Trip planning" into another query would leave the
@@ -2014,9 +2031,10 @@ the rest of the header's actions to it.
 
 `TaskListFormDialog` (`components/tasks/`) is one dialog for a list's name and
 icon (ITER21-002 Phase 6). Its `subject` is `{ kind: 'create', onCreated }` —
-for the `/tasks` overview's and the sidebar's *New list* — or `{ kind: 'edit',
-list }`, which the header's actions open. The dialog runs its own mutation
-(`useCreateTaskList`, `useUpdateTaskList`); lists have one domain, so there is
+for the `/tasks` overview's and the sidebar's *New list* — `{ kind: 'create',
+journalId }` for a journal page's, or `{ kind: 'edit', list }`, which the
+header's actions open. The dialog runs its own mutation (`useCreateTaskList`,
+`useCreateJournalTaskList`, `useUpdateTaskList`); lists have one domain, so there is
 no adapter as there is for the two tag domains' `TagFormDialog`.
 
 - **The name rule lives in `lib/task-list-form.ts`.** The name is trimmed,
@@ -2172,6 +2190,34 @@ list, each a `SortableTaskListItem` (see *Reordering* below).
     (asserted in RTL and E2E).
   - **Failure** is the hook's: the order is put back, a toast says why, and
     the listing is re-read.
+
+### The Journal's Lists
+
+`JournalListsSection` (`components/journals/JournalListsSection.tsx`) is the
+journal page's *Lists* card, above *Tasks* (the *Journal page: associated
+lists* artboard), over `useJournalTaskLists`.
+
+- **An active list** (`JournalTaskListCard`) is an `<article>` named by its
+  `h4`: "12 open · 1 overdue · 6 done", its first five open tasks as the shared
+  `TaskListPreviewRows`, the list page's `TaskListAddRow`, and a link to the
+  rest. A ticked task moves from open to done at once, before the refetch.
+- **An archived list** is the shared `ArchivedTaskListRow`, with an *Archived*
+  badge and a note such as "Read-only · all 5 tasks closed". It shows no tasks.
+- **Link a list** (`LinkTaskListDialog`) offers the active lists not already
+  linked here. A list has one journal, so for one linked elsewhere the dialog
+  names the journal it would leave.
+- **New list** is the list form with a `journalId`. `POST /api/task-lists`
+  takes no journal, so `useCreateJournalTaskList` creates and then links in one
+  mutation with one toast. If the link fails the list is kept, and the toast
+  points to *Link a list*.
+- **The menu** (`JournalTaskListMenu`) unlinks or archives at once, with no
+  confirmation, as the list page does.
+- **Focus.** Both dialogs give it back to their button. When an
+  active list leaves with focus in it or its menu, the *Lists* heading takes it; an unarchived row hands it to the
+  next archived row, else to the heading.
+- **States.** Nothing while loading; one line with both buttons when there are
+  no lists or the read failed, since neither button needs it.
+- **E2E:** `task-lists.spec.ts` › *Journal page lists*.
 
 ### The Archived Lists Page
 

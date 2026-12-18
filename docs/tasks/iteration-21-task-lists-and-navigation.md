@@ -4893,8 +4893,8 @@ This phase delivers the ITER21-003 criterion *the hamburger sheet is gone on pho
 **Acceptance Criteria:**
 - [ ] A list can be associated with at most one journal, and the association changed or removed at any time; a journal can hold several lists. Association never changes a task's own date.
 - [ ] The list page header offers *associate with journal* and links to the journal; the `/tasks` card links to it too.
-- [ ] The journal page shows each associated list with its tasks completable in place, and can link an existing list or create one.
-- [ ] A task shown in an associated list is not repeated in the journal's Due, Created or Mentioned groups; a past-date list task shows overdue, never lapsed; an archived list shows marked and read-only.
+- [x] The journal page shows each associated list with its tasks completable in place, and can link an existing list or create one.
+- [x] A task shown in an associated list is not repeated in the journal's Due, Created or Mentioned groups; a past-date list task shows overdue, never lapsed; an archived list shows marked and read-only.
 - [ ] While the journal is within the dashboard's upcoming window, the list appears on the Tasks card as **one** row at the journal's date — list name, journal, "*n* open" — expandable in place. It counts only the list's undated open tasks; a dated or overdue task on the same list keeps its own row.
 - [ ] `list_upcoming_tasks` returns the same tasks individually, each marked with its list and the journal that surfaced it.
 - [ ] Deleting the journal leaves the list unassociated; cancelling it stops the list surfacing until un-cancelled; merging moves the association to the surviving journal.
@@ -5284,15 +5284,36 @@ task reads joined `PORT_READ_METHODS`, and the route is a `COVERED_ELSEWHERE` en
   its groups.
 - *ITER21-007:* template lists will need excluding or marking in this read.
 
-#### Phase 6: Journal page Lists card
+#### Phase 6: Journal page Lists card ✅ DONE
 
 **Prerequisites:** Phase 5, ITER21-002 Phase 3.
-**Estimated diff:** ~220 production → **~1,100 tracked**
+**Estimated diff:** ~220 production → **~1,100 tracked** ·
+**Actual:** ~1,000 production → **~2,700 tracked**, as a five-PR stack: the data layer (~340), the shared
+parts (~240), the card and group exclusion (~910), linking and adding a task (~640), and the list
+menu, *New list* and docs (~550). The estimate left out the artboard's link dialog, menu and create
+flow.
 
 **Acceptance Criteria:**
 
-- [ ] Tasks completable in place; overdue not lapsed; archived marked read-only; link a list or create one; in the same phase those tasks leave the Due, Created and Mentioned groups.
-- [ ] E2E.
+- [x] Tasks completable in place; overdue not lapsed; archived marked read-only; link a list or create one; in the same phase those tasks leave the Due, Created and Mentioned groups.
+- [x] E2E.
+
+**Delivered:** the card and its parts are described in
+[Frontend Design → The Journal's Lists](../architecture/frontend-design.md#the-journals-lists), and
+the group exclusion under *The Journal Task Surface* there. Frontend only, over Phase 5's read.
+
+**Decisions (recorded during implementation):**
+- **An archived list's open tasks stay in the groups.** The spec shows them there marked archived and
+  the card draws no tasks for an archived list, which narrows Phase 5's "remove the open tasks
+  returned here" to active lists.
+- **Creating from the card is two requests**, as creating a list takes no journal. A journal on
+  create would be atomic, but is a REST and MCP capability this phase did not ask for.
+- **The read is keyed under `taskKeys`**, though its resources are lists, because it embeds tasks.
+
+**Notes for later phases:**
+- *Phase 8:* `TaskListPreviewRows` takes its limit and wording, so the dashboard's expandable row can
+  reuse it.
+- *ITER21-007:* template lists must also be left out of the *Link a list* choices.
 
 #### Phase 7: Surfaced-list rule ✅ DONE
 

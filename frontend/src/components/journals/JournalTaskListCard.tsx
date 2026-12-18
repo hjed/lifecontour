@@ -1,6 +1,12 @@
 'use client';
 
-import { useId, useRef } from 'react';
+import {
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type FocusEvent,
+} from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import { TaskIconGlyph } from '@/components/tasks/TaskIconGlyph';
@@ -9,25 +15,47 @@ import { TaskListPreviewRows } from '@/components/tasks/TaskListPreviewRows';
 import { journalListSummary } from '@/lib/journal-task-lists';
 import type { JournalTaskListResource } from '@/types/task-lists';
 import { isListTask } from '@/types/tasks';
+import { JournalTaskListMenu } from './JournalTaskListMenu';
 
 const SHOWN_TASKS = 5;
 
 interface JournalTaskListCardProps {
   readonly list: JournalTaskListResource;
+  /** Called as the list leaves the page with focus in it or in its menu. */
+  readonly onLeaveWithFocus: () => void;
 }
 
 /** An active list on its journal's page, its first open tasks worked in place. */
-export function JournalTaskListCard({ list }: JournalTaskListCardProps) {
+export function JournalTaskListCard({
+  list,
+  onLeaveWithFocus,
+}: JournalTaskListCardProps) {
   const headingId = useId();
   const nameLink = useRef<HTMLAnchorElement>(null);
   const addInput = useRef<HTMLInputElement>(null);
   const { name, icon, open_tasks } = list.attributes;
+  // React's focus events reach here from the menu too, though it is drawn
+  // elsewhere in the page.
+  const holdsFocus = useRef(false);
+  const releaseFocus = (event: FocusEvent) => {
+    const windowLostFocus = document.activeElement === event.target;
+    if (!windowLostFocus) holdsFocus.current = false;
+  };
+  const reportLeaving = useEffectEvent(() => {
+    if (holdsFocus.current) onLeaveWithFocus();
+  });
+  useLayoutEffect(() => () => reportLeaving(), []);
+
   const href = `/tasks/${list.id}` as Route;
 
   return (
     <article
       aria-labelledby={headingId}
       data-testid={`journal-list-${list.id}`}
+      onFocus={() => {
+        holdsFocus.current = true;
+      }}
+      onBlur={releaseFocus}
       className='flex min-w-0 flex-col gap-3 rounded-xl border p-4 max-sm:p-3'
     >
       <div className='flex items-center gap-3'>
@@ -57,6 +85,7 @@ export function JournalTaskListCard({ list }: JournalTaskListCardProps) {
           Open list
           <span className='sr-only'> {name}</span>
         </Link>
+        <JournalTaskListMenu listId={list.id} name={name} />
       </div>
       <TaskListPreviewRows
         listId={list.id}
