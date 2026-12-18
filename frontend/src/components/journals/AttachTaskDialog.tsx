@@ -88,11 +88,11 @@ export interface AttachTaskDialogProps {
   /** The journal being viewed — the one the mention is attached to. */
   readonly journalId: string;
   /**
-   * Every task already linked to this journal, in any role.
+   * Every task already on this journal's page: linked to the journal in any
+   * role, or shown on one of its lists.
    *
-   * Passed down from the listing the section has already read rather than
-   * fetched again here: the section is rendering those tasks as this dialog
-   * opens, so a second query would ask a question already answered.
+   * Passed down from the reads the section already has rather than fetched
+   * again here, which would ask a question already answered.
    */
   readonly linkedTaskIds: readonly string[];
 }
@@ -380,7 +380,7 @@ export function AttachTaskDialog({
     if ((data?.data.length ?? 0) === 0)
       return `${source.title} has no tasks on it.`;
     if (available.length === 0)
-      return `Every task on ${source.title} is already linked to this journal.`;
+      return `Every task on ${source.title} is already on this journal’s page.`;
     if (options.length === 0) return 'No tasks match that filter.';
     return options.length === 1
       ? '1 task to choose from.'

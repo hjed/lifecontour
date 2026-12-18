@@ -3044,3 +3044,115 @@ test.describe('List journal link', () => {
     });
   });
 });
+
+/** The journal page's Lists card, and the Tasks card it takes tasks from. */
+test.describe('Journal page lists', () => {
+  function listOnJournal(page: Page, listId: string): Locator {
+    return page.getByTestId(`journal-list-${listId}`);
+  }
+
+  function dueGroup(page: Page): Locator {
+    return page.getByTestId('journal-tasks-group-due');
+  }
+
+  /** A list linked to an upcoming journal, with one task due in it. */
+  async function linkedList(data: TestDataManager) {
+    const trip = await data.createFutureJournal({
+      title: 'Hut trip',
+      daysAhead: 5,
+    });
+    const list = await data.createTaskList(unique('Packing'), { icon: 'tent' });
+    const task = await data.createListTask({
+      taskListId: list.id,
+      text: unique('Pack the stove'),
+      dueJournalId: trip.id,
+    });
+    await data.linkTaskListToJournal(list.id, trip.id);
+    return { trip, list, task };
+  }
+
+  test.describe('from a desktop', () => {
+    test.use({ viewport: { width: 1280, height: 900 } });
+
+    test('shows a due task on its list alone, then under Due once done', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const { trip, list, task } = await linkedList(data);
+
+      await page.goto(`/journals/${trip.id}`);
+
+      const card = listOnJournal(page, list.id);
+      await expect(card.getByText('1 open · 0 done')).toBeVisible();
+      await expect(
+        page.getByText('Tasks on a list above are not repeated here.')
+      ).toBeVisible();
+      await expect(dueGroup(page)).toHaveCount(0);
+
+      await completeTask(page, task.text, card);
+
+      await expect(card.getByText('0 open · 1 done')).toBeVisible();
+      await expect(card.getByText('No open tasks')).toBeVisible();
+      await expect(dueGroup(page)).toContainText(task.text);
+      await expect(
+        dueGroup(page).getByRole('button', { name: 'Return to not done' })
+      ).toBeVisible();
+    });
+
+    test('marks an archived list read-only until it is unarchived', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const { trip, list, task } = await linkedList(data);
+      await data.archiveTaskList(list.id);
+
+      await page.goto(`/journals/${trip.id}`);
+
+      const section = page.getByTestId('journal-lists-section');
+      const row = section.getByRole('listitem').filter({ hasText: list.name });
+      await expect(row.getByText('Archived', { exact: true })).toBeVisible();
+      await expect(row.getByText('Read-only · 1 open')).toBeVisible();
+      await expect(dueGroup(page)).toContainText(task.text);
+
+      await row.getByRole('button', { name: `Unarchive ${list.name}` }).click();
+
+      await expect(
+        listOnJournal(page, list.id).getByText(task.text)
+      ).toBeVisible();
+      await expect(dueGroup(page)).toHaveCount(0);
+    });
+  });
+
+  test.describe('from a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('fits the screen, with targets a finger can hit', async ({
+      authenticatedPage: page,
+      testCleanup,
+    }) => {
+      const data = new TestDataManager(page);
+      testCleanup(async () => await data.cleanup());
+      const { trip, list, task } = await linkedList(data);
+      const archived = await data.createTaskList(unique('Gear check'));
+      await data.linkTaskListToJournal(archived.id, trip.id);
+      await data.archiveTaskList(archived.id);
+
+      await page.goto(`/journals/${trip.id}`);
+
+      const card = listOnJournal(page, list.id);
+      await expect(card.getByText(task.text)).toBeVisible();
+      await expectTouchTarget(card.getByRole('link', { name: 'Open list' }));
+      const checkbox = taskCheckbox(page, task.text, card);
+      await checkbox.scrollIntoViewIfNeeded();
+      await expectTouchHitArea(checkbox);
+      await expectTouchTarget(
+        page.getByRole('button', { name: `Unarchive ${archived.name}` })
+      );
+      await expectNoHorizontalScroll(page);
+    });
+  });
+});

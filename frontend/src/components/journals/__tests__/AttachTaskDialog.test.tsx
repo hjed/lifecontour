@@ -471,7 +471,7 @@ describe('AttachTaskDialog', () => {
       await chooseSourceJournal(user);
 
       expect(await screen.findByRole('status')).toHaveTextContent(
-        /already linked to this journal/i
+        /already on this journal’s page/i
       );
     });
 
