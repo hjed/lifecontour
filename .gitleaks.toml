@@ -30,6 +30,8 @@ paths = ['''(^|/)\.env(\.[a-z]+)?(\.example)?$''']
 regexes = [
   '''^(dev|test|your)[-_][A-Za-z0-9_-]*$''',
   '''^[A-Za-z0-9_-]*change[-_]in[-_]production$''',
+  # The docker-compose.yml dev ENCRYPTION_KEY default, also listed for tests/.
+  '''^KzC1vYhL3bQpT_x5Ue8q0Wl1MvX-oVwYwK9cQx7lKHg=$''',
 ]
 
 [[allowlists]]

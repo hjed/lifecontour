@@ -142,12 +142,11 @@ export async function disconnectImmich(page: Page): Promise<void> {
  * Run a Google contacts sync to completion, fail on a sync error, and wait
  * until the backend has applied every contact change the sync pulled.
  */
-export async function runGoogleSync(page: Page): Promise<void> {
-  const started = await ok<{ data: { id: string } }>(
-    await page.request.post('/api/integrations/google/contacts/sync', {
-      data: { sync_type: 'smart' },
-    })
-  );
+/**
+ * Wait for a sync job to complete without error, then for the backend to
+ * apply what it pulled: inbound contacts land after the job reports done.
+ */
+async function awaitSyncApplied(page: Page, jobId: string): Promise<void> {
   let errorMessage: string | null | undefined;
   await expect
     .poll(
@@ -158,7 +157,7 @@ export async function runGoogleSync(page: Page): Promise<void> {
           };
         }>(
           await page.request.get(
-            `/api/integrations/google/contacts/sync/${started.data.id}`
+            `/api/integrations/google/contacts/sync/${jobId}`
           )
         );
         errorMessage = job.data.attributes.error_message;
@@ -168,16 +167,42 @@ export async function runGoogleSync(page: Page): Promise<void> {
     )
     .toBe('completed');
   expect(errorMessage ?? null).toBeNull();
-  await waitForDomainEventsSettled(page, INBOUND_PROCESSOR_GROUP);
+  await waitForInboundApplied(page);
 }
 
-/** Ask the Immich worker for a people sync; it records no job to poll. */
-export async function startImmichSync(page: Page): Promise<void> {
-  await ok(
-    await page.request.post('/api/integrations/immich/contacts/sync', {
-      data: { sync_type: 'full' },
-    })
+async function startSync(
+  page: Page,
+  path: string,
+  syncType: string
+): Promise<string> {
+  const started = await ok<{ data: { id: string } }>(
+    await page.request.post(path, { data: { sync_type: syncType } })
   );
+  return started.data.id;
+}
+
+export async function runGoogleSync(page: Page): Promise<void> {
+  await awaitSyncApplied(
+    page,
+    await startSync(page, '/api/integrations/google/contacts/sync', 'smart')
+  );
+}
+
+/**
+ * Start an Immich people sync. Its job is only marked completed by the
+ * worker's five-minute reconciliation cron, so callers wait for the outcome
+ * they expect and then for {@link waitForInboundApplied}.
+ */
+export async function startImmichSync(page: Page): Promise<void> {
+  await startSync(page, '/api/integrations/immich/contacts/sync', 'full');
+}
+
+/**
+ * Wait until every outbox event already written has been relayed and applied
+ * by the backend's inbound processor.
+ */
+export async function waitForInboundApplied(page: Page): Promise<void> {
+  await waitForDomainEventsSettled(page, INBOUND_PROCESSOR_GROUP);
 }
 
 export async function contactsNamed(

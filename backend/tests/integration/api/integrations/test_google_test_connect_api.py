@@ -28,13 +28,13 @@ def seeding_settings(
     return test_settings
 
 
-async def test_is_off_by_default(
+async def test_is_off_by_default_even_without_a_google_key(
     authenticated_client: AsyncClient,
     async_connection: AsyncConnection,
     test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(test_settings, "google_encryption_key", _KEY)
+    monkeypatch.setattr(test_settings, "google_encryption_key", "")
     monkeypatch.setattr(test_settings, "enable_test_integration_seeding", False)
 
     response = await authenticated_client.post(
