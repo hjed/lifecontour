@@ -546,6 +546,12 @@ contact groups, including the system groups. It applies the Google rules that sy
 depends on: a 409 for a duplicate group name, and a 400 for a membership of a deprecated system
 group (`family`, `friends`, `coworkers`).
 
+A paged `connections.list` is fixed when its first page is served: later pages read the same people
+in the same order, and its sync token marks that moment, so a person edited mid-pull comes back on
+the next incremental list. The fake's own tests live in `docker/fake-integrations/tests/`; run
+them with `uv run --no-project --with-requirements requirements-dev.txt pytest` from that
+directory (CI job `Fake Integrations Tests`).
+
 Specs use the test-only routes under `/__control` on the published port (`FAKE_INTEGRATIONS_PORT`,
 derived per workspace by `scripts/workspace_env.py`):
 

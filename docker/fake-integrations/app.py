@@ -84,6 +84,20 @@ class Fault:
     remaining: int
 
 
+@dataclass(frozen=True)
+class ConnectionsListing:
+    """One paged connections.list, fixed when its first page was served.
+
+    Later pages read from this set and order, so a person edited mid-pull is
+    neither repeated nor allowed to push another person off a page. The sync
+    token marks the snapshot, so such an edit comes back on the next
+    incremental list.
+    """
+
+    resource_names: tuple[str, ...]
+    sync_token: int
+
+
 @dataclass
 class FakeGoogle:
     """All of the fake account's state."""
@@ -92,6 +106,7 @@ class FakeGoogle:
     groups: dict[str, dict[str, Any]] = field(default_factory=dict)
     faults: list[Fault] = field(default_factory=list)
     calls: list[dict[str, Any]] = field(default_factory=list)
+    listings: dict[str, ConnectionsListing] = field(default_factory=dict)
     _seq: itertools.count = field(default_factory=lambda: itertools.count(1))
 
     def __post_init__(self) -> None:
@@ -225,7 +240,32 @@ async def list_connections(
 ) -> dict[str, Any]:
     _require_bearer(request)
     _record(request, "connections.list", sync_token=syncToken)
-    since = int(syncToken) if syncToken else 0
+    listing_id, start = _parse_page_token(pageToken)
+    listing = state.listings[listing_id] if listing_id else _new_listing(syncToken)
+    if not listing_id:
+        listing_id = uuid.uuid4().hex
+        state.listings[listing_id] = listing
+    page = listing.resource_names[start : start + pageSize]
+    body: dict[str, Any] = {
+        "connections": [state.people[name].as_json() for name in page],
+        "totalItems": len(listing.resource_names),
+    }
+    if start + pageSize < len(listing.resource_names):
+        body["nextPageToken"] = f"{listing_id}:{start + pageSize}"
+    else:
+        body["nextSyncToken"] = str(listing.sync_token)
+    return body
+
+
+def _parse_page_token(page_token: str | None) -> tuple[str | None, int]:
+    if not page_token:
+        return None, 0
+    listing_id, offset = page_token.split(":")
+    return listing_id, int(offset)
+
+
+def _new_listing(sync_token: str | None) -> ConnectionsListing:
+    since = int(sync_token) if sync_token else 0
     changed = sorted(
         (
             p
@@ -234,19 +274,10 @@ async def list_connections(
         ),
         key=lambda p: p.change_seq,
     )
-    start = int(pageToken) if pageToken else 0
-    page = changed[start : start + pageSize]
-    body: dict[str, Any] = {
-        "connections": [p.as_json() for p in page],
-        "totalItems": len(changed),
-    }
-    if start + pageSize < len(changed):
-        body["nextPageToken"] = str(start + pageSize)
-    else:
-        body["nextSyncToken"] = str(
-            max((p.change_seq for p in state.people.values()), default=since)
-        )
-    return body
+    return ConnectionsListing(
+        resource_names=tuple(p.resource_name for p in changed),
+        sync_token=max((p.change_seq for p in state.people.values()), default=since),
+    )
 
 
 @app.post("/v1/people:createContact")
