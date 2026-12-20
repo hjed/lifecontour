@@ -46,6 +46,7 @@ const DUE_TODAY: HomeDashboardTask = {
   icon: null,
   task_list: null,
   overdue: false,
+  surfacing_journal: null,
 };
 
 const DUE_IN_TWO_DAYS: HomeDashboardTask = {

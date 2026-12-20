@@ -64,6 +64,7 @@ export function dashboardTaskFixture(
     icon: null,
     task_list: null,
     overdue: false,
+    surfacing_journal: null,
     ...overrides,
   };
 }
