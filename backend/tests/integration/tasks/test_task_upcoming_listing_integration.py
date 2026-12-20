@@ -1329,18 +1329,14 @@ class TestListTasksInTheListing:
 
         assert upcoming.tasks == ()
 
-    async def test_an_associated_lists_journal_surfaces_nothing_yet(
+    async def test_an_associated_lists_journal_surfaces_its_undated_task(
         self,
         read_service: TaskReadService,
-        task_repository: SqlTaskRepository,
         async_connection: AsyncConnection,
         journal_repository: SqlJournalRepository,
     ) -> None:
-        """The selection can surface undated tasks; this read does not ask it to.
-
-        Its due journal cancelled, the task is undated, yet the statement still
-        fetches it — so it is the one that would appear, unexplained, if the
-        list's live journal were handed to the read model early.
+        """Its due journal cancelled, the task is undated, so its list's journal
+        places it — on that journal's day, naming it as what surfaced it.
         """
         trip = await create_journal(
             journal_repository,
@@ -1361,8 +1357,181 @@ class TestListTasksInTheListing:
             async_connection, task_list_id=packing.id, due_journal_id=cancelled
         )
 
-        fetched = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
         upcoming = await read_service.read_models_for_upcoming_window(USER_ID, now=NOW)
 
-        assert [task.id for task in fetched] == [task_id]
-        assert upcoming.tasks == ()
+        (model,) = upcoming.tasks
+        assert model.task.id == task_id
+        assert model.surfacing_journal is not None
+        assert model.surfacing_journal.id == trip
+        assert model.surfacing_journal.title == "Weekend trip"
+        assert model.surfacing_journal.date == TODAY + timedelta(days=2)
+
+
+class TestSurfacedListTasksAreFetched:
+    """Undated tasks on a list whose associated journal overlaps the window.
+
+    What the statement admits, asked of the repository directly. Placement,
+    cancellation of the list's journal and order are the pure selection's, and
+    its unit tests'.
+    """
+
+    async def surfaced_by(
+        self,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+        *,
+        start: datetime,
+        end: datetime | None = None,
+        archived_at: datetime | None = None,
+    ) -> int:
+        """One undated task on a list associated with a journal at ``start``."""
+        trip = await create_journal(
+            journal_repository, title="Hut trip", start=start, end=end
+        )
+        packing = await seed_task_list(
+            async_connection, associated_journal_id=trip, archived_at=archived_at
+        )
+        assert packing.id is not None
+        return await create_list_task(async_connection, task_list_id=packing.id)
+
+    async def fetched_ids(self, task_repository: SqlTaskRepository) -> list[int | None]:
+        found = await task_repository.find_upcoming_tasks(USER_ID, bounds=WEEK)
+        return [task.id for task in found]
+
+    @pytest.mark.parametrize("days_from_today", [0, 6, 7])
+    async def test_a_journal_in_the_window_fetches_the_task(
+        self,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+        days_from_today: int,
+    ) -> None:
+        task_id = await self.surfaced_by(
+            async_connection,
+            journal_repository,
+            start=at(TODAY + timedelta(days=days_from_today)),
+        )
+
+        assert await self.fetched_ids(task_repository) == [task_id]
+
+    async def test_a_journal_the_day_after_the_window_fetches_nothing(
+        self,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        await self.surfaced_by(
+            async_connection, journal_repository, start=at(TODAY + timedelta(days=8))
+        )
+
+        assert await self.fetched_ids(task_repository) == []
+
+    async def test_a_journal_that_ended_yesterday_fetches_nothing(
+        self,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """No overdue look back: a journal that is over surfaces nothing."""
+        await self.surfaced_by(
+            async_connection, journal_repository, start=at(TODAY - timedelta(days=1))
+        )
+
+        assert await self.fetched_ids(task_repository) == []
+
+    async def test_a_journal_under_way_fetches_the_task(
+        self,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        task_id = await self.surfaced_by(
+            async_connection,
+            journal_repository,
+            start=at(TODAY - timedelta(days=2)),
+            end=at(TODAY + timedelta(days=2)),
+        )
+
+        assert await self.fetched_ids(task_repository) == [task_id]
+
+    async def test_an_archived_list_fetches_nothing(
+        self,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        await self.surfaced_by(
+            async_connection,
+            journal_repository,
+            start=at(TODAY + timedelta(days=2)),
+            archived_at=NOW,
+        )
+
+        assert await self.fetched_ids(task_repository) == []
+
+    async def test_a_finished_task_is_not_fetched(
+        self,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        trip = await create_journal(
+            journal_repository, title="Hut trip", start=at(TODAY + timedelta(days=2))
+        )
+        packing = await seed_task_list(async_connection, associated_journal_id=trip)
+        assert packing.id is not None
+        await create_list_task(
+            async_connection, task_list_id=packing.id, status=TaskStatus.DONE
+        )
+
+        assert await self.fetched_ids(task_repository) == []
+
+    async def test_a_cancelled_due_journal_outside_the_window_still_fetches_it(
+        self,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """A cancelled due journal leaves the task undated, so its list's
+        journal may surface it, wherever the cancelled one fell.
+        """
+        trip = await create_journal(
+            journal_repository, title="Hut trip", start=at(TODAY + timedelta(days=2))
+        )
+        called_off = await create_journal(
+            journal_repository,
+            title="Called-off meeting",
+            start=at(TODAY + timedelta(days=40)),
+        )
+        await mark_journal_as_event(
+            async_connection, called_off, event_state=EventState.CANCELLED
+        )
+        packing = await seed_task_list(async_connection, associated_journal_id=trip)
+        assert packing.id is not None
+        task_id = await create_list_task(
+            async_connection, task_list_id=packing.id, due_journal_id=called_off
+        )
+
+        assert await self.fetched_ids(task_repository) == [task_id]
+
+    async def test_another_users_associated_list_is_not_fetched(
+        self,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        theirs = await create_journal(
+            journal_repository,
+            title="Their trip",
+            start=at(TODAY + timedelta(days=2)),
+            user_id=OTHER_USER_ID,
+        )
+        their_list = await seed_task_list(
+            async_connection, user_id=OTHER_USER_ID, associated_journal_id=theirs
+        )
+        assert their_list.id is not None
+        await create_list_task(
+            async_connection, task_list_id=their_list.id, user_id=OTHER_USER_ID
+        )
+
+        assert await self.fetched_ids(task_repository) == []

@@ -803,6 +803,15 @@ class SqlTaskRepository(TaskRepository):
           journal-only task whose journal has ended has lapsed, so the look
           back is not applied to it.
 
+        - **no date of its own**, on an unarchived list whose associated
+          journal overlaps the window itself — no look back, since a journal
+          that is over surfaces nothing. A task whose due journal is cancelled
+          counts as undated, so ``due_date IS NULL`` is the whole test; that
+          over-fetches a task whose live due journal lies beyond the window,
+          which the selection then drops rather than this statement deriving
+          cancellation as well. The list is owner-scoped; its journal, like the
+          due journal below, is the list owner's by the service rule.
+
         The due journal is a ``LEFT JOIN``: a list task may have none. The
         foreign key is ``ON DELETE RESTRICT``, so the join can neither drop a
         task that has one nor duplicate any. It is not owner-scoped, matching
@@ -841,6 +850,20 @@ class SqlTaskRepository(TaskRepository):
                                 THEN CAST(:window_start AS TIMESTAMPTZ)
                             ELSE CAST(:overdue_window_start AS TIMESTAMPTZ)
                         END
+                    )
+                 OR (
+                        t.task_list_id IS NOT NULL
+                    AND t.due_date IS NULL
+                    AND EXISTS (
+                            SELECT 1
+                            FROM task_lists l
+                            JOIN journals lj ON lj.id = l.associated_journal_id
+                            WHERE l.id = t.task_list_id
+                              AND l.user_id = :user_id
+                              AND l.archived_at IS NULL
+                              AND lj.event_date_range_start <= :window_end
+                              AND lj.event_date_range_end >= :window_start
+                        )
                     )
               )
             ORDER BY t.id
