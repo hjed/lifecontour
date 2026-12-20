@@ -532,6 +532,35 @@ Four rules follow from a summary being **one row per user per day**, shared by t
 (an unavailable summary section, `data: null` from the summary endpoints) at the route level, over a
 real page, and pin the backend branch with unit and integration tests.
 
+### Fake Integrations in E2E
+
+The e2e stack runs the real Google worker against a fake People API, so a spec can drive a contact
+through a full sync and see what the worker sent. The fake is the `fake-integrations` compose
+service (`docker/fake-integrations/app.py`, `test` profile only). `.env.test` sets
+`GOOGLE_PEOPLE_API_ENDPOINT` to it, and `GoogleAPIClient` uses that base URL for People calls only:
+calendar calls still go to Google, which no e2e spec makes.
+
+It serves the People calls the worker makes: `connections.list` with sync tokens that report
+deletions, get, `createContact`, `updateContact` (with the etag precondition), `deleteContact`, and
+contact groups, including the system groups. It applies the Google rules that sync correctness
+depends on: a 409 for a duplicate group name, and a 400 for a membership of a deprecated system
+group (`family`, `friends`, `coworkers`).
+
+Specs use the test-only routes under `/__control` on the published port (`FAKE_INTEGRATIONS_PORT`,
+derived per workspace by `scripts/workspace_env.py`):
+
+| Route | Use |
+|---|---|
+| `POST /__control/reset` | Empty the fake; call it in `beforeEach` |
+| `GET` / `POST /__control/google/people` | Read every person, deleted ones included, or seed one as if made in Google |
+| `PATCH /__control/google/people/{id}` | Edit a person as if in Google |
+| `POST /__control/google/people/{id}/restore` | Bring a deleted person back |
+| `GET /__control/google/groups` | Read the contact groups |
+| `POST /__control/faults` | Fail the next `count` calls of an `operation`, before or after storing the change |
+| `GET /__control/calls` | Every call the worker made, in order |
+
+Changes to `app.py` need `docker compose ... up --build`.
+
 ### Cross-Browser Reliability Patterns
 
 The E2E suite runs across Firefox and Mobile Chrome. Firefox is notably more sensitive to timing — it processes click events, DOM state changes, and navigations slightly slower than the chromium engine. The following patterns prevent Firefox-specific flakes.

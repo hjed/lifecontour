@@ -1,0 +1,449 @@
+"""Fake Google People API for end-to-end tests.
+
+Serves the subset of the People API the Google worker calls, so E2E tests run
+the real worker against a server whose state they can seed, read and break.
+Behaviour that matters to sync correctness follows Google's documented rules:
+etag preconditions, sync tokens that report deletions, the automatic
+``myContacts`` membership, 409 on a duplicate group name, and the refusal to
+add anyone to a deprecated system group.
+
+Test-only routes live under ``/__control``.
+"""
+
+from __future__ import annotations
+
+import itertools
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+ALLOWED_SYSTEM_GROUPS = ("myContacts", "starred")
+DEPRECATED_SYSTEM_GROUPS = ("friends", "family", "coworkers")
+_SYSTEM_GROUP_LABELS = {
+    "myContacts": "My Contacts",
+    "starred": "Starred",
+    "friends": "Friends",
+    "family": "Family",
+    "coworkers": "Coworkers",
+}
+_GROUP_PREFIX = "contactGroups/"
+_PEOPLE_PREFIX = "people/"
+
+
+class GoogleError(Exception):
+    """An error answered in Google's JSON error shape."""
+
+    def __init__(self, code: int, status: str, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status = status
+        self.reason = reason
+        self.message = message
+
+
+@dataclass
+class StoredPerson:
+    """A person as the fake holds it, with its position in the change log."""
+
+    resource_name: str
+    fields: dict[str, Any]
+    etag: str
+    change_seq: int
+    deleted: bool = False
+
+    def as_json(self) -> dict[str, Any]:
+        person_id = self.resource_name.removeprefix(_PEOPLE_PREFIX)
+        metadata: dict[str, Any] = {
+            "sources": [{"type": "CONTACT", "id": person_id, "etag": self.etag}],
+            "objectType": "PERSON",
+        }
+        if self.deleted:
+            metadata["deleted"] = True
+            return {
+                "resourceName": self.resource_name,
+                "etag": self.etag,
+                "metadata": metadata,
+            }
+        return {
+            **self.fields,
+            "resourceName": self.resource_name,
+            "etag": self.etag,
+            "metadata": metadata,
+        }
+
+
+@dataclass
+class Fault:
+    """A failure to inject into the next matching call(s)."""
+
+    operation: str
+    mode: str
+    remaining: int
+
+
+@dataclass
+class FakeGoogle:
+    """All of the fake account's state."""
+
+    people: dict[str, StoredPerson] = field(default_factory=dict)
+    groups: dict[str, dict[str, Any]] = field(default_factory=dict)
+    faults: list[Fault] = field(default_factory=list)
+    calls: list[dict[str, Any]] = field(default_factory=list)
+    _seq: itertools.count = field(default_factory=lambda: itertools.count(1))
+
+    def __post_init__(self) -> None:
+        for group_id, label in _SYSTEM_GROUP_LABELS.items():
+            self.groups[_GROUP_PREFIX + group_id] = {
+                "resourceName": _GROUP_PREFIX + group_id,
+                "etag": _new_etag(),
+                "name": group_id,
+                "formattedName": label,
+                "groupType": "SYSTEM_CONTACT_GROUP",
+                "metadata": {},
+            }
+
+    def next_seq(self) -> int:
+        return next(self._seq)
+
+    def take_fault(self, operation: str) -> Fault | None:
+        for fault in self.faults:
+            if fault.operation == operation and fault.remaining > 0:
+                fault.remaining -= 1
+                return fault
+        return None
+
+    def live_person(self, resource_name: str) -> StoredPerson:
+        person = self.people.get(resource_name)
+        if person is None or person.deleted:
+            raise GoogleError(
+                404, "NOT_FOUND", "notFound", "Requested entity was not found."
+            )
+        return person
+
+    def store_person(
+        self, fields: dict[str, Any], resource_name: str | None = None
+    ) -> StoredPerson:
+        self.check_memberships(fields.get("memberships", []))
+        name = resource_name or f"{_PEOPLE_PREFIX}c{uuid.uuid4().int % 10**19}"
+        memberships = fields.get("memberships") or [_membership("myContacts")]
+        person = StoredPerson(
+            resource_name=name,
+            fields={**_person_fields(fields), "memberships": memberships},
+            etag=_new_etag(),
+            change_seq=self.next_seq(),
+        )
+        self.people[name] = person
+        return person
+
+    def check_memberships(self, memberships: list[dict[str, Any]]) -> None:
+        for membership in memberships:
+            group = membership.get("contactGroupMembership", {}).get(
+                "contactGroupResourceName", ""
+            )
+            group_id = group.removeprefix(_GROUP_PREFIX)
+            if group_id in DEPRECATED_SYSTEM_GROUPS:
+                raise GoogleError(
+                    400,
+                    "INVALID_ARGUMENT",
+                    "badRequest",
+                    f'Cannot add contacts to deprecated system contact group resource name "{group}".',
+                )
+            if group not in self.groups:
+                raise GoogleError(
+                    400,
+                    "INVALID_ARGUMENT",
+                    "badRequest",
+                    f"Contact group {group} not found.",
+                )
+
+
+def _membership(group_id: str) -> dict[str, Any]:
+    return {
+        "contactGroupMembership": {
+            "contactGroupId": group_id,
+            "contactGroupResourceName": _GROUP_PREFIX + group_id,
+        }
+    }
+
+
+def _person_fields(body: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: value
+        for key, value in body.items()
+        if key not in {"resourceName", "etag", "metadata"}
+    }
+
+
+def _new_etag() -> str:
+    return "%" + uuid.uuid4().hex
+
+
+state = FakeGoogle()
+app = FastAPI(title="fake-integrations")
+
+
+@app.exception_handler(GoogleError)
+async def _google_error(_: Request, error: GoogleError) -> JSONResponse:
+    return JSONResponse(
+        status_code=error.code,
+        content={
+            "error": {
+                "code": error.code,
+                "message": error.message,
+                "status": error.status,
+                "errors": [{"reason": error.reason, "message": error.message}],
+            }
+        },
+    )
+
+
+def _require_bearer(request: Request) -> None:
+    if not request.headers.get("authorization", "").lower().startswith("bearer "):
+        raise GoogleError(
+            401, "UNAUTHENTICATED", "authError", "Request is missing a bearer token."
+        )
+
+
+def _record(request: Request, operation: str, **details: Any) -> None:
+    state.calls.append({"operation": operation, "path": request.url.path, **details})
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/v1/people/me/connections")
+async def list_connections(
+    request: Request,
+    pageSize: int = 100,
+    pageToken: str | None = None,
+    syncToken: str | None = None,
+) -> dict[str, Any]:
+    _require_bearer(request)
+    _record(request, "connections.list", sync_token=syncToken)
+    since = int(syncToken) if syncToken else 0
+    changed = sorted(
+        (
+            p
+            for p in state.people.values()
+            if p.change_seq > since and (since or not p.deleted)
+        ),
+        key=lambda p: p.change_seq,
+    )
+    start = int(pageToken) if pageToken else 0
+    page = changed[start : start + pageSize]
+    body: dict[str, Any] = {
+        "connections": [p.as_json() for p in page],
+        "totalItems": len(changed),
+    }
+    if start + pageSize < len(changed):
+        body["nextPageToken"] = str(start + pageSize)
+    else:
+        body["nextSyncToken"] = str(
+            max((p.change_seq for p in state.people.values()), default=since)
+        )
+    return body
+
+
+@app.post("/v1/people:createContact")
+async def create_contact(request: Request) -> dict[str, Any]:
+    _require_bearer(request)
+    body = await request.json()
+    _record(request, "people.createContact", body=body)
+    fault = state.take_fault("people.createContact")
+    if fault is not None and fault.mode == "fail_before_store":
+        raise GoogleError(
+            503, "UNAVAILABLE", "backendError", "Injected failure before create."
+        )
+    person = state.store_person(body)
+    if fault is not None and fault.mode == "fail_after_store":
+        raise GoogleError(
+            503, "UNAVAILABLE", "backendError", "Injected failure after create."
+        )
+    return person.as_json()
+
+
+@app.get("/v1/people/{person_id}")
+async def get_person(request: Request, person_id: str) -> dict[str, Any]:
+    _require_bearer(request)
+    _record(request, "people.get")
+    return state.live_person(_PEOPLE_PREFIX + person_id).as_json()
+
+
+@app.patch("/v1/people/{person_action}")
+async def update_contact(
+    request: Request, person_action: str, updatePersonFields: str
+) -> dict[str, Any]:
+    _require_bearer(request)
+    person_id, _, action = person_action.partition(":")
+    if action != "updateContact":
+        raise HTTPException(status_code=404)
+    body = await request.json()
+    _record(request, "people.updateContact", body=body)
+    person = state.live_person(_PEOPLE_PREFIX + person_id)
+    if body.get("etag") != person.etag:
+        raise GoogleError(
+            400,
+            "FAILED_PRECONDITION",
+            "failedPrecondition",
+            "Request person.etag is different than the current person.etag. Clear local cache and get the latest person.",
+        )
+    fields = [name.strip() for name in updatePersonFields.split(",") if name.strip()]
+    if "memberships" in fields:
+        state.check_memberships(body.get("memberships", []))
+    for name in fields:
+        if name in body:
+            person.fields[name] = body[name]
+        else:
+            person.fields.pop(name, None)
+    person.etag = _new_etag()
+    person.change_seq = state.next_seq()
+    return person.as_json()
+
+
+@app.delete("/v1/people/{person_action}")
+async def delete_contact(request: Request, person_action: str) -> dict[str, Any]:
+    _require_bearer(request)
+    person_id, _, action = person_action.partition(":")
+    if action != "deleteContact":
+        raise HTTPException(status_code=404)
+    _record(request, "people.deleteContact")
+    person = state.live_person(_PEOPLE_PREFIX + person_id)
+    person.deleted = True
+    person.change_seq = state.next_seq()
+    return {}
+
+
+@app.get("/v1/contactGroups")
+async def list_contact_groups(request: Request) -> dict[str, Any]:
+    _require_bearer(request)
+    return {
+        "contactGroups": list(state.groups.values()),
+        "totalItems": len(state.groups),
+    }
+
+
+@app.get("/v1/contactGroups/{group_id}")
+async def get_contact_group(request: Request, group_id: str) -> dict[str, Any]:
+    _require_bearer(request)
+    group = state.groups.get(_GROUP_PREFIX + group_id)
+    if group is None:
+        raise GoogleError(
+            404, "NOT_FOUND", "notFound", "Requested entity was not found."
+        )
+    return group
+
+
+@app.post("/v1/contactGroups")
+async def create_contact_group(request: Request) -> dict[str, Any]:
+    _require_bearer(request)
+    name = (await request.json())["contactGroup"]["name"]
+    _record(request, "contactGroups.create", name=name)
+    if any(
+        g["groupType"] == "USER_CONTACT_GROUP" and g["name"] == name
+        for g in state.groups.values()
+    ):
+        raise GoogleError(
+            409, "ALREADY_EXISTS", "duplicate", "Contact group name already exists."
+        )
+    resource_name = f"{_GROUP_PREFIX}{uuid.uuid4().hex[:16]}"
+    group = {
+        "resourceName": resource_name,
+        "etag": _new_etag(),
+        "name": name,
+        "formattedName": name,
+        "groupType": "USER_CONTACT_GROUP",
+        "metadata": {},
+    }
+    state.groups[resource_name] = group
+    return group
+
+
+@app.put("/v1/contactGroups/{group_id}")
+async def update_contact_group(request: Request, group_id: str) -> dict[str, Any]:
+    _require_bearer(request)
+    group = state.groups.get(_GROUP_PREFIX + group_id)
+    if group is None:
+        raise GoogleError(
+            404, "NOT_FOUND", "notFound", "Requested entity was not found."
+        )
+    name = (await request.json())["contactGroup"]["name"]
+    group.update(name=name, formattedName=name, etag=_new_etag())
+    return group
+
+
+@app.delete("/v1/contactGroups/{group_id}")
+async def delete_contact_group(request: Request, group_id: str) -> dict[str, Any]:
+    _require_bearer(request)
+    if state.groups.pop(_GROUP_PREFIX + group_id, None) is None:
+        raise GoogleError(
+            404, "NOT_FOUND", "notFound", "Requested entity was not found."
+        )
+    return {}
+
+
+# --- Test control -----------------------------------------------------------
+
+
+@app.post("/__control/reset")
+async def reset() -> dict[str, str]:
+    global state
+    state = FakeGoogle()
+    return {"status": "reset"}
+
+
+@app.get("/__control/google/people")
+async def control_list_people() -> list[dict[str, Any]]:
+    return [p.as_json() for p in state.people.values()]
+
+
+@app.post("/__control/google/people")
+async def control_seed_person(request: Request) -> dict[str, Any]:
+    return state.store_person(await request.json()).as_json()
+
+
+@app.patch("/__control/google/people/{person_id}")
+async def control_edit_person(request: Request, person_id: str) -> dict[str, Any]:
+    person = state.live_person(_PEOPLE_PREFIX + person_id)
+    person.fields.update(_person_fields(await request.json()))
+    person.etag = _new_etag()
+    person.change_seq = state.next_seq()
+    return person.as_json()
+
+
+@app.post("/__control/google/people/{person_id}/restore")
+async def control_restore_person(person_id: str) -> dict[str, Any]:
+    person = state.people.get(_PEOPLE_PREFIX + person_id)
+    if person is None:
+        raise HTTPException(status_code=404)
+    person.deleted = False
+    person.etag = _new_etag()
+    person.change_seq = state.next_seq()
+    return person.as_json()
+
+
+@app.get("/__control/google/groups")
+async def control_list_groups() -> list[dict[str, Any]]:
+    return list(state.groups.values())
+
+
+@app.post("/__control/faults")
+async def control_add_fault(request: Request) -> dict[str, str]:
+    body = await request.json()
+    state.faults.append(
+        Fault(
+            operation=body["operation"],
+            mode=body["mode"],
+            remaining=body.get("count", 1),
+        )
+    )
+    return {"status": "armed"}
+
+
+@app.get("/__control/calls")
+async def control_calls() -> list[dict[str, Any]]:
+    return state.calls

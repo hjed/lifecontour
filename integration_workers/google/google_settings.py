@@ -39,6 +39,10 @@ class GoogleSettings(BaseWorkerSettings):
     # leaving enough slack to survive the worker being down for a day.
     webhook_renewal_threshold_hours: int = 48
 
+    # Base URL serving the People API in place of Google's. Set only by the
+    # E2E stack, which points it at the fake in docker/fake-integrations.
+    google_people_api_endpoint: str | None = None
+
     # Per-worker identity overrides (see BaseWorkerSettings for the rest).
     worker_id: str = "google-worker"
     otel_service_name: str = "google-worker"

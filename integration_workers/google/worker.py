@@ -2657,6 +2657,7 @@ async def sync_google_contacts(
                 google_client_id=settings.google_client_id,
                 google_client_secret=settings.google_client_secret.get_secret_value(),
                 user_id=user_id,
+                people_api_endpoint=settings.google_people_api_endpoint,
             )
 
             # Push pending local changes BEFORE pulling. Keeping both halves
@@ -2926,6 +2927,7 @@ async def _process_journal_deleted_event(
             google_client_id=settings.google_client_id,
             google_client_secret=settings.google_client_secret.get_secret_value(),
             user_id=user_id,
+            people_api_endpoint=settings.google_people_api_endpoint,
         )
 
         read_only_calendars = await _read_only_google_calendar_ids(session, user_id)
@@ -3232,6 +3234,7 @@ async def _process_journal_upsert_event(
             google_client_id=settings.google_client_id,
             google_client_secret=settings.google_client_secret.get_secret_value(),
             user_id=row.user_id,
+            people_api_endpoint=settings.google_people_api_endpoint,
         )
 
         event_payload = {
@@ -3703,6 +3706,7 @@ async def process_tag_event(
                         google_client_id=settings.google_client_id,
                         google_client_secret=settings.google_client_secret.get_secret_value(),
                         user_id=user_id,
+                        people_api_endpoint=settings.google_people_api_endpoint,
                     )
 
                     # Fetch groups to map name dynamically to resourceName. A
@@ -4022,6 +4026,7 @@ async def _process_contact_merged_event(
                     google_client_id=settings.google_client_id,
                     google_client_secret=settings.google_client_secret.get_secret_value(),
                     user_id=user_id,
+                    people_api_endpoint=settings.google_people_api_endpoint,
                 )
 
                 for collision in google_collisions:
@@ -4165,6 +4170,7 @@ async def process_contact_event(
                     google_client_id=settings.google_client_id,
                     google_client_secret=settings.google_client_secret.get_secret_value(),
                     user_id=user_id,
+                    people_api_endpoint=settings.google_people_api_endpoint,
                 )
 
                 if event_type == "ContactDeleted":
@@ -4362,6 +4368,7 @@ async def push_local_contacts_to_google(
                 google_client_id=settings.google_client_id,
                 google_client_secret=settings.google_client_secret.get_secret_value(),
                 user_id=user_id,
+                people_api_endpoint=settings.google_people_api_endpoint,
             )
 
             push_result = await _push_pending_local_contacts(
@@ -4466,6 +4473,7 @@ def _create_google_client(
         google_client_id=settings.google_client_id,
         google_client_secret=settings.google_client_secret.get_secret_value(),
         user_id=user_id,
+        people_api_endpoint=settings.google_people_api_endpoint,
     )
 
 

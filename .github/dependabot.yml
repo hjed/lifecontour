@@ -196,6 +196,7 @@ updates:
       - "/docker/oauth-login-consent"
       - "/docker/oauth-provider"
       - "/docker/nginx"
+      - "/docker/fake-integrations"
     patterns: ["*"]
     multi-ecosystem-group: "oauth-test-infra"
     cooldown:
@@ -203,6 +204,13 @@ updates:
 
   - package-ecosystem: "npm"
     directory: "/docker/oauth-login-consent"
+    patterns: ["*"]
+    multi-ecosystem-group: "oauth-test-infra"
+    cooldown:
+      default-days: 4
+
+  - package-ecosystem: "pip"
+    directory: "/docker/fake-integrations"
     patterns: ["*"]
     multi-ecosystem-group: "oauth-test-infra"
     cooldown:
