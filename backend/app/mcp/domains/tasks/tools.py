@@ -1164,8 +1164,13 @@ async def list_upcoming_tasks(
     A list task never lapses: past its date it is **overdue**, and it is listed
     **first**, oldest first, for seven days after that date passed — its due
     date, or its due journal's last day — then it leaves this listing while
-    staying open on its list. An undated list task, and every task on an
-    archived list, is absent. This is exactly what the user's dashboard shows.
+    staying open on its list. An **undated** list task is listed only while
+    the journal its list is associated with is coming up or under way — a
+    packing list for next week's trip — placed on that journal's first day, or
+    today once it has started; ``surfacing_journal`` names that journal, and is
+    null on every other task. Every other undated task, and every task on an
+    archived list, is absent. This is exactly what the user's dashboard shows,
+    where a list's surfaced tasks are one row.
 
     Each task carries ``flagged`` and ``icon``, and the same ``task_list`` and
     ``overdue`` fields ``get_task`` answers with: ``task_list`` names the list a

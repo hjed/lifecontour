@@ -3691,6 +3691,55 @@ class TestListUpcomingTasksTool:
         assert '"isError":true' in response.text
 
 
+@pytest.mark.integration
+class TestListUpcomingTasksNamesTheJournalThatSurfacedThem:
+    """An undated task on an associated list, as an agent is told about it."""
+
+    async def test_the_task_names_its_list_and_the_journal(
+        self,
+        authenticated_lifespan_client,
+        clean_database: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ):
+        trip = await create_journal(journal_repository, title="Hut trip", days_offset=4)
+        packing = await seed_task_list(
+            clean_database, "Packing", associated_journal_id=trip
+        )
+        assert packing.id is not None
+        surfaced = await create_list_task(clean_database, task_list_id=packing.id)
+
+        async with authenticated_lifespan_client() as client:
+            payload = await _list_upcoming_tasks(client)
+
+        (task,) = payload["tasks"]
+        assert task["id"] == surfaced
+        assert task["task_list"]["name"] == "Packing"
+        assert task["surfacing_journal"]["id"] == trip
+        assert task["surfacing_journal"]["title"] == "Hut trip"
+
+    async def test_another_users_associated_list_never_surfaces(
+        self,
+        authenticated_lifespan_client,
+        clean_database: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ):
+        theirs = await create_journal(
+            journal_repository, title="Their trip", days_offset=4, user_id=OTHER_USER_ID
+        )
+        their_list = await seed_task_list(
+            clean_database, user_id=OTHER_USER_ID, associated_journal_id=theirs
+        )
+        assert their_list.id is not None
+        await create_list_task(
+            clean_database, task_list_id=their_list.id, user_id=OTHER_USER_ID
+        )
+
+        async with authenticated_lifespan_client() as client:
+            payload = await _list_upcoming_tasks(client)
+
+        assert payload["tasks"] == []
+
+
 async def _get_task_history(client: Any, **arguments: Any) -> dict[str, Any]:
     response = await _raw_call(client, "get_task_history", arguments)
     assert response.status_code == 200

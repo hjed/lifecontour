@@ -294,8 +294,10 @@ class TaskReadService:
         The dashboard's tasks section: not-done tasks dated between today and
         seven days ahead, inclusive — by a due journal, which may be under way
         when the task is due today, or by a list task's due date — plus list
-        tasks overdue for up to ``OVERDUE_DASHBOARD_DAYS``. Done, cancelled,
-        lapsed, undated and archived-list tasks are absent.
+        tasks overdue for up to ``OVERDUE_DASHBOARD_DAYS`` — plus undated list
+        tasks whose list's associated journal is coming up or under way, each
+        carrying that journal as ``surfacing_journal``. Done, cancelled, lapsed
+        and archived-list tasks are absent, and so is any other undated task.
 
         **Today is the user's, not UTC's.** The timezone is resolved once and
         the window is built from it, so a user in Kiritimati is shown their
@@ -381,6 +383,7 @@ class TaskReadService:
             contacts=contacts,
             today=today,
             timezone=zone,
+            surface_through_lists=True,
         )
         return select_upcoming_tasks(models, window)
 
@@ -898,6 +901,7 @@ class TaskReadService:
         timezone: ZoneInfo,
         extra_journal_ids: Sequence[int] = (),
         known_lists: Sequence[TaskList] = (),
+        surface_through_lists: bool = False,
     ) -> tuple[list[TaskReadModel], dict[int, TaskJournalRef]]:
         """Turn already-fetched tasks and their link ids into read models.
 
@@ -938,6 +942,11 @@ class TaskReadService:
             known_lists: Lists the caller has **already read** for this user —
                 the list a listing is about — so their refs cost no second
                 statement. Any other list the tasks sit on is still fetched.
+            surface_through_lists: Resolve each list's associated journal in
+                the same journal batch and hand it to the read model, so an
+                undated task can carry ``surfacing_journal``. Only the upcoming
+                read asks: anywhere else a list's journal months away would
+                read as if it put the task on the dashboard.
 
         Returns:
             The models, and the journal refs they were built from. The refs come
@@ -945,10 +954,21 @@ class TaskReadService:
             was among them, and re-fetching to find out would undo the batching.
 
         Raises:
-            JournalNotFoundError: A task's anchor journal is missing. An anchor
-                the task does not have — a list task's — is not missing; its ref
-                is ``None``.
+            JournalNotFoundError: A task's anchor journal is missing. An
+                anchor the task does not have — a list task's — is not missing;
+                its ref is ``None``. Nor is a list's associated journal deleted
+                since the list was read: that list surfaces nothing.
         """
+        task_lists = await self._lists(user_id, tasks, known_lists=known_lists)
+        list_journal_ids = (
+            {
+                list_id: task_list.associated_journal_id
+                for list_id, task_list in task_lists.items()
+                if task_list.associated_journal_id is not None
+            }
+            if surface_through_lists
+            else {}
+        )
         journal_refs = await resolve_journal_refs(
             self.journal_repo,
             self.calendar_info_repo,
@@ -967,6 +987,7 @@ class TaskReadService:
                         # A list task may lack either anchor.
                         if journal_id is not None
                     ),
+                    *list_journal_ids.values(),
                 ]
             ),
             timezone,
@@ -979,7 +1000,10 @@ class TaskReadService:
             ),
             user_id=user_id,
         )
-        list_refs = await self._list_refs(user_id, tasks, known_lists=known_lists)
+        list_refs = {
+            list_id: _to_list_ref(list_id, task_list)
+            for list_id, task_list in task_lists.items()
+        }
 
         models = [
             build_task_read_model(
@@ -1004,18 +1028,21 @@ class TaskReadService:
                 ],
                 task_list=self._list_ref(list_refs, task),
                 today=today,
+                list_journal=self._list_journal_ref(
+                    journal_refs, list_journal_ids, task
+                ),
             )
             for task in tasks
         ]
         return models, journal_refs
 
-    async def _list_refs(
+    async def _lists(
         self,
         user_id: str,
         tasks: Sequence[Task],
         *,
         known_lists: Sequence[TaskList] = (),
-    ) -> dict[int, TaskListRef]:
+    ) -> dict[int, TaskList]:
         """Every list the tasks sit on, keyed by id, from one owner-scoped read.
 
         Skipped when no task is on a list, so a page of journal-only tasks costs
@@ -1023,25 +1050,41 @@ class TaskReadService:
         ``known_lists``, already read by the caller, so a list's own page costs
         no second list statement.
         """
-        refs = {
-            task_list.id: _to_list_ref(task_list.id, task_list)
+        lists = {
+            task_list.id: task_list
             for task_list in known_lists
             if task_list.id is not None
         }
         missing = _ordered_unique(
             task.task_list_id
             for task in tasks
-            if task.task_list_id is not None and task.task_list_id not in refs
+            if task.task_list_id is not None and task.task_list_id not in lists
         )
         if missing:
-            found = await self.task_list_repo.find_by_ids(missing, user_id)
-            refs.update(
-                {
-                    list_id: _to_list_ref(list_id, task_list)
-                    for list_id, task_list in found.items()
-                }
-            )
-        return refs
+            lists.update(await self.task_list_repo.find_by_ids(missing, user_id))
+        return lists
+
+    @staticmethod
+    def _list_journal_ref(
+        journal_refs: dict[int, TaskJournalRef],
+        list_journal_ids: dict[int, int],
+        task: Task,
+    ) -> TaskJournalRef | None:
+        """The journal the task's list is associated with, when it was asked for.
+
+        ``None`` when that journal is missing from the batch. The list and the
+        journal are separate reads, and deleting a journal unassociates its
+        lists rather than being refused, so a delete committed between them is
+        an ordinary outcome: the list surfaces nothing, as it would a moment
+        later. An anchor is different — a journal anchoring a journal-only task
+        cannot be deleted — which is why ``_anchor_ref`` raises instead.
+        """
+        if task.task_list_id is None:
+            return None
+        journal_id = list_journal_ids.get(task.task_list_id)
+        if journal_id is None:
+            return None
+        return journal_refs.get(journal_id)
 
     @staticmethod
     def _list_ref(list_refs: dict[int, TaskListRef], task: Task) -> TaskListRef | None:

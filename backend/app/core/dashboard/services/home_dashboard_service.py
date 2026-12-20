@@ -258,8 +258,9 @@ class HomeDashboardService:
         derives the day from this pair, which is the pair the anchor above came
         from, so the section cannot land on a different day from the header.
 
-        Done, cancelled, lapsed, undated and archived-list tasks are absent, and
-        none of that is decided here — ``select_upcoming_tasks`` applies them
+        Done, cancelled, lapsed and archived-list tasks are absent, and so are
+        undated tasks unless their list's journal surfaces them; none of that
+        is decided here — ``select_upcoming_tasks`` applies them
         inside the listing.
         The one that genuinely bites in a *forward* window is the cancelled due
         journal: a date-passed lapse cannot fall inside a window that starts

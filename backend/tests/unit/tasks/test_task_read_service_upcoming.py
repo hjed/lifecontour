@@ -25,7 +25,7 @@ from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
 import pytest
-from core_shared.models.tasks import TaskValidationError
+from core_shared.models.tasks import TaskList, TaskValidationError
 
 from app.core.tasks.services.task_read_service import TaskReadService
 from app.core.tasks.services.upcoming_bounds import upcoming_task_bounds
@@ -35,7 +35,12 @@ from tests.unit.tasks.read_service_doubles import (
     make_journal,
     make_task,
 )
-from tests.unit.tasks.task_doubles import OTHER_USER_ID, USER_ID
+from tests.unit.tasks.task_doubles import (
+    OTHER_USER_ID,
+    TASK_LIST_ID,
+    USER_ID,
+    make_list_task,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -43,6 +48,8 @@ pytestmark = pytest.mark.unit
 IN_WINDOW_ID = 200
 FURTHER_IN_WINDOW_ID = 210
 BEYOND_WINDOW_ID = 300
+# Named by a list's association, but deleted before the journal batch ran.
+DELETED_MID_READ_ID = 400
 
 UTC = datetime.UTC
 KIRITIMATI = ZoneInfo("Pacific/Kiritimati")  # UTC+14, the furthest ahead there is
@@ -427,6 +434,43 @@ class TestSelection:
 
         _, requested = journal_repo.find_by_ids_for_user.await_args.args
         assert requested == []
+
+
+class TestAListWhoseJournalWentMidRead:
+    """A list's journal deleted between reading the list and its journal.
+
+    The reads are separate statements, so a journal delete can commit between
+    them: it unassociates the list and leaves every task on it. The list then
+    surfaces nothing, as it would a moment later, rather than failing the
+    whole listing.
+    """
+
+    @pytest.fixture
+    def associated_list(self, mock_task_list_repo: AsyncMock) -> None:
+        """The task's list, still naming a journal the batch no longer finds."""
+        mock_task_list_repo.find_by_ids.return_value = {
+            TASK_LIST_ID: TaskList(
+                id=TASK_LIST_ID,
+                user_id=USER_ID,
+                name="Packing",
+                position=0,
+                associated_journal_id=DELETED_MID_READ_ID,
+            )
+        }
+
+    @pytest.mark.usefixtures("associated_list")
+    async def test_its_undated_task_is_left_out_and_the_rest_are_listed(
+        self, service: TaskReadService, task_repo: AsyncMock
+    ) -> None:
+        """The dated task still lists; the undated one has nothing to surface it."""
+        task_repo.find_upcoming_tasks.return_value = [
+            make_task(1, due_journal_id=IN_WINDOW_ID),
+            make_list_task(task_id=2),
+        ]
+
+        upcoming = await service.read_models_for_upcoming_window(USER_ID, now=NOW)
+
+        assert [model.task.id for model in upcoming.tasks] == [1]
 
 
 class TestOneReadPerCollection:

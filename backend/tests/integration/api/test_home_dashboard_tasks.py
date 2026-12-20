@@ -743,6 +743,67 @@ class TestListTasksOnTheCard:
         assert rows_of(await authenticated_client.get(URL)) == []
 
 
+class TestAListSurfacedByItsJournal:
+    async def test_its_undated_tasks_arrive_marked_after_the_days_dated_ones(
+        self,
+        authenticated_client: AsyncClient,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """Placed on the journal's day, in the list's order, with no due journal."""
+        today = utc_today()
+        trip = await due_journal(journal_repository, days_offset=6, title="Hut trip")
+        packing = await seed_task_list(
+            async_connection, "Packing", associated_journal_id=trip
+        )
+        assert packing.id is not None
+        dated = await create_list_task(
+            async_connection,
+            task_list_id=packing.id,
+            due_date=today + datetime.timedelta(days=6),
+            text="book the hut",
+        )
+        stove = await create_list_task(
+            async_connection, task_list_id=packing.id, position=1, text="stove"
+        )
+        sleeping_bag = await create_list_task(
+            async_connection, task_list_id=packing.id, position=2, text="sleeping bag"
+        )
+
+        rows = rows_of(await authenticated_client.get(URL))
+        guard_no_rollover(today)
+
+        assert [row["task_id"] for row in rows] == [dated, stove, sleeping_bag]
+        assert rows[0]["surfacing_journal"] is None
+        for row in rows[1:]:
+            assert row["surfacing_journal"] == {
+                "id": trip,
+                "title": "Hut trip",
+                "date": (today + datetime.timedelta(days=6)).isoformat(),
+            }
+            assert row["due_journal"] is None
+            assert row["days_away"] == 6
+
+    async def test_another_users_associated_list_never_reaches_the_card(
+        self,
+        authenticated_client: AsyncClient,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        theirs = await create_journal(
+            journal_repository, title="Their trip", days_offset=4, user_id=OTHER_USER_ID
+        )
+        their_list = await seed_task_list(
+            async_connection, user_id=OTHER_USER_ID, associated_journal_id=theirs
+        )
+        assert their_list.id is not None
+        await create_list_task(
+            async_connection, task_list_id=their_list.id, user_id=OTHER_USER_ID
+        )
+
+        assert rows_of(await authenticated_client.get(URL)) == []
+
+
 _FLAG_AND_ICON = text(
     "UPDATE tasks SET flagged = true, icon = :icon WHERE id = :task_id"
 )

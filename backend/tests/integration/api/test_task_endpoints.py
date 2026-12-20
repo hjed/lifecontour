@@ -5277,3 +5277,57 @@ class TestTaskReadsCarryListDueDateFlagIconAndOverdue:
 
         assert response.status_code == 404
         assert "Their secret list" not in response.text
+
+
+class TestUpcomingTasksNameTheJournalThatSurfacedThem:
+    """``GET /api/tasks/upcoming`` for an undated task on an associated list."""
+
+    async def test_the_row_names_its_list_and_the_journal(
+        self,
+        authenticated_client: AsyncClient,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ):
+        trip = await create_journal(journal_repository, title="Hut trip", days_offset=4)
+        packing = await seed_task_list(
+            async_connection, "Packing", associated_journal_id=trip
+        )
+        assert packing.id is not None
+        surfaced = await create_list_task(async_connection, task_list_id=packing.id)
+        dated = await create_list_task(
+            async_connection,
+            task_list_id=packing.id,
+            position=1,
+            due_date=datetime.now(UTC).date() + timedelta(days=1),
+        )
+
+        response = await authenticated_client.get("/api/tasks/upcoming")
+        single = await authenticated_client.get(f"/api/tasks/{surfaced}")
+
+        rows = {row["id"]: row["attributes"] for row in response.json()["data"]}
+        assert rows[str(surfaced)]["surfacing_journal"]["id"] == trip
+        assert rows[str(surfaced)]["surfacing_journal"]["title"] == "Hut trip"
+        assert rows[str(surfaced)]["task_list"]["name"] == "Packing"
+        assert rows[str(dated)]["surfacing_journal"] is None
+        assert "surfacing_journal" not in single.json()["data"]["attributes"]
+
+    async def test_another_users_associated_list_never_surfaces(
+        self,
+        authenticated_client: AsyncClient,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ):
+        theirs = await create_journal(
+            journal_repository, title="Their trip", days_offset=4, user_id=OTHER_USER_ID
+        )
+        their_list = await seed_task_list(
+            async_connection, user_id=OTHER_USER_ID, associated_journal_id=theirs
+        )
+        assert their_list.id is not None
+        await create_list_task(
+            async_connection, task_list_id=their_list.id, user_id=OTHER_USER_ID
+        )
+
+        response = await authenticated_client.get("/api/tasks/upcoming")
+
+        assert response.json()["data"] == []
