@@ -7,7 +7,10 @@
 
 import { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { waitForContactSearchIndexing } from './utils/test-helpers';
+import {
+  waitForContactSearchIndexing,
+  waitForJournalSearchIndexing,
+} from './utils/test-helpers';
 import { reachForMoreJournals } from './utils/journal-list-scroll';
 import { selectCalendarView } from './utils/calendar-view';
 import {
@@ -144,25 +147,8 @@ test.describe('Journal List Page', () => {
       await page.goto('/journals');
       await expect(page.getByTestId('journals-list-ready')).toBeVisible();
 
-      // Wait for journals to be indexed in MeiliSearch
-      // The outbox processor runs every 10 seconds, so we retry this check
-      // with Playwright's toPass polling until journals are indexed or timeout expires
-      await expect(async () => {
-        const response = await page.evaluate(async () => {
-          try {
-            const res = await fetch(
-              '/api/journals/search?q=Weekend&limit=20&page=1'
-            );
-            if (!res.ok) return { ok: false, count: 0 };
-            const data = await res.json();
-            return { ok: true, count: data.data?.length || 0 };
-          } catch {
-            return { ok: false, count: 0 };
-          }
-        });
-        expect(response.ok).toBe(true);
-        expect(response.count).toBeGreaterThan(0);
-      }).toPass({ timeout: 15000 });
+      const [weekendHike, teamMeeting] = journals;
+      await waitForJournalSearchIndexing(page, 'Weekend', [weekendHike.title]);
 
       // Verify all journals are initially visible
       for (const journal of journals) {
@@ -180,16 +166,13 @@ test.describe('Journal List Page', () => {
       // Wait for the search to complete by checking that the matching journal is visible
       // This implicitly waits for the debounce and API call to complete
       const weekendHeading = page.getByRole('heading', {
-        name: /Weekend Hike/i,
+        name: weekendHike.title,
       });
 
       await expect(weekendHeading).toBeVisible({ timeout: 30000 });
 
-      // Verify non-matching journal is not visible (Team Meeting)
       await expect(
-        page.getByRole('heading', {
-          name: /Team Meeting/i,
-        })
+        page.getByRole('heading', { name: teamMeeting.title })
       ).toBeHidden();
 
       // Clear search
@@ -285,42 +268,43 @@ test.describe('Journal List Page', () => {
       ]);
 
       // Create journals with different types
-      await dataManager.createJournals([
-        {
-          title: 'Meeting Notes',
-          content: 'Discussion about project timeline',
-          event_date_range: {
-            start: relativeDate(-2),
-            end: relativeDate(-2),
+      const [meetingNotes, teamMeeting, randomNote] =
+        await dataManager.createJournals([
+          {
+            title: 'Meeting Notes',
+            content: 'Discussion about project timeline',
+            event_date_range: {
+              start: relativeDate(-2),
+              end: relativeDate(-2),
+            },
+            // NOTE type (default)
           },
-          // NOTE type (default)
-        },
-        {
-          title: 'Team Meeting',
-          content: 'Weekly sync with the team',
-          event_date_range: {
-            start: relativeDate(-1),
-            end: relativeDate(-1),
-          },
-          types: ['event'],
-          type_data: {
-            event: {
-              calendar_id: calendars[0].id,
-              is_all_day: false,
-              sync_invitees: false,
+          {
+            title: 'Team Meeting',
+            content: 'Weekly sync with the team',
+            event_date_range: {
+              start: relativeDate(-1),
+              end: relativeDate(-1),
+            },
+            types: ['event'],
+            type_data: {
+              event: {
+                calendar_id: calendars[0].id,
+                is_all_day: false,
+                sync_invitees: false,
+              },
             },
           },
-        },
-        {
-          title: 'Random Note',
-          content: 'Some random thoughts',
-          event_date_range: {
-            start: relativeDate(0),
-            end: relativeDate(0),
+          {
+            title: 'Random Note',
+            content: 'Some random thoughts',
+            event_date_range: {
+              start: relativeDate(0),
+              end: relativeDate(0),
+            },
+            // NOTE type (default)
           },
-          // NOTE type (default)
-        },
-      ]);
+        ]);
 
       testCleanup(async () => {
         await dataManager.cleanup();
@@ -330,52 +314,22 @@ test.describe('Journal List Page', () => {
       await page.goto('/journals');
       await expect(page.getByTestId('journals-list-ready')).toBeVisible();
 
-      // Wait for journals to be indexed in MeiliSearch
-      // Increased timeout to 30 seconds to handle indexing delays when running as part of full test suite
-      await expect(async () => {
-        const response = await page.evaluate(async () => {
-          try {
-            const res = await fetch(
-              '/api/journals/search?q=Meeting&limit=20&page=1'
-            );
-            if (!res.ok) return { ok: false, count: 0, titles: [] };
-            const data = await res.json();
-            const titles = (data.data ?? []).map(
-              (j: { attributes?: { title?: string } }) =>
-                j.attributes?.title ?? ''
-            );
-            return { ok: true, count: titles.length, titles };
-          } catch {
-            return { ok: false, count: 0, titles: [] };
-          }
-        });
-
-        expect(response.ok).toBe(true);
-        expect(response.count).toBeGreaterThanOrEqual(2);
-
-        const titles: string[] = response.titles ?? [];
-        const hasMeetingNotes = titles.some(t =>
-          t.toLowerCase().includes('meeting notes')
-        );
-        const hasTeamMeeting = titles.some(t =>
-          t.toLowerCase().includes('team meeting')
-        );
-
-        expect(hasMeetingNotes).toBe(true);
-        expect(hasTeamMeeting).toBe(true);
-      }).toPass({ timeout: 30000 });
+      await waitForJournalSearchIndexing(page, 'Meeting', [
+        meetingNotes.title,
+        teamMeeting.title,
+      ]);
 
       // Search for "Meeting" - should match both "Meeting Notes" and "Team Meeting"
       await searchJournals(page, isMobile, 'Meeting');
 
       // Wait for search results
       const meetingNotesHeading = page.getByRole('heading', {
-        name: /Meeting Notes/i,
+        name: meetingNotes.title,
       });
       await expect(meetingNotesHeading).toBeVisible({ timeout: 30000 });
 
       const teamMeetingHeading = page.getByRole('heading', {
-        name: /Team Meeting/i,
+        name: teamMeeting.title,
       });
       await expect(teamMeetingHeading).toBeVisible({ timeout: 30000 });
 
@@ -400,17 +354,17 @@ test.describe('Journal List Page', () => {
 
       // Should only show "Team Meeting" (EVENT type with "Meeting" in title)
       await expect(
-        page.getByRole('heading', { name: /Team Meeting/i })
+        page.getByRole('heading', { name: teamMeeting.title })
       ).toBeVisible();
 
       // "Meeting Notes" should not be visible (NOTE type, not EVENT)
       await expect(
-        page.getByRole('heading', { name: /Meeting Notes/i })
+        page.getByRole('heading', { name: meetingNotes.title })
       ).toBeHidden();
 
       // "Random Note" should not be visible (doesn't match search)
       await expect(
-        page.getByRole('heading', { name: /Random Note/i })
+        page.getByRole('heading', { name: randomNote.title })
       ).toBeHidden();
     });
 
