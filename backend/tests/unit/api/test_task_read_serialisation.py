@@ -30,6 +30,7 @@ different reasons and the request file is long enough already.
 from __future__ import annotations
 
 import datetime
+from dataclasses import replace
 
 import pytest
 from core_shared.models.tasks import (
@@ -773,3 +774,48 @@ class TestTheListDueDateFlagIconAndOverdue:
         assert resource.attributes.task_list is not None
         assert resource.attributes.overdue is True
         assert resource.attributes.flagged is True
+
+
+TRIP_JOURNAL_ID = 500
+
+
+def surfaced_task_model() -> TaskReadModel:
+    """An undated task on a list whose journal put it on the dashboard."""
+    trip = journal_ref(TRIP_JOURNAL_ID, title="Hut trip")
+    return replace(
+        list_task_model(),
+        task=replace(list_task_model().task, due_date=None),
+        surfacing_journal=trip,
+    )
+
+
+@pytest.mark.unit
+class TestTheSurfacingJournal:
+    """Only the upcoming listing says which journal surfaced a task."""
+
+    def test_the_upcoming_row_names_the_journal_that_surfaced_it(self) -> None:
+        window = upcoming_window(datetime.date(2026, 8, 11), 7)
+        wire = to_upcoming_tasks_response(
+            UpcomingTasks(window=window, tasks=(surfaced_task_model(),))
+        ).model_dump(mode="json")["data"][0]["attributes"]
+
+        assert wire["surfacing_journal"] == {
+            "id": TRIP_JOURNAL_ID,
+            "title": "Hut trip",
+            "date": DUE_DATE.isoformat(),
+            "cancelled": False,
+        }
+
+    def test_an_upcoming_row_nothing_surfaced_carries_null(self) -> None:
+        window = upcoming_window(datetime.date(2026, 8, 11), 7)
+        wire = to_upcoming_tasks_response(
+            UpcomingTasks(window=window, tasks=(list_task_model(),))
+        ).model_dump(mode="json")["data"][0]["attributes"]
+
+        assert wire["surfacing_journal"] is None
+
+    def test_the_single_read_does_not_carry_the_field(self) -> None:
+        """A list page or task details would show a far-off journal as surfacing."""
+        wire = to_task_read_resource(surfaced_task_model()).model_dump(mode="json")
+
+        assert "surfacing_journal" not in wire["attributes"]

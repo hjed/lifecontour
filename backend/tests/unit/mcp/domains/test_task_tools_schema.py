@@ -1778,3 +1778,23 @@ class TestRemoveTaskFromListDocumentsItself:
         assert "lapsed" in description
         assert "move it to another list, cancel it or delete it" in description
         assert "archived" in description
+
+
+@pytest.mark.unit
+class TestTheSurfacingJournalIsOnlyOnTheUpcomingAnswer:
+    async def test_an_upcoming_task_is_the_read_answer_plus_a_nullable_ref(
+        self,
+    ) -> None:
+        schema = await _output_schema("list_upcoming_tasks")
+
+        task = _resolve(schema, schema["properties"]["tasks"]["items"])
+        assert set(task["properties"]) == _READ_FIELDS | {"surfacing_journal"}
+        node = task["properties"]["surfacing_journal"]
+        assert {"type": "null"} in node["anyOf"]
+        ref = _non_null(schema, node)
+        assert set(ref["properties"]) == {"id", "title", "date", "cancelled"}
+
+    async def test_get_task_does_not_carry_it(self) -> None:
+        schema = await _output_schema("get_task")
+
+        assert "surfacing_journal" not in schema["properties"]

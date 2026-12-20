@@ -296,6 +296,74 @@ class TestAListTasksRow:
         assert row.task_list == PACKING
 
 
+def make_surfaced_model(
+    task_id: int,
+    *,
+    trip_day: datetime.date,
+    cancelled_due_journal: bool = False,
+) -> TaskReadModel:
+    """An undated list task surfaced by its list's journal, as the read builds it."""
+    due_journal = (
+        TaskJournalRef(
+            id=960 + task_id,
+            title="called-off meeting",
+            date=trip_day,
+            last_day=trip_day,
+            cancelled=True,
+        )
+        if cancelled_due_journal
+        else None
+    )
+    return build_task_read_model(
+        task=make_list_task(
+            task_id=task_id,
+            due_journal_id=None if due_journal is None else due_journal.id,
+        ),
+        creating_journal=None,
+        due_journal=due_journal,
+        intermediate_journals=[],
+        contacts=[],
+        task_list=PACKING,
+        today=TODAY,
+        list_journal=TaskJournalRef(
+            id=990,
+            title="Hut trip",
+            date=trip_day,
+            last_day=trip_day,
+            cancelled=False,
+        ),
+    )
+
+
+class TestASurfacedTasksRow:
+    """A task its list's journal put on the card, which draws it in the list's row."""
+
+    def test_it_names_the_journal_that_surfaced_it(self) -> None:
+        day = TODAY + datetime.timedelta(days=6)
+        (row,) = tasks_section_for(selected(make_surfaced_model(3, trip_day=day))).tasks
+
+        assert row.surfacing_journal is not None
+        assert row.surfacing_journal.title == "Hut trip"
+        assert row.days_away == 6
+
+    def test_its_cancelled_due_journal_is_not_sent(self) -> None:
+        """A cancelled due journal left it undated; a row never shows one as due."""
+        day = TODAY + datetime.timedelta(days=2)
+        (row,) = tasks_section_for(
+            selected(make_surfaced_model(3, trip_day=day, cancelled_due_journal=True))
+        ).tasks
+
+        assert row.surfacing_journal is not None
+        assert row.due_journal is None
+
+    def test_a_dated_row_has_no_surfacing_journal(self) -> None:
+        (row,) = tasks_section_for(
+            selected(make_list_model(3, due_date=TODAY + datetime.timedelta(days=2)))
+        ).tasks
+
+        assert row.surfacing_journal is None
+
+
 class TestDaysAway:
     """The number the relative due chip is drawn from (**W25**)."""
 
