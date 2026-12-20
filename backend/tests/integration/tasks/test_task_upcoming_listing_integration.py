@@ -753,24 +753,40 @@ class TestOneStatementPerCollection:
         journal_repository: SqlJournalRepository,
         count: int,
     ) -> None:
-        """Eight: the seven above, plus the lists the tasks sit on, in one batch."""
+        """Eight: the seven above, plus the lists the tasks sit on, in one batch.
+
+        Half the lists are associated with a journal that surfaces their
+        undated tasks, and those journals join the one journal batch.
+        """
         await self.seed_tasks(async_connection, journal_repository, 1)
-        task_list = await seed_task_list(async_connection)
-        assert task_list.id is not None
-        for position in range(count):
+        for index in range(count):
+            trip = await create_journal(
+                journal_repository,
+                title=f"Trip {index}",
+                start=at(TODAY + timedelta(days=2)),
+            )
+            dated = await seed_task_list(async_connection, f"Dated {index}")
+            surfaced = await seed_task_list(
+                async_connection, f"Packing {index}", associated_journal_id=trip
+            )
+            assert dated.id is not None
+            assert surfaced.id is not None
             await create_list_task(
                 async_connection,
-                task_list_id=task_list.id,
-                position=position,
+                task_list_id=dated.id,
                 due_date=TODAY + timedelta(days=1),
             )
+            await create_list_task(async_connection, task_list_id=surfaced.id)
 
         with recorded_statements(async_connection) as statements:
             upcoming = await read_service.read_models_for_upcoming_window(
                 USER_ID, now=NOW
             )
 
-        assert upcoming.total == count + 1
+        assert upcoming.total == 2 * count + 1
+        assert sum(model.surfacing_journal is not None for model in upcoming.tasks) == (
+            count
+        )
         assert len(statements) == 8
 
     async def test_an_empty_window_costs_two(
@@ -1365,6 +1381,34 @@ class TestListTasksInTheListing:
         assert model.surfacing_journal.id == trip
         assert model.surfacing_journal.title == "Weekend trip"
         assert model.surfacing_journal.date == TODAY + timedelta(days=2)
+
+    async def test_only_the_upcoming_read_marks_what_surfaced_a_task(
+        self,
+        read_service: TaskReadService,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """The list page and the journal's Lists card read the same task unmarked."""
+        trip = await create_journal(
+            journal_repository,
+            title="Weekend trip",
+            start=at(TODAY + timedelta(days=2)),
+        )
+        packing = await seed_task_list(async_connection, associated_journal_id=trip)
+        assert packing.id is not None
+        await create_list_task(async_connection, task_list_id=packing.id)
+
+        upcoming = await read_service.read_models_for_upcoming_window(USER_ID, now=NOW)
+        on_list = await read_service.read_models_on_list(USER_ID, packing.id, now=NOW)
+        (on_journal,) = await read_service.read_lists_for_journal(
+            USER_ID, trip, now=NOW
+        )
+
+        assert [model.surfacing_journal is not None for model in upcoming.tasks] == [
+            True
+        ]
+        assert [model.surfacing_journal for model in on_list.models] == [None]
+        assert [model.surfacing_journal for model in on_journal.open_tasks] == [None]
 
 
 class TestSurfacedListTasksAreFetched:

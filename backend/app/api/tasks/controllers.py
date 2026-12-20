@@ -189,8 +189,11 @@ async def list_upcoming_tasks(
     naming the list. One past its date is listed **first**, oldest first, with
     `overdue: true`, for seven days after that date passed — its due date, or
     its due journal's last day — and then leaves this listing while staying
-    open on its list. An undated list task, and every task on an archived list,
-    is absent. The home dashboard's card shows the same list tasks.
+    open on its list. An undated list task is listed only while its list's
+    associated journal is coming up or under way: it is placed on that
+    journal's first day (today once it has started), and `surfacing_journal`
+    names the journal. Every other undated task, and every task on an archived
+    list, is absent. The home dashboard's card shows the same list tasks.
 
     **The whole window is returned and it is not paginated.** The window bounds
     the collection, so a caller showing the first few can name the full count
