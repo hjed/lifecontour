@@ -6,9 +6,11 @@ FROM python:3.14.10-slim
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --only-binary :all: -r requirements.txt
 
 COPY app.py ./
+
+USER nobody
 
 EXPOSE 8000
 
