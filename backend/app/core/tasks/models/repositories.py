@@ -394,7 +394,9 @@ class TaskRepository(ABC):
         window's last day, or a due journal overlapping the window — reaching
         back over the look back for a list task, which stays on the dashboard
         as overdue once its journal has ended, where a journal-only task has
-        lapsed.
+        lapsed. And a list task with no date of its own, on an unarchived list
+        whose associated journal overlaps the window, which that journal
+        surfaces.
 
         **Overlap**, not "starts in": a task due in a journal that is under way —
         started before the window, ends inside or after it — is due today. A
