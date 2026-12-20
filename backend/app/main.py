@@ -398,6 +398,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         router as contact_suggestions_router,
     )
     from app.api.integrations.controllers import router as integrations_router
+    from app.api.integrations.google_test_connect_controller import (
+        router as google_test_connect_router,
+    )
     from app.api.integrations.immich_auth_controller import (
         router as immich_auth_router,
     )
@@ -498,6 +501,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tags_router, prefix="/api", tags=["tags"])
     app.include_router(user_settings_router, prefix="/api", tags=["settings"])
     app.include_router(integrations_router, prefix="/api", tags=["integrations"])
+    app.include_router(google_test_connect_router, prefix="/api", tags=["integrations"])
     app.include_router(strava_router, prefix="/api", tags=["integrations-strava"])
     app.include_router(
         contact_suggestions_router, prefix="/api", tags=["integrations-contacts"]

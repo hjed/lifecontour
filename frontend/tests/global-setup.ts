@@ -24,6 +24,7 @@ import {
   OAUTH_ADMIN_TEST_PORT,
   OAUTH_UI_TEST_PORT,
   MEILI_TEST_PORT,
+  FAKE_INTEGRATIONS_TEST_URL,
   workspaceEnv,
 } from './e2e/utils/frontend-test-config';
 
@@ -300,6 +301,8 @@ function areServicesRunning(
       'meilisearch',
       'redis',
       'google-worker',
+      'immich-worker',
+      'fake-integrations',
     ];
 
     return expectedServices.every(service => runningServices.has(service));
@@ -411,6 +414,9 @@ async function verifyCoreServiceHealth(
   await dependencies.waitForService(
     `http://localhost:${OAUTH_UI_TEST_PORT}/health`
   );
+
+  dependencies.logger.log('🔍 Checking fake integrations health...');
+  await dependencies.waitForService(`${FAKE_INTEGRATIONS_TEST_URL}/health`);
 
   dependencies.logger.log('🔍 Waiting for OAuth client to be created...');
   const maxRetries = 20;

@@ -1,0 +1,221 @@
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
+
+import {
+  INBOUND_PROCESSOR_GROUP,
+  waitForDomainEventsSettled,
+} from './domain-events';
+import { FAKE_INTEGRATIONS_TEST_URL } from './frontend-test-config';
+
+/**
+ * Drives the fake Google People API and Immich server the e2e stack runs the
+ * real integration workers against (docker/fake-integrations). The backend
+ * reaches the fake by its compose service name; the spec reaches its
+ * /__control routes on the published port.
+ */
+
+export const FAKE_GOOGLE_ACCOUNT = 'e2e-google@example.com';
+const FAKE_IMMICH_SERVER_URL = 'http://fake-integrations:8000';
+
+export interface FakeGooglePerson {
+  resourceName: string;
+  etag: string;
+  metadata: { deleted?: boolean };
+  names?: Array<{ givenName?: string; familyName?: string }>;
+  emailAddresses?: Array<{ value: string }>;
+  phoneNumbers?: Array<{ value: string }>;
+  addresses?: Array<{ streetAddress?: string; city?: string }>;
+  birthdays?: Array<{ date?: { year?: number; month?: number; day?: number } }>;
+  memberships?: Array<{
+    contactGroupMembership?: { contactGroupResourceName: string };
+  }>;
+}
+
+export interface FakeContactGroup {
+  resourceName: string;
+  name: string;
+  groupType: string;
+}
+
+export interface FakeImmichPerson {
+  id: string;
+  name: string;
+}
+
+export interface ExternalLink {
+  source: string;
+  externalId: string;
+}
+
+export interface JournalContact {
+  id: string;
+  firstName: string;
+  lastName: string;
+}
+
+function controlUrl(path: string): string {
+  return `${FAKE_INTEGRATIONS_TEST_URL}/__control${path}`;
+}
+
+async function ok<T>(
+  response: Awaited<ReturnType<APIRequestContext['get']>>
+): Promise<T> {
+  expect(response.ok(), await response.text()).toBe(true);
+  return (await response.json()) as T;
+}
+
+export class FakeIntegrations {
+  constructor(private readonly request: APIRequestContext) {}
+
+  async reset(): Promise<void> {
+    await ok(await this.request.post(controlUrl('/reset')));
+  }
+
+  async googlePeople(): Promise<FakeGooglePerson[]> {
+    return ok(await this.request.get(controlUrl('/google/people')));
+  }
+
+  async liveGooglePeopleNamed(givenName: string): Promise<FakeGooglePerson[]> {
+    return (await this.googlePeople()).filter(
+      person =>
+        !person.metadata.deleted &&
+        person.names?.some(name => name.givenName === givenName)
+    );
+  }
+
+  async seedGooglePerson(
+    fields: Omit<FakeGooglePerson, 'resourceName' | 'etag' | 'metadata'>
+  ): Promise<FakeGooglePerson> {
+    return ok(
+      await this.request.post(controlUrl('/google/people'), { data: fields })
+    );
+  }
+
+  async editGooglePerson(
+    resourceName: string,
+    fields: Partial<FakeGooglePerson>
+  ): Promise<FakeGooglePerson> {
+    const id = resourceName.replace(/^people\//, '');
+    return ok(
+      await this.request.patch(controlUrl(`/google/people/${id}`), {
+        data: fields,
+      })
+    );
+  }
+
+  async googleGroups(): Promise<FakeContactGroup[]> {
+    return ok(await this.request.get(controlUrl('/google/groups')));
+  }
+
+  async seedImmichPerson(name: string): Promise<FakeImmichPerson> {
+    return ok(
+      await this.request.post(controlUrl('/immich/people'), { data: { name } })
+    );
+  }
+}
+
+export async function connectGoogle(page: Page): Promise<void> {
+  const response = await page.request.post(
+    '/api/integrations/google/contacts/test-connect',
+    { data: { google_account_email: FAKE_GOOGLE_ACCOUNT } }
+  );
+  expect(response.status(), await response.text()).toBe(201);
+}
+
+export async function disconnectGoogle(page: Page): Promise<void> {
+  await page.request.delete(
+    '/api/integrations/google/contacts/oauth/disconnect'
+  );
+}
+
+export async function connectImmich(page: Page): Promise<void> {
+  const response = await page.request.post('/api/integrations/immich/connect', {
+    data: { server_url: FAKE_IMMICH_SERVER_URL, api_key: 'e2e-immich-key' },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+}
+
+export async function disconnectImmich(page: Page): Promise<void> {
+  await page.request.post('/api/integrations/immich/disconnect');
+}
+
+/**
+ * Run a Google contacts sync to completion, fail on a sync error, and wait
+ * until the backend has applied every contact change the sync pulled.
+ */
+export async function runGoogleSync(page: Page): Promise<void> {
+  const started = await ok<{ data: { id: string } }>(
+    await page.request.post('/api/integrations/google/contacts/sync', {
+      data: { sync_type: 'smart' },
+    })
+  );
+  let errorMessage: string | null | undefined;
+  await expect
+    .poll(
+      async () => {
+        const job = await ok<{
+          data: {
+            attributes: { status: string; error_message?: string | null };
+          };
+        }>(
+          await page.request.get(
+            `/api/integrations/google/contacts/sync/${started.data.id}`
+          )
+        );
+        errorMessage = job.data.attributes.error_message;
+        return job.data.attributes.status;
+      },
+      { timeout: 30_000 }
+    )
+    .toBe('completed');
+  expect(errorMessage ?? null).toBeNull();
+  await waitForDomainEventsSettled(page, INBOUND_PROCESSOR_GROUP);
+}
+
+/** Ask the Immich worker for a people sync; it records no job to poll. */
+export async function startImmichSync(page: Page): Promise<void> {
+  await ok(
+    await page.request.post('/api/integrations/immich/contacts/sync', {
+      data: { sync_type: 'full' },
+    })
+  );
+}
+
+export async function contactsNamed(
+  page: Page,
+  firstName: string
+): Promise<JournalContact[]> {
+  const found: JournalContact[] = [];
+  for (let pageNumber = 1; ; pageNumber++) {
+    const body = await ok<{
+      data: Array<{
+        id: string;
+        attributes: { first_name: string; last_name: string };
+      }>;
+    }>(await page.request.get(`/api/contacts?page=${pageNumber}&limit=100`));
+    for (const contact of body.data) {
+      if (contact.attributes.first_name === firstName) {
+        found.push({
+          id: contact.id,
+          firstName: contact.attributes.first_name,
+          lastName: contact.attributes.last_name,
+        });
+      }
+    }
+    if (body.data.length < 100) {
+      return found;
+    }
+  }
+}
+
+export async function externalLinks(
+  page: Page,
+  contactId: string
+): Promise<ExternalLink[]> {
+  const body = await ok<{
+    data: Array<{ attributes: { source: string; external_id: string } }>;
+  }>(await page.request.get(`/api/contacts/${contactId}/external-links`));
+  return body.data.map(link => ({
+    source: link.attributes.source,
+    externalId: link.attributes.external_id,
+  }));
+}

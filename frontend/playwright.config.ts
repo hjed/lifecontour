@@ -138,6 +138,9 @@ export default defineConfig({
       },
       dependencies: ['setup'],
       retries: 0,
+      // Sync specs drive the API and the integration workers, not a layout,
+      // so the firefox project alone covers them.
+      testIgnore: /contacts-sync-.*\.spec\.ts/,
     },
 
     /* Test against branded browsers. */
