@@ -7,6 +7,7 @@ import {
   workspaceEnv,
   BACKEND_TEST_PORT,
   BACKEND_TEST_URL,
+  FAKE_INTEGRATIONS_TEST_URL,
   MCP_TEST_CALLBACK_URL,
   MCP_TEST_MOUNT_PATH,
   OAUTH_ADMIN_TEST_PORT,
@@ -102,6 +103,10 @@ describe('runGlobalSetup', () => {
     );
     expect(waitForService).toHaveBeenNthCalledWith(
       4,
+      `${FAKE_INTEGRATIONS_TEST_URL}/health`
+    );
+    expect(waitForService).toHaveBeenNthCalledWith(
+      5,
       `http://localhost:${MEILI_TEST_PORT}/health`
     );
   });
@@ -156,6 +161,10 @@ describe('runGlobalSetup', () => {
     );
     expect(waitForService).toHaveBeenNthCalledWith(
       4,
+      `${FAKE_INTEGRATIONS_TEST_URL}/health`
+    );
+    expect(waitForService).toHaveBeenNthCalledWith(
+      5,
       `http://localhost:${MEILI_TEST_PORT}/health`
     );
   });

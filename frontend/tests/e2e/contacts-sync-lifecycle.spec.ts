@@ -12,6 +12,7 @@ import {
   FakeIntegrations,
   runGoogleSync,
   startImmichSync,
+  waitForInboundApplied,
 } from './utils/fake-integrations';
 
 /**
@@ -234,9 +235,12 @@ test.describe('Contact sync lifecycle', () => {
 
     await startImmichSync(page);
 
+    // The worker commits the link with its contact.updated outbox event, so
+    // once the link shows, settling the inbound processor applies that event.
     await expect
       .poll(() => externalLinks(page, created.id), { timeout: 30_000 })
       .toContainEqual({ source: IMMICH, externalId: immichPerson.id });
+    await waitForInboundApplied(page);
     expect(await contactsNamed(page, firstName)).toHaveLength(1);
   });
 });

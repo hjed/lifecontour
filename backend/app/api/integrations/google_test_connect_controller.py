@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from dishka import AsyncContainer
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
@@ -33,17 +34,20 @@ class GoogleTestConnectRequest(BaseModel):
 @inject
 async def test_connect_google(
     request: GoogleTestConnectRequest,
-    token_service: FromDishka[GoogleTokenService],
+    container: FromDishka[AsyncContainer],
     user: FromDishka[SessionUser],
     settings: FromDishka[Settings],
     _admin: FromDishka[AdminAccess],
 ) -> dict[str, str]:
     """Connect a Google account without OAuth (test-only endpoint).
 
-    Gated behind ``ENABLE_TEST_INTEGRATION_SEEDING``.
+    Gated behind ``ENABLE_TEST_INTEGRATION_SEEDING``. The token service is
+    resolved only past the gate: building it needs a Google encryption key,
+    which a deployment without Google has not configured.
     """
     if not settings.enable_test_integration_seeding:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    token_service = await container.get(GoogleTokenService)
     await token_service.store_tokens(
         user_id=user.id,
         google_email=request.google_account_email,
