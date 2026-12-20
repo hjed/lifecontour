@@ -1,7 +1,8 @@
-"""Fake Google People API for end-to-end tests.
+"""Fake Google People API and Immich server for end-to-end tests.
 
-Serves the subset of the People API the Google worker calls, so E2E tests run
-the real worker against a server whose state they can seed, read and break.
+Serves the subset of the People API the Google worker calls, and the Immich
+people API the Immich worker calls, so E2E tests run the real workers against
+servers whose state they can seed, read and break.
 Behaviour that matters to sync correctness follows Google's documented rules:
 etag preconditions, sync tokens that report deletions, the automatic
 ``myContacts`` membership, 409 on a duplicate group name, and the refusal to
@@ -18,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 ALLOWED_SYSTEM_GROUPS = ("myContacts", "starred")
 DEPRECATED_SYSTEM_GROUPS = ("friends", "family", "coworkers")
@@ -75,6 +76,11 @@ class StoredPerson:
         }
 
 
+# Shared by every reset, so a sync token the worker kept from before a reset
+# still lists everything changed since, as Google's would.
+_CHANGE_SEQUENCE = itertools.count(1)
+
+
 @dataclass
 class Fault:
     """A failure to inject into the next matching call(s)."""
@@ -99,6 +105,41 @@ class ConnectionsListing:
 
 
 @dataclass
+class FakeImmich:
+    """The fake Immich server's people, keyed by id."""
+
+    people: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def person(self, person_id: str) -> dict[str, Any]:
+        person = self.people.get(person_id)
+        if person is None:
+            raise HTTPException(
+                status_code=404, detail="Not found or no person.read access"
+            )
+        return person
+
+    def store_person(self, fields: dict[str, Any]) -> dict[str, Any]:
+        person_id = str(uuid.uuid4())
+        person = {
+            "id": person_id,
+            "name": "",
+            "birthDate": None,
+            "thumbnailPath": f"/upload/thumbs/{person_id}.jpeg",
+            "isHidden": False,
+            **fields,
+        }
+        self.people[person_id] = person
+        return person
+
+
+# A 1x1 transparent PNG, served as every Immich person's thumbnail.
+_THUMBNAIL = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082"
+)
+
+
+@dataclass
 class FakeGoogle:
     """All of the fake account's state."""
 
@@ -107,7 +148,6 @@ class FakeGoogle:
     faults: list[Fault] = field(default_factory=list)
     calls: list[dict[str, Any]] = field(default_factory=list)
     listings: dict[str, ConnectionsListing] = field(default_factory=dict)
-    _seq: itertools.count = field(default_factory=lambda: itertools.count(1))
 
     def __post_init__(self) -> None:
         for group_id, label in _SYSTEM_GROUP_LABELS.items():
@@ -121,7 +161,7 @@ class FakeGoogle:
             }
 
     def next_seq(self) -> int:
-        return next(self._seq)
+        return next(_CHANGE_SEQUENCE)
 
     def take_fault(self, operation: str) -> Fault | None:
         for fault in self.faults:
@@ -230,6 +270,7 @@ def _new_etag() -> str:
 
 
 state = FakeGoogle()
+immich = FakeImmich()
 app = FastAPI(title="fake-integrations")
 
 
@@ -484,13 +525,66 @@ async def delete_contact_group(request: Request, group_id: str) -> dict[str, Any
     return {}
 
 
+# --- Immich -----------------------------------------------------------------
+
+
+def _require_api_key(request: Request) -> None:
+    if not request.headers.get("x-api-key"):
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+
+@app.get("/api/server/about")
+async def immich_server_about(request: Request) -> dict[str, Any]:
+    _require_api_key(request)
+    return {"version": "v1.135.0", "licensed": False}
+
+
+@app.get("/api/people")
+async def immich_list_people(
+    request: Request, page: int = 1, size: int = 500, withHidden: bool = False
+) -> dict[str, Any]:
+    _require_api_key(request)
+    people = [p for p in immich.people.values() if withHidden or not p["isHidden"]]
+    start = (page - 1) * size
+    return {
+        "people": people[start : start + size],
+        "total": len(people),
+        "hidden": sum(1 for p in immich.people.values() if p["isHidden"]),
+        "hasNextPage": start + size < len(people),
+    }
+
+
+@app.get("/api/people/{person_id}")
+async def immich_get_person(request: Request, person_id: str) -> dict[str, Any]:
+    _require_api_key(request)
+    return immich.person(person_id)
+
+
+@app.put("/api/people/{person_id}")
+async def immich_update_person(request: Request, person_id: str) -> dict[str, Any]:
+    _require_api_key(request)
+    body = await request.json()
+    _record(request, "immich.people.update", body=body)
+    person = immich.person(person_id)
+    person.update(body)
+    return person
+
+
+@app.get("/api/people/{person_id}/thumbnail")
+async def immich_person_thumbnail(request: Request, person_id: str) -> Response:
+    _require_api_key(request)
+    immich.person(person_id)
+    return Response(content=_THUMBNAIL, media_type="image/png")
+
+
 # --- Test control -----------------------------------------------------------
 
 
 @app.post("/__control/reset")
 async def reset() -> dict[str, str]:
-    global state
+    global immich, state
     state = FakeGoogle()
+    immich = FakeImmich()
     return {"status": "reset"}
 
 
@@ -527,6 +621,32 @@ async def control_restore_person(person_id: str) -> dict[str, Any]:
 @app.get("/__control/google/groups")
 async def control_list_groups() -> list[dict[str, Any]]:
     return list(state.groups.values())
+
+
+@app.get("/__control/immich/people")
+async def control_list_immich_people() -> list[dict[str, Any]]:
+    return list(immich.people.values())
+
+
+@app.post("/__control/immich/people")
+async def control_seed_immich_person(request: Request) -> dict[str, Any]:
+    return immich.store_person(await request.json())
+
+
+@app.patch("/__control/immich/people/{person_id}")
+async def control_edit_immich_person(
+    request: Request, person_id: str
+) -> dict[str, Any]:
+    person = immich.person(person_id)
+    person.update(await request.json())
+    return person
+
+
+@app.delete("/__control/immich/people/{person_id}")
+async def control_delete_immich_person(person_id: str) -> dict[str, str]:
+    immich.person(person_id)
+    del immich.people[person_id]
+    return {"status": "deleted"}
 
 
 @app.post("/__control/faults")

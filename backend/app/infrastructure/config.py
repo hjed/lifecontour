@@ -167,6 +167,14 @@ class Settings(BaseSettings):
         "- set ENABLE_TEST_IMPORT_ISSUES=true only in test/CI environments for "
         "E2E review testing.",
     )
+    enable_test_integration_seeding: bool = Field(
+        default=False,
+        description="Enable the POST /api/integrations/google/contacts/"
+        "test-connect test endpoint, which connects a Google account without "
+        "OAuth so the E2E stack can sync against a fake People API. Disabled "
+        "by default - set ENABLE_TEST_INTEGRATION_SEEDING=true only in "
+        "test/CI environments.",
+    )
     enable_test_daily_summary_stub: bool = Field(
         default=False,
         description="Answer daily summary generation with a fixed stub response "
@@ -391,6 +399,10 @@ class Settings(BaseSettings):
             ("ENABLE_TEST_REVIEW_ITEMS", self.enable_test_review_items),
             ("ENABLE_TEST_DAILY_SUMMARY_STUB", self.enable_test_daily_summary_stub),
             ("ENABLE_TEST_IMPORT_ISSUES", self.enable_test_import_issues),
+            (
+                "ENABLE_TEST_INTEGRATION_SEEDING",
+                self.enable_test_integration_seeding,
+            ),
         )
         return [name for name, enabled in switches if enabled]
 

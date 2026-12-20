@@ -431,6 +431,7 @@ async def _authenticated_client_context(
     from dishka.integrations.fastapi import FastapiProvider
     from httpx import ASGITransport, AsyncClient
 
+    from app.infrastructure.auth.google_token_service import GoogleTokenService
     from app.infrastructure.auth.models import SessionUser
     from app.infrastructure.auth.oauth_service import OAuthService
     from app.infrastructure.config import Settings
@@ -478,6 +479,14 @@ async def _authenticated_client_context(
         def get_oauth_service(self, settings: Settings) -> OAuthService:
             """Get OAuth service instance for request scope."""
             return OAuthService(settings)
+
+        @provide(scope=Scope.REQUEST)
+        def get_google_token_service(
+            self, connection: AsyncConnection, settings: Settings
+        ) -> GoogleTokenService:
+            return GoogleTokenService(
+                connection=connection, encryption_key=settings.google_encryption_key
+            )
 
         @provide(scope=Scope.APP)
         def get_search_service(self) -> SearchService:

@@ -534,17 +534,28 @@ real page, and pin the backend branch with unit and integration tests.
 
 ### Fake Integrations in E2E
 
-The e2e stack runs the real Google worker against a fake People API, so a spec can drive a contact
-through a full sync and see what the worker sent. The fake is the `fake-integrations` compose
-service (`docker/fake-integrations/app.py`, `test` profile only). `.env.test` sets
-`GOOGLE_PEOPLE_API_ENDPOINT` to it, and `GoogleAPIClient` uses that base URL for People calls only:
-calendar calls still go to Google, which no e2e spec makes.
+The e2e stack runs the real Google and Immich workers against fakes, so a spec can drive a contact
+through a full sync and see what the workers sent. Both fakes are one compose service,
+`fake-integrations` (`docker/fake-integrations/app.py`, `test` profile only).
 
-It serves the People calls the worker makes: `connections.list` with sync tokens that report
-deletions, get, `createContact`, `updateContact` (with the etag precondition), `deleteContact`, and
-contact groups, including the system groups. It applies the Google rules that sync correctness
-depends on: a 409 for a duplicate group name, and a 400 for a membership of a deprecated system
-group (`family`, `friends`, `coworkers`).
+- **Google.** `.env.test` sets `GOOGLE_PEOPLE_API_ENDPOINT` to the fake, and `GoogleAPIClient` uses
+  that base URL for People calls only: calendar calls still go to Google, and no e2e spec makes them.
+  There is no OAuth to complete, so `POST /api/integrations/google/contacts/test-connect` connects an
+  account directly. It is gated by `ENABLE_TEST_INTEGRATION_SEEDING`, and stores a token that never
+  needs refreshing.
+- **Immich.** The real `POST /api/integrations/immich/connect` is pointed at
+  `http://fake-integrations:8000`, which serves `server/about` and the people API.
+
+The People fake serves the calls the worker makes:
+
+- `connections.list`, with sync tokens that report deletions;
+- get, `createContact`, `updateContact` (with the etag precondition) and `deleteContact`;
+- contact groups, including the system groups.
+
+It applies the Google rules that sync correctness depends on: a 409 for a duplicate group name, and
+a 400 for a membership of a deprecated system group (`family`, `friends`, `coworkers`). Its change
+counter survives a reset, so a sync token the worker kept from an earlier test still lists every
+later change.
 
 A paged `connections.list` is fixed when its first page is served: later pages read the same people
 in the same order, and its sync token marks that moment, so a person edited mid-pull comes back on
@@ -552,18 +563,33 @@ the next incremental list. The fake's own tests live in `docker/fake-integration
 them with `uv run --no-project --with-requirements requirements-dev.txt pytest` from that
 directory (CI job `Fake Integrations Tests`).
 
-Specs use the test-only routes under `/__control` on the published port (`FAKE_INTEGRATIONS_PORT`,
-derived per workspace by `scripts/workspace_env.py`):
+Specs use `tests/e2e/utils/fake-integrations.ts`, which wraps the test-only routes under
+`/__control`. They are on the published port, `FAKE_INTEGRATIONS_PORT`, which
+`scripts/workspace_env.py` derives per workspace.
 
 | Route | Use |
 |---|---|
-| `POST /__control/reset` | Empty the fake; call it in `beforeEach` |
+| `POST /__control/reset` | Empty both fakes; call it in `beforeEach` |
 | `GET` / `POST /__control/google/people` | Read every person, deleted ones included, or seed one as if made in Google |
 | `PATCH /__control/google/people/{id}` | Edit a person as if in Google |
 | `POST /__control/google/people/{id}/restore` | Bring a deleted person back |
 | `GET /__control/google/groups` | Read the contact groups |
+| `GET` / `POST /__control/immich/people`, `PATCH` / `DELETE .../{id}` | Read, seed, edit or remove Immich people |
 | `POST /__control/faults` | Fail the next `count` calls of an `operation` (`people.createContact`, `people.updateContact`, `people.deleteContact`), before or after storing the change |
-| `GET /__control/calls` | Every call the worker made, in order |
+| `GET /__control/calls` | Every call the workers made, in order |
+
+Rules for sync specs (`contacts-sync-*.spec.ts`):
+
+- **Firefox only.** They drive the API and the workers, not a layout, so the `Mobile Chrome` project
+  ignores them (`playwright.config.ts`).
+- **Own the account for the test.** Reset the fakes, clear the user's contacts, and connect in
+  `beforeEach`. Disconnect in `afterEach`, so no other spec pushes to the fake.
+- **A finished sync job is not a finished sync.** The worker hands pulled contacts to the backend as
+  events. `runGoogleSync` therefore waits for the `inbound-processor` group to settle before it
+  returns. An Immich people sync's job is only finalised by the worker's five-minute
+  reconciliation cron, so poll for the state you expect, then call `waitForInboundApplied`: the
+  worker commits each link with its outbox event, so that applies the event too.
+- **Assert per contact, by its unique name,** never by global counts.
 
 Changes to `app.py` need `docker compose ... up --build`.
 

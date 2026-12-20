@@ -8,6 +8,9 @@ import type {
 /** The consumer group that marks daily summaries stale. */
 export const SUMMARY_INVALIDATION_GROUP = 'summary-invalidation';
 
+/** The consumer group that applies contacts the integration workers pull. */
+export const INBOUND_PROCESSOR_GROUP = 'inbound-processor';
+
 /** What still stands between a committed write and one consumer group. */
 interface EventBacklog {
   unrelayed: number;

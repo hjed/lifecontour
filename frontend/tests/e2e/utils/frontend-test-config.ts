@@ -37,6 +37,9 @@ export const OAUTH_UI_TEST_PORT = workspaceEnv.OAUTH_UI_TEST_PORT || '3002';
 export const DB_TEST_PORT = workspaceEnv.DB_TEST_PORT || '5433';
 export const MEILI_TEST_PORT = workspaceEnv.MEILI_TEST_PORT || '7701';
 export const CONTAINER_PREFIX = workspaceEnv.CONTAINER_PREFIX || 'pms';
+export const FAKE_INTEGRATIONS_TEST_URL = `http://localhost:${
+  workspaceEnv.FAKE_INTEGRATIONS_TEST_PORT || '8090'
+}`;
 
 export const FRONTEND_TEST_URL =
   process.env.PLAYWRIGHT_FRONTEND_URL ??
