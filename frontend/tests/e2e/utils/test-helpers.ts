@@ -1325,3 +1325,36 @@ export async function waitForContactSearchIndexing(
     intervals: [1_000, 1_000, 2_000, 2_000, 5_000],
   });
 }
+
+/**
+ * Wait until a journal search for `searchTerm` returns every one of
+ * `expectedTitles`.
+ *
+ * The search endpoint answers straight from MeiliSearch, which still holds
+ * journals that earlier tests deleted until their removal is indexed. Waiting
+ * for "any hit" can pass on those, leaving this test to search before its own
+ * journals are indexed, so wait for its own (uniquely suffixed) titles.
+ */
+export async function waitForJournalSearchIndexing(
+  page: Page,
+  searchTerm: string,
+  expectedTitles: string[],
+  timeoutMs: number = 30_000
+): Promise<void> {
+  await expect(async () => {
+    const res = await page.request.get(
+      `/api/journals/search?q=${encodeURIComponent(searchTerm)}&limit=100`
+    );
+    expect(res.ok()).toBe(true);
+
+    const data = await res.json();
+    const titles = (
+      (data.data as Array<{ attributes?: { title?: string } }>) ?? []
+    ).map(j => j.attributes?.title ?? '');
+
+    expect(titles).toEqual(expect.arrayContaining(expectedTitles));
+  }).toPass({
+    timeout: timeoutMs,
+    intervals: [1_000, 1_000, 2_000, 2_000, 5_000],
+  });
+}
