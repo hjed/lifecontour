@@ -206,7 +206,8 @@ export interface HomeDashboardTask {
   text: string;
   /**
    * The journal it is due in, or `null` for a task on a list with a due date
-   * or none. The row's *Due in* link; its chip reads the placed day instead.
+   * or none, and for a task its list's journal surfaced. The row's *Due in*
+   * link; its chip reads the placed day instead.
    */
   due_journal: HomeDashboardTaskJournal | null;
   /**
@@ -227,9 +228,9 @@ export interface HomeDashboardTask {
   /**
    * The journal that put this **undated** list task on the card: the one its
    * list is associated with, while that journal is coming up or under way.
-   * `null` for every other task. Optional only until the server sends it.
+   * `null` for every other task.
    */
-  surfacing_journal?: HomeDashboardTaskJournal | null;
+  surfacing_journal: HomeDashboardTaskJournal | null;
 }
 
 /** A task the card draws inside its list's row rather than on a row of its own. */

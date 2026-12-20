@@ -177,6 +177,7 @@ const A_TASK: HomeDashboardTask = {
   icon: null,
   task_list: null,
   overdue: false,
+  surfacing_journal: null,
 };
 
 function populatedDashboard(): HomeDashboardResponse {
@@ -924,6 +925,7 @@ describe('HomePage — the dashboard shell', () => {
       icon: null,
       task_list: null,
       overdue: false,
+      surfacing_journal: null,
     };
 
     function respondWithTasks() {

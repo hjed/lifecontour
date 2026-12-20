@@ -5418,16 +5418,56 @@ record. About 300 production lines across the two, the rest tests and docs.
 - *Phase 9:* make `surfacing_journal` required (`| null`) on `HomeDashboardTask` once the dashboard sends it,
   and convert the injected E2E above to real data (its route already tolerates the server sending the rows).
 
-#### Phase 9: Dashboard payload and upcoming tasks
+#### Phase 9: Dashboard payload and upcoming tasks ✅ DONE
 
 **Prerequisites:** Phase 7, Phase 8.
-**Estimated diff:** ~120 production → **~1,100 tracked** · one capability on REST and MCP together
+**Estimated diff:** ~120 production → **~1,100 tracked** · one capability on REST and MCP together ·
+planned as a three-PR stack (≈ 385 / 505 / 190 buffered) · **Actual:** fields 430 lines (151 production,
+279 tests); read 547 (129 production, 411 tests, 7 docs); frontend and this record in the third.
 
 **Acceptance Criteria:**
 
-- [ ] Individual tasks marked with list and surfacing journal.
-- [ ] E2E: next week's journal shows its list as one row.
-- [ ] The REST endpoint and the MCP tool ship together, each with its own rejection and second-user isolation tests.
+- [x] Individual tasks marked with list and surfacing journal.
+- [x] E2E: next week's journal shows its list as one row.
+- [x] The REST endpoint and the MCP tool ship together, each with its own rejection and second-user isolation tests.
+
+**Delivered:**
+- **Fields first (always null):** `surfacing_journal` on `GET /api/tasks/upcoming` (`UpcomingTaskAttributes`,
+  only on that listing), MCP `list_upcoming_tasks` (`UpcomingTaskMCP`) and the dashboard row
+  (`DashboardTask` / `DashboardTaskSchema`). A surfaced dashboard row sends `due_journal: null`, so the
+  section's "never a cancelled due journal" rule holds. `DailySummaryInputAssembler` leaves surfaced
+  tasks out of today's briefing until Phase 10.
+- **The read:** `find_upcoming_tasks` also admits a not-done list task with no `due_date` on an
+  unarchived, owner-scoped list whose associated journal overlaps the window (no overdue look back).
+  `TaskReadService._assemble` reads lists before journals and, with `surface_through_lists=True` (the
+  upcoming read only), adds each list's `associated_journal_id` to the one journal batch and passes
+  `list_journal`. The statement count is unchanged (8 with lists).
+- **Frontend:** `HomeDashboardTask.surfacing_journal` is required (`| null`); the Phase 8 E2E is real
+  data with a journal six days out and no injecting route.
+
+**Tests:** unit — `test_task_read_serialisation.py::TestTheSurfacingJournal`,
+`test_task_tools_schema.py::TestTheSurfacingJournalIsOnlyOnTheUpcomingAnswer`,
+`test_upcoming_task_mcp.py`, `test_tasks_section.py::TestASurfacedTasksRow`,
+`test_home_dashboard_serialisation.py` (key set, marker), `test_daily_summary_input_assembler.py`
+(surfaced task left out); integration — `test_task_upcoming_listing_integration.py`
+(`TestSurfacedListTasksAreFetched`: window edges, under way, ended, archived, finished, cancelled due
+journal outside the window, second user; the end-to-end marker; only the upcoming read marks; the
+statement count with associated lists), `test_task_endpoints.py::TestUpcomingTasksNameTheJournalThatSurfacedThem`,
+`test_task_tools_mcp.py::TestListUpcomingTasksNamesTheJournalThatSurfacedThem`,
+`test_home_dashboard_tasks.py::TestAListSurfacedByItsJournal` (each with a second user). The existing
+`days_ahead` rejection tests cover both surfaces. E2E — `home-dashboard.spec.ts` › *draws a list
+associated with next week's journal as one row…* on Firefox and Mobile Chrome.
+
+**Decisions:**
+- **The marker is only on the upcoming shapes**, never on `to_task_read_resource` / `task_read_mcp`,
+  which also serve list pages.
+- **The statement over-fetches one rare case** — an undated list task whose live due journal is beyond
+  the window — and the selection drops it, rather than SQL deriving cancellation too.
+- **Fields landed before data**, so no layer showed undated tasks unexplained.
+
+**Notes for later phases:**
+- *Phase 10:* drop the briefing's filter in `DailySummaryInputAssembler._upcoming_tasks_for` when the
+  prompt can mention a list (its text says undated list tasks are absent and words every task "Due …").
 
 #### Phase 10: Daily summary and association
 
