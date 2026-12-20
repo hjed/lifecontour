@@ -1014,6 +1014,34 @@ class TaskReadResource(BaseModel):
     links: JsonApiLinks | None = Field(default=None, description="Resource links")
 
 
+class UpcomingTaskAttributes(TaskReadAttributes):
+    """A task as the upcoming listing returns it: the read shape, plus what surfaced it.
+
+    ``surfacing_journal`` exists only here. On a list page or the single read a
+    list's journal may be months away, where naming it would read as if it put
+    the task on the dashboard.
+    """
+
+    surfacing_journal: TaskJournalRefSchema | None = Field(
+        ...,
+        description=(
+            "The journal that put this undated list task in the window: the one "
+            "its list is associated with, while that journal is coming up or "
+            "under way. The task is placed on that journal's first day, or today "
+            "once it has started. Null for every task with a date of its own."
+        ),
+    )
+
+
+class UpcomingTaskResource(BaseModel):
+    """A task resource inside the upcoming listing."""
+
+    type: str = Field(default=TASK_RESOURCE_TYPE, description=RESOURCE_TYPE_DESC)
+    id: str = Field(..., description="Task ID")
+    attributes: UpcomingTaskAttributes = Field(..., description="Task attributes")
+    links: JsonApiLinks | None = Field(default=None, description="Resource links")
+
+
 class JournalTaskResource(BaseModel):
     """A task resource inside a journal's listing."""
 
@@ -1156,6 +1184,21 @@ def _journal_task_resource(
     )
 
 
+def _upcoming_task_resource(
+    model: TaskReadModel, base_url: str
+) -> UpcomingTaskResource:
+    """One row of the upcoming listing, naming the journal that surfaced it."""
+    task_id = persisted_task_id(model.task)
+    return UpcomingTaskResource(
+        id=str(task_id),
+        attributes=UpcomingTaskAttributes(
+            **_read_attributes(model),
+            surfacing_journal=optional_journal_ref(model.surfacing_journal),
+        ),
+        links=JsonApiLinks(self=task_self_link(task_id, base_url)),
+    )
+
+
 class UpcomingWindowSchema(BaseModel):
     """The span a listing covers, in the acting user's timezone.
 
@@ -1205,14 +1248,14 @@ class UpcomingTasksMeta(BaseModel):
 class UpcomingTasksResponse(BaseModel):
     """Response model for the upcoming-window listing.
 
-    ``data`` holds the same ``TaskReadResource`` the single read returns, so a
+    ``data`` holds the single read's attributes plus ``surfacing_journal``, so a
     client renders a dashboard row with the renderer it already has. There is
     no ``link_roles`` here and deliberately so: that field answers "how is this
     task linked to the journal being listed", and this listing is about a
     window, in which the question has no meaning.
     """
 
-    data: list[TaskReadResource] = Field(
+    data: list[UpcomingTaskResource] = Field(
         ..., description="The tasks due in the window, soonest first"
     )
     meta: UpcomingTasksMeta = Field(..., description="The window and its total")
@@ -1236,7 +1279,7 @@ def to_upcoming_tasks_response(
         in ``meta``.
     """
     return UpcomingTasksResponse(
-        data=[to_task_read_resource(model, base_url) for model in upcoming.tasks],
+        data=[_upcoming_task_resource(model, base_url) for model in upcoming.tasks],
         meta=UpcomingTasksMeta(
             window=UpcomingWindowSchema(
                 start_date=upcoming.window.first_day,

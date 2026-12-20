@@ -50,7 +50,11 @@ from app.mcp.domains.tasks.placement import (
     OnList,
     resolve_create_placement,
 )
-from app.mcp.domains.tasks.read_models import task_mcp_fields, task_read_mcp
+from app.mcp.domains.tasks.read_models import (
+    task_mcp_fields,
+    task_read_mcp,
+    upcoming_task_mcp,
+)
 from app.mcp.domains.tasks.schemas import (
     GroupedTaskMCP,
     JournalTasksResponse,
@@ -1112,7 +1116,7 @@ def _upcoming(upcoming: UpcomingTasks) -> UpcomingTasksResponse:
             days_ahead=upcoming.window.days_ahead,
         ),
         total=upcoming.total,
-        tasks=[task_read_mcp(model) for model in upcoming.tasks],
+        tasks=[upcoming_task_mcp(model) for model in upcoming.tasks],
     )
 
 

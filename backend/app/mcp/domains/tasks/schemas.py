@@ -199,12 +199,24 @@ class UpcomingWindowMCP(BaseModel):
     days_ahead: int
 
 
+class UpcomingTaskMCP(TaskReadMCP):
+    """A task as ``list_upcoming_tasks`` answers: the read answer, plus what surfaced it."""
+
+    surfacing_journal: TaskJournalRefMCP | None = Field(
+        description=(
+            "The journal that put this undated list task in the window: the one "
+            "its list is associated with, while that journal is coming up or "
+            "under way. Null for every task with a date of its own."
+        )
+    )
+
+
 class UpcomingTasksResponse(BaseModel):
     """Not-done tasks due within the window."""
 
     window: UpcomingWindowMCP
     total: int
-    tasks: list[TaskReadMCP]
+    tasks: list[UpcomingTaskMCP]
 
 
 class TaskHistoryEntryMCP(BaseModel):

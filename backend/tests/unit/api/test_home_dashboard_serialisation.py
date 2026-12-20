@@ -193,6 +193,7 @@ def task_row(
     icon: TaskIcon | None = None,
     task_list: TaskListRef | None = None,
     overdue: bool = False,
+    surfacing_journal: TaskJournalRef | None = None,
 ) -> DashboardTask:
     """One row as the tasks projection produces it, ready for the wire."""
     return DashboardTask(
@@ -202,6 +203,7 @@ def task_row(
         icon=icon,
         task_list=task_list,
         overdue=overdue,
+        surfacing_journal=surfacing_journal,
         due_journal=TaskJournalRef(
             id=900 + task_id,
             title=title,
@@ -954,7 +956,39 @@ class TestTheTasksSection:
             "icon",
             "task_list",
             "overdue",
+            "surfacing_journal",
         }
+
+    def test_a_surfaced_row_names_the_journal_that_surfaced_it(self) -> None:
+        trip = TaskJournalRef(
+            id=990,
+            title="Hut trip",
+            date=ANCHOR + datetime.timedelta(days=6),
+            last_day=ANCHOR + datetime.timedelta(days=7),
+            cancelled=False,
+        )
+        document = to_home_dashboard_response(
+            dashboard(
+                tasks=DashboardSection.ready(
+                    tasks(task_row(12, days_away=6, surfacing_journal=trip))
+                )
+            )
+        ).model_dump(mode="json")
+
+        (row,) = self.payload_of(document)["tasks"]
+        assert row["surfacing_journal"] == {
+            "id": 990,
+            "title": "Hut trip",
+            "date": "2026-08-06",
+        }
+
+    def test_a_row_nothing_surfaced_sends_null(self) -> None:
+        document = to_home_dashboard_response(
+            dashboard(tasks=DashboardSection.ready(tasks(task_row(12, days_away=1))))
+        ).model_dump(mode="json")
+
+        (row,) = self.payload_of(document)["tasks"]
+        assert row["surfacing_journal"] is None
 
     def test_a_row_carries_its_flag_icon_list_and_overdue(self) -> None:
         document = to_home_dashboard_response(

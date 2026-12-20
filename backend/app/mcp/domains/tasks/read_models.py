@@ -13,6 +13,7 @@ from app.mcp.domains.tasks.schemas import (
     TaskListRefMCP,
     TaskMCP,
     TaskReadMCP,
+    UpcomingTaskMCP,
 )
 
 
@@ -103,4 +104,16 @@ def task_read_mcp(model: TaskReadModel) -> TaskReadMCP:
         lapse_reason=model.lapse_reason,
         task_list=_list_ref(model.task_list),
         overdue=model.overdue,
+    )
+
+
+def upcoming_task_mcp(model: TaskReadModel) -> UpcomingTaskMCP:
+    """A task as ``list_upcoming_tasks`` returns it, naming what surfaced it.
+
+    Only this answer carries ``surfacing_journal``: on a list or a task read a
+    list's journal months away would look as if it surfaced the task.
+    """
+    return UpcomingTaskMCP(
+        **task_read_mcp(model).model_dump(),
+        surfacing_journal=optional_journal_ref(model.surfacing_journal),
     )

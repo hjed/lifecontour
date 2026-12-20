@@ -35,6 +35,7 @@ their guards are exclusive, so no task can appear in two sections of one prompt.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
@@ -300,7 +301,10 @@ class DailySummaryInputAssembler:
         **List tasks included.** Today's briefing follows the Tasks card's
         rules, so it takes the card's answer whole: dated list tasks in the
         window, overdue ones for seven days (first, oldest first), and no
-        undated backlog or archived list.
+        undated backlog or archived list. **Less the tasks a list's journal
+        surfaces:** the prompt words every task as due on a date, which a
+        surfaced task is not, so they are left out until the briefing can
+        mention a list.
 
         ``None`` for any other day, and distinct from an empty answer: a past
         day was never asked, while a today with nothing due is a fact about the
@@ -327,11 +331,17 @@ class DailySummaryInputAssembler:
             return None
         if self._task_read_service is None:
             return None
-        return await self._task_read_service.read_models_for_upcoming_window(
+        upcoming = await self._task_read_service.read_models_for_upcoming_window(
             user_id,
             days_ahead=DEFAULT_UPCOMING_DAYS_AHEAD,
             now=now,
             timezone=tz,
+        )
+        return replace(
+            upcoming,
+            tasks=tuple(
+                model for model in upcoming.tasks if model.surfacing_journal is None
+            ),
         )
 
     async def _upcoming_dates_for(

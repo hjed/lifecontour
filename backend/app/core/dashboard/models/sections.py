@@ -187,7 +187,8 @@ class DashboardTask:
     invites a surface to branch on it.
 
     ``task_list`` and ``overdue`` are what a list task's row adds: the list it
-    names and links, and the overdue marker.
+    names and links, and the overdue marker. ``surfacing_journal`` marks an
+    undated list task its list's journal put on the card.
 
     The field types it keeps are the tasks domain's own ``TaskJournalRef``,
     ``TaskListRef`` and ``TaskContactRef``, reused rather than re-declared:
@@ -200,9 +201,10 @@ class DashboardTask:
         due_journal: The journal it is due in — id and title for the link
             (**W26**), and the date **already resolved in the acting user's
             timezone** — or ``None`` for a list task dated by its own due
-            date. ``cancelled`` on it is always false here: a cancelled due
-            journal lapses a journal-only task and leaves a list task undated,
-            and neither is in this section.
+            date, and for a surfaced task. ``cancelled`` on it is always false
+            here: a cancelled due journal lapses a journal-only task and
+            leaves a list task undated, which reaches this section only when
+            its list's journal surfaces it, and then without that journal.
         days_away: How many days from the window's first day the task is
             placed — its date, or today for one whose due journal is under
             way — ``0`` meaning today and negative for an overdue task. The
@@ -216,6 +218,9 @@ class DashboardTask:
             ``None`` for a journal-only task
         overdue: Whether a list task is past its date; overdue rows lead the
             section
+        surfacing_journal: The journal its list is associated with, when that
+            journal put this undated task in the window; the card draws such
+            tasks in one row per list. ``None`` for any task with a date.
         contacts: The people the task references, in link order (**W27**)
     """
 
@@ -227,6 +232,7 @@ class DashboardTask:
     icon: TaskIcon | None
     task_list: TaskListRef | None
     overdue: bool
+    surfacing_journal: TaskJournalRef | None
     contacts: tuple[TaskContactRef, ...] = ()
 
 

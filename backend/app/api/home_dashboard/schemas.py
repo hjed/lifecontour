@@ -37,7 +37,7 @@ from datetime import time as time_type
 from typing import Literal
 
 from core_shared.models.contacts.important_date_types import ImportantDateType
-from core_shared.models.tasks import TaskIcon
+from core_shared.models.tasks import TaskIcon, TaskJournalRef
 from pydantic import BaseModel, Field
 
 from app.api.common.schemas import JsonApiLinks
@@ -341,7 +341,7 @@ class DashboardTaskContactSchema(BaseModel):
 
 
 class DashboardTaskJournalSchema(BaseModel):
-    """The journal a task is due in, as the row's link renders it (**W26**)."""
+    """A journal a row links to: where a task is due (**W26**), or what surfaced it."""
 
     id: int = Field(..., description="The journal, for linking to it")
     title: str = Field(..., description="Its title, which is the link's text")
@@ -420,6 +420,15 @@ class DashboardTaskSchema(BaseModel):
         description=(
             "Whether a task on a list is past its date. Always false for a "
             "journal-only task, which lapses instead."
+        ),
+    )
+    surfacing_journal: DashboardTaskJournalSchema | None = Field(
+        ...,
+        description=(
+            "The journal that put this undated list task on the card: the one "
+            "its list is associated with, while that journal is coming up or "
+            "under way. The card draws a list's surfaced tasks as one row. Null "
+            "for every task with a date of its own."
         ),
     )
 
@@ -717,6 +726,15 @@ def _agenda(data: AgendaSectionData) -> AgendaSectionSchema:
     )
 
 
+def _dashboard_task_journal(
+    ref: TaskJournalRef | None,
+) -> DashboardTaskJournalSchema | None:
+    """A row's journal as its link renders it, or null."""
+    if ref is None:
+        return None
+    return DashboardTaskJournalSchema(id=ref.id, title=ref.title, date=ref.date)
+
+
 def _dashboard_task(task: DashboardTask) -> DashboardTaskSchema:
     """One task on the wire — a transcription, deciding nothing.
 
@@ -729,20 +747,13 @@ def _dashboard_task(task: DashboardTask) -> DashboardTaskSchema:
     return DashboardTaskSchema(
         task_id=task.task_id,
         text=task.text,
-        due_journal=(
-            None
-            if task.due_journal is None
-            else DashboardTaskJournalSchema(
-                id=task.due_journal.id,
-                title=task.due_journal.title,
-                date=task.due_journal.date,
-            )
-        ),
+        due_journal=_dashboard_task_journal(task.due_journal),
         days_away=task.days_away,
         flagged=task.flagged,
         icon=task.icon,
         task_list=task_list_ref_schema(task.task_list),
         overdue=task.overdue,
+        surfacing_journal=_dashboard_task_journal(task.surfacing_journal),
         contacts=[
             DashboardTaskContactSchema(
                 contact_id=contact.id,
