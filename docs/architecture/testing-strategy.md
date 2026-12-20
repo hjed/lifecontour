@@ -562,7 +562,7 @@ derived per workspace by `scripts/workspace_env.py`):
 | `PATCH /__control/google/people/{id}` | Edit a person as if in Google |
 | `POST /__control/google/people/{id}/restore` | Bring a deleted person back |
 | `GET /__control/google/groups` | Read the contact groups |
-| `POST /__control/faults` | Fail the next `count` calls of an `operation`, before or after storing the change |
+| `POST /__control/faults` | Fail the next `count` calls of an `operation` (`people.createContact`, `people.updateContact`, `people.deleteContact`), before or after storing the change |
 | `GET /__control/calls` | Every call the worker made, in order |
 
 Changes to `app.py` need `docker compose ... up --build`.

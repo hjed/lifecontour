@@ -130,6 +130,20 @@ class FakeGoogle:
                 return fault
         return None
 
+    def remove_group_memberships(self, group_resource_name: str) -> None:
+        for person in self.people.values():
+            memberships = person.fields.get("memberships", [])
+            kept = [
+                m
+                for m in memberships
+                if m.get("contactGroupMembership", {}).get("contactGroupResourceName")
+                != group_resource_name
+            ]
+            if len(kept) != len(memberships):
+                person.fields["memberships"] = kept
+                person.etag = _new_etag()
+                person.change_seq = self.next_seq()
+
     def live_person(self, resource_name: str) -> StoredPerson:
         person = self.people.get(resource_name)
         if person is None or person.deleted:
@@ -143,7 +157,9 @@ class FakeGoogle:
     ) -> StoredPerson:
         self.check_memberships(fields.get("memberships", []))
         name = resource_name or f"{_PEOPLE_PREFIX}c{uuid.uuid4().int % 10**19}"
-        memberships = fields.get("memberships") or [_membership("myContacts")]
+        memberships = _normalise_memberships(
+            fields.get("memberships") or [_membership("myContacts")]
+        )
         person = StoredPerson(
             resource_name=name,
             fields={**_person_fields(fields), "memberships": memberships},
@@ -173,6 +189,23 @@ class FakeGoogle:
                     "badRequest",
                     f"Contact group {group} not found.",
                 )
+
+
+def _normalise_memberships(
+    memberships: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Fill in the output-only ``contactGroupId`` Google returns for a group
+    membership the client sent by resource name only."""
+    return [
+        _membership(
+            m["contactGroupMembership"]["contactGroupResourceName"].removeprefix(
+                _GROUP_PREFIX
+            )
+        )
+        if "contactGroupMembership" in m
+        else m
+        for m in memberships
+    ]
 
 
 def _membership(group_id: str) -> dict[str, Any]:
@@ -280,21 +313,38 @@ def _new_listing(sync_token: str | None) -> ConnectionsListing:
     )
 
 
+class _FaultWindow:
+    """Applies an armed fault for one call: before or after it stores."""
+
+    def __init__(self, operation: str) -> None:
+        self._operation = operation
+        self._fault = state.take_fault(operation)
+
+    def before_store(self) -> None:
+        self._raise_if("fail_before_store")
+
+    def after_store(self) -> None:
+        self._raise_if("fail_after_store")
+
+    def _raise_if(self, mode: str) -> None:
+        if self._fault is not None and self._fault.mode == mode:
+            raise GoogleError(
+                503,
+                "UNAVAILABLE",
+                "backendError",
+                f"Injected {mode} failure for {self._operation}.",
+            )
+
+
 @app.post("/v1/people:createContact")
 async def create_contact(request: Request) -> dict[str, Any]:
     _require_bearer(request)
     body = await request.json()
     _record(request, "people.createContact", body=body)
-    fault = state.take_fault("people.createContact")
-    if fault is not None and fault.mode == "fail_before_store":
-        raise GoogleError(
-            503, "UNAVAILABLE", "backendError", "Injected failure before create."
-        )
+    faults = _FaultWindow("people.createContact")
+    faults.before_store()
     person = state.store_person(body)
-    if fault is not None and fault.mode == "fail_after_store":
-        raise GoogleError(
-            503, "UNAVAILABLE", "backendError", "Injected failure after create."
-        )
+    faults.after_store()
     return person.as_json()
 
 
@@ -326,13 +376,18 @@ async def update_contact(
     fields = [name.strip() for name in updatePersonFields.split(",") if name.strip()]
     if "memberships" in fields:
         state.check_memberships(body.get("memberships", []))
+    faults = _FaultWindow("people.updateContact")
+    faults.before_store()
     for name in fields:
-        if name in body:
+        if name == "memberships":
+            person.fields[name] = _normalise_memberships(body.get(name, []))
+        elif name in body:
             person.fields[name] = body[name]
         else:
             person.fields.pop(name, None)
     person.etag = _new_etag()
     person.change_seq = state.next_seq()
+    faults.after_store()
     return person.as_json()
 
 
@@ -344,14 +399,18 @@ async def delete_contact(request: Request, person_action: str) -> dict[str, Any]
         raise HTTPException(status_code=404)
     _record(request, "people.deleteContact")
     person = state.live_person(_PEOPLE_PREFIX + person_id)
+    faults = _FaultWindow("people.deleteContact")
+    faults.before_store()
     person.deleted = True
     person.change_seq = state.next_seq()
+    faults.after_store()
     return {}
 
 
 @app.get("/v1/contactGroups")
 async def list_contact_groups(request: Request) -> dict[str, Any]:
     _require_bearer(request)
+    _record(request, "contactGroups.list")
     return {
         "contactGroups": list(state.groups.values()),
         "totalItems": len(state.groups),
@@ -361,6 +420,11 @@ async def list_contact_groups(request: Request) -> dict[str, Any]:
 @app.get("/v1/contactGroups/{group_id}")
 async def get_contact_group(request: Request, group_id: str) -> dict[str, Any]:
     _require_bearer(request)
+    _record(request, "contactGroups.get")
+    return _existing_group(group_id)
+
+
+def _existing_group(group_id: str) -> dict[str, Any]:
     group = state.groups.get(_GROUP_PREFIX + group_id)
     if group is None:
         raise GoogleError(
@@ -369,11 +433,7 @@ async def get_contact_group(request: Request, group_id: str) -> dict[str, Any]:
     return group
 
 
-@app.post("/v1/contactGroups")
-async def create_contact_group(request: Request) -> dict[str, Any]:
-    _require_bearer(request)
-    name = (await request.json())["contactGroup"]["name"]
-    _record(request, "contactGroups.create", name=name)
+def _ensure_group_name_free(name: str) -> None:
     if any(
         g["groupType"] == "USER_CONTACT_GROUP" and g["name"] == name
         for g in state.groups.values()
@@ -381,6 +441,14 @@ async def create_contact_group(request: Request) -> dict[str, Any]:
         raise GoogleError(
             409, "ALREADY_EXISTS", "duplicate", "Contact group name already exists."
         )
+
+
+@app.post("/v1/contactGroups")
+async def create_contact_group(request: Request) -> dict[str, Any]:
+    _require_bearer(request)
+    name = (await request.json())["contactGroup"]["name"]
+    _record(request, "contactGroups.create", name=name)
+    _ensure_group_name_free(name)
     resource_name = f"{_GROUP_PREFIX}{uuid.uuid4().hex[:16]}"
     group = {
         "resourceName": resource_name,
@@ -397,12 +465,11 @@ async def create_contact_group(request: Request) -> dict[str, Any]:
 @app.put("/v1/contactGroups/{group_id}")
 async def update_contact_group(request: Request, group_id: str) -> dict[str, Any]:
     _require_bearer(request)
-    group = state.groups.get(_GROUP_PREFIX + group_id)
-    if group is None:
-        raise GoogleError(
-            404, "NOT_FOUND", "notFound", "Requested entity was not found."
-        )
     name = (await request.json())["contactGroup"]["name"]
+    _record(request, "contactGroups.update", name=name)
+    group = _existing_group(group_id)
+    if name != group["name"]:
+        _ensure_group_name_free(name)
     group.update(name=name, formattedName=name, etag=_new_etag())
     return group
 
@@ -410,10 +477,10 @@ async def update_contact_group(request: Request, group_id: str) -> dict[str, Any
 @app.delete("/v1/contactGroups/{group_id}")
 async def delete_contact_group(request: Request, group_id: str) -> dict[str, Any]:
     _require_bearer(request)
-    if state.groups.pop(_GROUP_PREFIX + group_id, None) is None:
-        raise GoogleError(
-            404, "NOT_FOUND", "notFound", "Requested entity was not found."
-        )
+    _record(request, "contactGroups.delete")
+    resource_name = _existing_group(group_id)["resourceName"]
+    del state.groups[resource_name]
+    state.remove_group_memberships(resource_name)
     return {}
 
 
