@@ -130,6 +130,9 @@ jobs:
             e2e_infra:
               - 'docker/oauth-login-consent/**'
               - 'docker/oauth-provider/**'
+              - 'docker/fake-integrations/**'
+              - 'integration_workers/google/**'
+              - 'integration_workers/immich/**'
               - 'docker-compose.yml'
             # What goes into the published frontend image.
             frontend_image:

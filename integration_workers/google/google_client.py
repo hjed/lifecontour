@@ -138,6 +138,7 @@ class GoogleAPIClient:
         google_client_id: str,
         google_client_secret: str,
         user_id: str | int,
+        people_api_endpoint: str | None = None,
     ) -> None:
         """
         Initialize the Google Contacts API client.
@@ -148,12 +149,15 @@ class GoogleAPIClient:
             google_client_id: Google OAuth client ID
             google_client_secret: Google OAuth client secret
             user_id: User ID in the system
+            people_api_endpoint: Base URL serving the People API in place of
+                Google's, for tests against a fake. Calendar calls never use it.
         """
         self.auth_service = auth_service
         self.google_account_email = google_account_email
         self.google_client_id = google_client_id
         self.google_client_secret = google_client_secret
         self.user_id = user_id
+        self.people_api_endpoint = people_api_endpoint
         self._people_service: Any | None = None
         self._calendar_service: Any | None = None
 
@@ -183,8 +187,17 @@ class GoogleAPIClient:
         """Get or create Google People API service with authentication."""
         if self._people_service is None:
             credentials = await self._get_credentials()
+            client_options = (
+                {"api_endpoint": self.people_api_endpoint}
+                if self.people_api_endpoint
+                else None
+            )
             self._people_service = build(
-                "people", "v1", credentials=credentials, cache_discovery=False
+                "people",
+                "v1",
+                credentials=credentials,
+                cache_discovery=False,
+                client_options=client_options,
             )
             logger.info(
                 "Created Google People API service",

@@ -41,6 +41,7 @@ def get_workspace_env():
         "OAUTH_PUBLIC_TEST_PORT": str(4446 + port_offset),
         "OAUTH_ADMIN_TEST_PORT": str(4447 + port_offset),
         "OAUTH_UI_TEST_PORT": str(3002 + port_offset),
+        "FAKE_INTEGRATIONS_TEST_PORT": str(8090 + port_offset),
         "DB_PORT": str(5433 + port_offset),
         "MEILI_PORT": str(7701 + port_offset),
         "REDIS_PORT": str(6380 + port_offset),
@@ -49,6 +50,7 @@ def get_workspace_env():
         "OAUTH_PUBLIC_PORT": str(4446 + port_offset),
         "OAUTH_ADMIN_PORT": str(4447 + port_offset),
         "OAUTH_UI_PORT": str(3002 + port_offset),
+        "FAKE_INTEGRATIONS_PORT": str(8090 + port_offset),
     }
     return env
 
