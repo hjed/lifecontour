@@ -1115,28 +1115,40 @@ class OutboxEventProcessor:
 
     async def _lock_contact_link(
         self,
-        contact_id: int,
+        owner: PrimaryLink | SecondaryLink,
         integration_source: str,
         external_id: str,
         *,
         user_id: str,
     ) -> SyncMetadata:
-        """Lock a link, and refuse it unless it still names ``contact_id``.
+        """Lock a link, and refuse it unless it still makes ``owner`` the owner.
 
         The contact was found *through* this link, so a link that is gone or
         names another contact moved after that peek - a merge repointed it, or
-        the integration was unlinked. Retrying resolves it afresh; carrying on
-        would write the wrong contact, or re-create a link the user removed.
+        the integration was unlinked. A merge can also give the contact another
+        primary, after which this record may only fill. Retrying resolves it
+        afresh; carrying on would write the wrong contact, overwrite what the
+        merge kept, or re-create a link the user removed. No merge can move it
+        again under the contact's lock, which the caller holds.
         """
         link = await self.sync_metadata_repo.find_and_lock(
             integration_source=integration_source,
             external_id=external_id,
             user_id=user_id,
         )
-        if link is None or link.internal_id != contact_id:
+        if (
+            link is None
+            or link.internal_id != owner.contact_id
+            or owner
+            != await self.identity_resolver.resolve(
+                user_id=user_id,
+                integration_source=integration_source,
+                external_id=external_id,
+            )
+        ):
             raise OutboxEventProcessingError(
                 f"The {integration_source} link for {external_id} no longer "
-                f"names contact {contact_id}; retrying resolves it again"
+                f"answers as {owner}; retrying resolves it again"
             )
         return link
 
@@ -1174,9 +1186,9 @@ class OutboxEventProcessor:
 
         async def _fill(stored: Contact) -> Contact | None:
             nonlocal skip_reason, reference_data, skipped_addresses
-            if linked:
+            if isinstance(owner, SecondaryLink):
                 link = await self._lock_contact_link(
-                    owner.contact_id,
+                    owner,
                     integration_source,
                     external_id,
                     user_id=payload.user_id,
@@ -1340,7 +1352,7 @@ class OutboxEventProcessor:
             # Locks the link, second, under the contact's lock - which a merge
             # also needs before it can repoint the link, so it cannot move again.
             sync_metadata = await self._lock_contact_link(
-                contact_id, integration_source, external_id, user_id=payload.user_id
+                owner, integration_source, external_id, user_id=payload.user_id
             )
             locked_version = sync_metadata.version_hash
 
@@ -1433,7 +1445,7 @@ class OutboxEventProcessor:
             # point it back - nor, if another sync applied a newer version in
             # the gap, write this older event's state over its success.
             relocked = await self._lock_contact_link(
-                contact_id, integration_source, external_id, user_id=payload.user_id
+                owner, integration_source, external_id, user_id=payload.user_id
             )
             if relocked.version_hash != locked_version:
                 logger.info(
