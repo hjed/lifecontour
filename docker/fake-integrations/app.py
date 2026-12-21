@@ -19,9 +19,9 @@ import time
 import uuid
 import zlib
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 
 ALLOWED_SYSTEM_GROUPS = ("myContacts", "starred")
@@ -543,23 +543,31 @@ async def delete_contact_group(request: Request, group_id: str) -> dict[str, Any
 # --- Immich -----------------------------------------------------------------
 
 
+_IMMICH_AUTH_RESPONSES: dict[int | str, dict[str, Any]] = {
+    401: {"description": "No x-api-key header"}
+}
+
+
 def _require_api_key(request: Request) -> None:
     if not request.headers.get("x-api-key"):
         raise HTTPException(status_code=401, detail="Authentication required")
 
 
-@app.get("/api/server/about")
+@app.get("/api/server/about", responses=_IMMICH_AUTH_RESPONSES)
 async def immich_server_about(request: Request) -> dict[str, Any]:
     _require_api_key(request)
     return {"version": "v1.135.0", "licensed": False}
 
 
-@app.get("/api/people")
+@app.get("/api/people", responses=_IMMICH_AUTH_RESPONSES)
 async def immich_list_people(
-    request: Request, page: int = 1, size: int = 500, withHidden: bool = False
+    request: Request,
+    page: int = 1,
+    size: int = 500,
+    with_hidden: Annotated[bool, Query(alias="withHidden")] = False,
 ) -> dict[str, Any]:
     _require_api_key(request)
-    people = [p for p in immich.people.values() if withHidden or not p["isHidden"]]
+    people = [p for p in immich.people.values() if with_hidden or not p["isHidden"]]
     start = (page - 1) * size
     return {
         "people": people[start : start + size],
@@ -569,13 +577,13 @@ async def immich_list_people(
     }
 
 
-@app.get("/api/people/{person_id}")
+@app.get("/api/people/{person_id}", responses=_IMMICH_AUTH_RESPONSES)
 async def immich_get_person(request: Request, person_id: str) -> dict[str, Any]:
     _require_api_key(request)
     return immich.person(person_id)
 
 
-@app.put("/api/people/{person_id}")
+@app.put("/api/people/{person_id}", responses=_IMMICH_AUTH_RESPONSES)
 async def immich_update_person(request: Request, person_id: str) -> dict[str, Any]:
     _require_api_key(request)
     body = await request.json()
@@ -585,7 +593,7 @@ async def immich_update_person(request: Request, person_id: str) -> dict[str, An
     return person
 
 
-@app.get("/api/people/{person_id}/thumbnail")
+@app.get("/api/people/{person_id}/thumbnail", responses=_IMMICH_AUTH_RESPONSES)
 async def immich_person_thumbnail(request: Request, person_id: str) -> Response:
     _require_api_key(request)
     immich.person(person_id)
