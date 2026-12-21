@@ -428,7 +428,8 @@ is recognition only.
 | `Unknown` | no contact answers for it | match by email or name, else create |
 
 - The backend's `OutboxEventProcessor` is where this is enforced, for `contact.created`
-  and `contact.updated` alike.
+  and `contact.updated` alike. The Google and Immich workers ask too, so they send an
+  update rather than a create, and Immich never name-matches a person a merge absorbed.
 - `fill_empty_fields` decides what "empty" means. The Journal's values win: a name is one
   value and is never completed from another record, a list is filled only when the contact
   has none, and a date only for a type it lacks. With nothing to add, the contact is not

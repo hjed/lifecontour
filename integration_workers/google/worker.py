@@ -32,6 +32,7 @@ from core_shared.calendar_sync_base import (
 )
 
 # Import integration exceptions from core_shared
+from core_shared.contact_identity import ContactIdentityResolver, Unknown
 from core_shared.exceptions import JobCancelledException
 from core_shared.integration_constants import (
     GOOGLE_ARQ_QUEUE_NAME as ARQ_QUEUE_NAME,
@@ -1982,46 +1983,21 @@ async def _create_transformer(
     )
 
 
-async def _find_existing_external_ids(
-    session: AsyncSession,
-    external_ids: list[str],
-    integration_source: str,
-    *,
-    user_id: str,
+async def _find_known_external_ids(
+    session: AsyncSession, external_ids: list[str], *, user_id: str
 ) -> set[str]:
+    """Which people one of ``user_id``'s contacts already answers for.
+
+    Linked, or absorbed by a merge: either way the person is no new contact.
     """
-    Find which external IDs already have ``user_id``'s sync metadata.
-
-    Args:
-        session: Database session
-        external_ids: List of external IDs to check
-        integration_source: Integration source (e.g., 'google')
-        user_id: The syncing account's owner
-
-    Returns:
-        Set of external IDs that already have sync metadata
-    """
-    if not external_ids:
-        return set()
-
-    # Use ANY() with array parameter for efficient batch lookup
-    stmt = text("""
-        SELECT external_id
-        FROM sync_metadata
-        WHERE user_id = :user_id
-          AND integration_source = :integration_source
-          AND external_id = ANY(:external_ids)
-    """)
-
-    result = await session.execute(
-        stmt,
-        {
-            "user_id": user_id,
-            "integration_source": integration_source,
-            "external_ids": external_ids,
-        },
+    owners = await ContactIdentityResolver(session).resolve_many(
+        user_id=user_id, integration_source="google", external_ids=external_ids
     )
-    return {row[0] for row in result.fetchall()}
+    return {
+        external_id
+        for external_id, owner in owners.items()
+        if not isinstance(owner, Unknown)
+    }
 
 
 async def _emit_contact_sync_events(
@@ -2037,8 +2013,8 @@ async def _emit_contact_sync_events(
     """
     Add a contact sync outbox event for each person on one page of results.
 
-    A person is emitted as 'updated' when the backend already holds sync
-    metadata for it and as 'created' otherwise. Both full syncs and incremental
+    A person is emitted as 'updated' when a contact already answers for it - by
+    a link, or a merge that absorbed it - and as 'created' otherwise. Both full syncs and incremental
     deltas return remotely added contacts, so the backend must not receive a
     brand-new contact as an update ("Contact not found for update").
 
@@ -2062,19 +2038,18 @@ async def _emit_contact_sync_events(
         connections, transformer, google_account_email, metrics
     )
 
-    # Determine which contacts already exist via sync metadata
     batch_external_ids = [
         google_person.resource_name for google_person, _ in serialized_contacts
     ]
-    existing_external_ids = await _find_existing_external_ids(
-        session, batch_external_ids, "google", user_id=str(user_id)
+    known_external_ids = await _find_known_external_ids(
+        session, batch_external_ids, user_id=str(user_id)
     )
 
     for google_person, contact_data in serialized_contacts:
         try:
             sync_type = (
                 "updated"
-                if google_person.resource_name in existing_external_ids
+                if google_person.resource_name in known_external_ids
                 else "created"
             )
             fallback_country = transformer.address_fallback_country(google_person)

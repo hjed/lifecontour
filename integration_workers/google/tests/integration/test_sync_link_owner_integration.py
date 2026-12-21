@@ -9,12 +9,14 @@ statement neither sees nor changes it.
 from typing import Any
 
 import pytest
+from core_shared.repositories import ContactMergedAliasRepository, ContactRecord
+from core_shared.testing.seeding import seed_contact
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from worker import (
     _delete_sync_link,
-    _find_existing_external_ids,
+    _find_known_external_ids,
     _repoint_sync_link,
 )
 
@@ -59,11 +61,29 @@ class TestGoogleSyncLinksAreTheOwners:
         await _seed_link(db_session, user_id=OWNER, external_id="people/mine")
         await _seed_link(db_session, user_id=OTHER_USER, external_id="people/theirs")
 
-        existing = await _find_existing_external_ids(
-            db_session, ["people/mine", "people/theirs"], "google", user_id=OWNER
+        known = await _find_known_external_ids(
+            db_session, ["people/mine", "people/theirs"], user_id=OWNER
         )
 
-        assert existing == {"people/mine"}
+        assert known == {"people/mine"}
+
+    async def test_a_person_a_merge_absorbed_is_known_without_a_link(
+        self, db_session: AsyncSession
+    ) -> None:
+        """Google can still return it, and it must not be sent as a new contact."""
+        contact_id = await seed_contact(db_session, user_id=OWNER)
+        await ContactMergedAliasRepository(db_session).record_aliases(
+            contact_id=contact_id,
+            merged_contact_id=818_181,
+            user_id=OWNER,
+            records=[ContactRecord("google", "people/absorbed")],
+        )
+
+        known = await _find_known_external_ids(
+            db_session, ["people/absorbed", "people/new"], user_id=OWNER
+        )
+
+        assert known == {"people/absorbed"}
 
     async def test_deleting_a_link_leaves_another_owners_alone(
         self, db_session: AsyncSession
