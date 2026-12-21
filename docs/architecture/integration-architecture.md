@@ -686,6 +686,12 @@ An orchestrator that runs at once therefore always finds its parent row, so its 
 match and its children satisfy the `parent_job_id` foreign key; queueing first would leave a late
 row `queued` for ever, since the reconciler only scans `IN_PROGRESS` parents.
 
+**A sync that left something behind.** A Google contacts or calendar sync whose single contacts,
+events or calendars failed still completes, and records what it could not do in its row's
+`error_message` ("3 contacts could not be sent to Google"). The sync history shows that message,
+and the Google `sync_summary` counts such a sync in both `sync_count` and `error_count`
+(`SyncJobRepository.summarise`), so a contact Google rejects on every sync stays visible.
+
 **Non-blocking lifecycle:**
 
 1. The orchestrator persists a `sync_jobs` row per child linked via `parent_job_id`, records

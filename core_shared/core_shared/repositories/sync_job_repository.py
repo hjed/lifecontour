@@ -5,6 +5,7 @@ This repository provides methods for creating, updating, and querying sync jobs
 with support for filtering by status, sync type, date range, and pagination.
 """
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -23,6 +24,15 @@ _SYNC_JOB_COLUMNS = (
     "parent_job_id, expected_children, completed_children, failed_children, "
     "sync_resource, sync_cursor"
 )
+
+
+@dataclass(frozen=True)
+class SyncJobSummary:
+    """How a user's syncs of one integration have gone."""
+
+    last_completed_at: datetime | None
+    completed_count: int
+    error_count: int
 
 
 class SyncJobRepository:
@@ -403,6 +413,37 @@ class SyncJobRepository:
         jobs = [self._row_to_sync_job(row) for row in rows]
 
         return jobs, total
+
+    async def summarise(
+        self, *, user_id: str, integration_source: str
+    ) -> SyncJobSummary:
+        """Summarise the user's syncs of one integration.
+
+        A completed sync with an error message left something behind, so it
+        counts as an error as well as a sync.
+        """
+        result = await self.conn.execute(
+            text("""
+                SELECT MAX(completed_at) FILTER (WHERE status = 'completed')
+                           AS last_completed_at,
+                       COUNT(*) FILTER (WHERE status = 'completed')
+                           AS completed_count,
+                       COUNT(*) FILTER (
+                           WHERE status = 'failed'
+                              OR (status = 'completed' AND error_message IS NOT NULL)
+                       ) AS error_count
+                FROM sync_jobs
+                WHERE user_id = :user_id
+                  AND integration_source = :integration_source
+            """),
+            {"user_id": user_id, "integration_source": integration_source},
+        )
+        row = result.one()
+        return SyncJobSummary(
+            last_completed_at=row.last_completed_at,
+            completed_count=row.completed_count,
+            error_count=row.error_count,
+        )
 
     async def get_recent_failures(
         self,

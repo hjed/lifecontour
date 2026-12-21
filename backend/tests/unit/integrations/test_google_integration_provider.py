@@ -42,14 +42,14 @@ def _make_connection(
 
     # Build mock result for sync summary query
     sync_summary = {
-        "last_sync_time": (
+        "last_completed_at": (
             completed_sync_row["completed_at"] if completed_sync_row else None
         ),
         "completed_count": completed_sync_count,
-        "failed_count": failed_sync_count,
+        "error_count": failed_sync_count,
     }
     sync_result = MagicMock()
-    sync_result.fetchone.return_value = _dict_to_row(sync_summary)
+    sync_result.one.return_value = _dict_to_row(sync_summary)
 
     connection.execute = AsyncMock(side_effect=[auth_result, sync_result])
     return connection
