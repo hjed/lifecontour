@@ -5695,6 +5695,8 @@ async def sync_calendar_events(
             for cal_row in synced_calendars:
                 if not cal_row.is_synced_to_google:
                     continue
+                if await _check_job_cancelled(session, job_id):
+                    raise JobCancelledException(job_id=job_id)
                 # Counted apart so a rolled-back calendar reports none of the
                 # events it queued.
                 calendar_metrics: Counter[str] = Counter()
@@ -5726,6 +5728,8 @@ async def sync_calendar_events(
                 for key, count in calendar_metrics.items():
                     metrics[key] = metrics.get(key, 0) + count
 
+            if await _check_job_cancelled(session, job_id):
+                raise JobCancelledException(job_id=job_id)
             await _update_sync_job_status(
                 session=session,
                 job_id=job_id,
@@ -5770,6 +5774,18 @@ async def sync_calendar_events(
             )
 
         return {"status": "success", **metrics}
+
+    except JobCancelledException:
+        logger.info(
+            "Inbound calendar events sync cancelled",
+            job_id=job_id,
+            google_account_email=google_account_email,
+            **metrics,
+        )
+        metrics_collector.increment_job_total(
+            job_type="calendar_sync", status="cancelled"
+        )
+        return {"status": "cancelled", "job_id": job_id, **metrics}
 
     except Exception as e:  # noqa: BLE001
         duration = (datetime.now(UTC) - started_at).total_seconds()
