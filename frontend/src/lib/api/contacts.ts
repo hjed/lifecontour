@@ -622,7 +622,7 @@ export function useToggleContactFavourite(contactId: string) {
  * `survivorId` keeps its ID; the source is absorbed and deleted. Per-field
  * `overrides` carry the already-resolved survivor / source / custom values for
  * conflicting scalar fields; omitted fields fall back to the backend default
- * policy (survivor wins, prefer non-empty). Mirrors {@link mergeTag} /
+ * policy (survivor wins, prefer non-empty, name kept whole). Mirrors {@link mergeTag} /
  * `mergeJournal`.
  */
 async function mergeContact(

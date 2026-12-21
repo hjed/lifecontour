@@ -12,6 +12,7 @@ AI summary. The ``ContactMerged`` event and the REST/MCP surface land in Phase 3
 from typing import Any
 
 import structlog
+from core_shared.models.contacts.avatar_url import ContactAvatarUrl
 from core_shared.models.contacts.entities import Contact
 from core_shared.models.contacts.value_objects import Provenance
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -54,19 +55,10 @@ _SCALAR_FIELDS = (
     "is_favourite",
 )
 
-# Fields surfaced to the user as conflicts when both sides differ. ``is_favourite``
-# is a boolean OR-merge (default ``False``) with no meaningful "both set and
-# differing" state, so it is excluded from conflict detection — it can still be
-# set explicitly via an override.
-_CONFLICT_FIELDS = (
-    "first_name",
-    "last_name",
-    "middle_name",
-    "nick_name",
-    "company",
-    "job_title",
-    "photo_url",
-)
+# One name, stored in parts: how it is split differs between contacts, so a part
+# only one of them has is not a gap for the other to fill.
+_CLEARABLE_NAME_FIELDS = frozenset({"last_name", "middle_name"})
+_NAME_FIELDS = _CLEARABLE_NAME_FIELDS | {"first_name"}
 
 
 class ContactMergeService:
@@ -104,21 +96,6 @@ class ContactMergeService:
         self.sync_metadata_repo = sync_metadata_repo
         self.task_merge_service = task_merge_service
 
-    def has_scalar_conflicts(self, survivor: Contact, source: Contact) -> bool:
-        """Report whether two contacts have conflicting scalar identity fields.
-
-        Returns ``True`` when any string identity field is non-empty on **both**
-        contacts and the values differ — the case that needs field-by-field
-        resolution. Mirrors ``has_base_conflicts`` in ``journal_merge_service``.
-        ``is_favourite`` is excluded (boolean OR-merge — see ``_CONFLICT_FIELDS``).
-        """
-        for field in _CONFLICT_FIELDS:
-            survivor_value = getattr(survivor, field)
-            source_value = getattr(source, field)
-            if survivor_value and source_value and survivor_value != source_value:
-                return True
-        return False
-
     @transactional
     async def merge_contacts(
         self,
@@ -147,7 +124,7 @@ class ContactMergeService:
         the survivor / source / custom choice into a concrete value, mirroring the
         journal ``MergeResolutionDialog`` ↔ ``merge_journals`` contract); fields
         without an override fall back to the ITER13-001 prefer-non-empty default
-        (survivor wins on conflict).
+        (survivor wins on conflict), and the name stays the survivor's as a whole.
         """
         if survivor_id == source_id:
             raise ContactMergeConflictError("Cannot merge a contact into itself")
@@ -314,19 +291,27 @@ class ContactMergeService:
         """Build the survivor's merged scalar identity, honouring overrides.
 
         For each scalar field: a present, non-``None`` ``overrides[field]`` is
-        applied verbatim; otherwise prefer-non-empty (survivor wins, then source
-        fills the gap). Returns the merged contact plus a dict of the fields an
-        override actually changed, as ``{field: (old, new)}`` for the audit trail.
+        applied verbatim, except that an empty last or middle name clears it; otherwise
+        prefer-non-empty (survivor wins, then source fills the gap). The name
+        merges as one unit: without overrides it is the survivor's. Returns the
+        merged contact plus a dict of the fields an override actually changed, as
+        ``{field: (old, new)}`` for the audit trail.
         """
         resolved: dict[str, Any] = {}
         override_changes: dict[str, Any] = {}
         for field in _SCALAR_FIELDS:
             survivor_value = getattr(survivor, field)
             override_value = overrides.get(field)
+            if field == "photo_url":
+                override_value = ContactAvatarUrl.owned(override_value, survivor.id)
             if override_value is not None:
+                if field in _CLEARABLE_NAME_FIELDS:
+                    override_value = override_value or None
                 resolved[field] = override_value
                 if override_value != survivor_value:
                     override_changes[field] = (survivor_value, override_value)
+            elif field in _NAME_FIELDS:
+                resolved[field] = survivor_value
             else:
                 resolved[field] = survivor_value or getattr(source, field)
         # ``resolved`` is a dict, so mypy cannot see a missing owner here: name

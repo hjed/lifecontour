@@ -137,6 +137,50 @@ test.describe('Contact Merge Workflow (web UI)', () => {
     expect(sourceGet.status()).toBe(404);
   });
 
+  test('keeps a name stored in one part as it is', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const suffix = `${Date.now().toString(36)}${crypto.randomUUID().slice(0, 4)}`;
+    const fullName = `Caterina${suffix} De Sousa`;
+    const survivor = await createContact(page, {
+      firstName: fullName,
+      lastName: '',
+    });
+    const source = await createContact(page, {
+      firstName: `Cat${suffix}`,
+      lastName: 'De Sousa',
+    });
+    testCleanup(async () => {
+      await deleteContactQuietly(page, survivor.id);
+      await deleteContactQuietly(page, source.id);
+    });
+
+    await waitUntilSearchable(page, `Cat${suffix}`, source.id);
+    await page.goto(`/contacts/${survivor.id}`);
+    const dialog = await openMergeDialog(page);
+    await chooseMergeSource(dialog, `Cat${suffix}`);
+    await dialog.getByRole('button', { name: /next/i }).press('Enter');
+
+    // The surname only the source has is offered, not added by itself.
+    const resolution = page
+      .getByRole('dialog')
+      .filter({ hasText: 'Resolve Merge Conflicts' });
+    await expect(
+      resolution.getByTestId('radio-target-last_name')
+    ).toBeChecked();
+    await resolution
+      .getByRole('button', { name: /resolve and merge/i })
+      .press('Enter');
+    await expect(resolution).toBeHidden();
+
+    const merged = await page.request.get(`/api/contacts/${survivor.id}`);
+    expect((await merged.json()).data.attributes).toMatchObject({
+      first_name: fullName,
+      last_name: '',
+    });
+  });
+
   test('merges directly when there are no conflicts', async ({
     authenticatedPage,
     testCleanup,

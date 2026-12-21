@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core_shared.models.contacts.avatar_url import ContactAvatarUrl
 from core_shared.models.contacts.entities import Contact, ImportantDate
 from core_shared.models.contacts.important_date_types import (
     DatePrecision,
@@ -138,7 +139,7 @@ class SqlUpcomingImportantDateRepository(UpcomingImportantDateRepository):
                         row.last_name,
                         row.nick_name,
                     ),
-                    photo_url=row.photo_url,
+                    photo_url=ContactAvatarUrl.owned(row.photo_url, row.contact_id),
                 ),
             )
             for row in result

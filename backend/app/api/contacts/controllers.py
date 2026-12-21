@@ -288,8 +288,9 @@ async def merge_contact(
     The path ``contact_id`` is the surviving contact; ``source_contact_id`` in the
     body is absorbed and deleted. The survivor keeps its identity and gains the
     source's deduplicated aggregate. Conflicts resolve survivor-wins / prefer
-    non-empty by default; optional per-field ``overrides`` (ITER13-002) let the
-    caller keep the survivor value, take the source value, or supply a custom one.
+    non-empty by default, with the name kept whole; optional per-field
+    ``overrides`` (ITER13-002) let the caller keep the survivor value, take the
+    source value, or supply a custom one.
     The merge is a single unit of work owned by the service, so this controller
     opens no transaction.
     """

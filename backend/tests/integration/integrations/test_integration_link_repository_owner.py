@@ -85,8 +85,10 @@ class TestIntegrationLinkRepositoryOwner:
         )
         repo = IntegrationLinkRepository(clean_database)
 
-        assert await repo.get_immich_person_id(contact_id, user_id=TEST_USER_ID) is None
         assert (
-            await repo.get_immich_person_id(contact_id, user_id=OTHER_USER_ID)
-            == "person-theirs"
+            await repo.contact_external_ids(contact_id, "immich", user_id=TEST_USER_ID)
+            == []
         )
+        assert await repo.contact_external_ids(
+            contact_id, "immich", user_id=OTHER_USER_ID
+        ) == ["person-theirs"]

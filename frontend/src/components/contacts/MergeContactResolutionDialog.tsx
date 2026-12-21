@@ -67,12 +67,25 @@ const CONFLICT_FIELDS: ReadonlyArray<{
   { fieldId: 'photo_url', label: 'Photo URL' },
 ];
 
+/** One name stored in parts, which each contact may split differently. */
+const NAME_FIELDS: ReadonlySet<SurfacedField> = new Set([
+  'first_name',
+  'last_name',
+  'middle_name',
+]);
+
+/** The journal's own link to a contact's avatar, not a photo of its own. */
+const JOURNAL_AVATAR = /^\/api\/contacts\/\d+\/avatar$/;
+
 const normalise = (value: string | null | undefined): string => value ?? '';
 
 /**
  * Detect scalar-field conflicts between the survivor and source contacts.
  *
- * A conflict exists only when both sides hold a non-empty value that differs.
+ * A conflict exists only when both sides hold a non-empty value that differs,
+ * except for the name: when any part differs, every differing part is surfaced,
+ * empty or not, so that picking one part never leaves half of another name.
+ * Two journal avatars are not a conflict: each link only fits its own contact.
  * Returns one {@link Conflict} per differing field, in declaration order.
  */
 export function detectContactConflicts(
@@ -81,11 +94,28 @@ export function detectContactConflicts(
 ): Conflict[] {
   const conflicts: Conflict[] = [];
 
+  const isConflict = (
+    fieldId: SurfacedField,
+    survivorStr: string,
+    sourceStr: string
+  ): boolean => {
+    if (survivorStr === sourceStr) return false;
+    if (NAME_FIELDS.has(fieldId)) return true;
+    if (
+      fieldId === 'photo_url' &&
+      JOURNAL_AVATAR.test(survivorStr) &&
+      JOURNAL_AVATAR.test(sourceStr)
+    ) {
+      return false;
+    }
+    return Boolean(survivorStr && sourceStr);
+  };
+
   for (const { fieldId, label } of CONFLICT_FIELDS) {
     const survivorStr = normalise(survivor.attributes[fieldId]);
     const sourceStr = normalise(source.attributes[fieldId]);
 
-    if (survivorStr && sourceStr && survivorStr !== sourceStr) {
+    if (isConflict(fieldId, survivorStr, sourceStr)) {
       conflicts.push({
         fieldId,
         label,
@@ -117,13 +147,14 @@ function ConflictOption({
         value={choice}
         id={id}
         data-testid={`radio-${id}`}
+        aria-describedby={choice === 'custom' ? undefined : `${id}-value`}
         className='mt-1'
       />
       <div className='grid w-full gap-1.5 leading-none'>
         <Label htmlFor={id} className='font-semibold'>
           {label}
         </Label>
-        {children}
+        <div id={`${id}-value`}>{children}</div>
       </div>
     </div>
   );
@@ -189,6 +220,11 @@ export function MergeContactResolutionDialog({
     return conflict.targetValue;
   };
 
+  // A contact must have a first name, so a blank custom one can't be merged.
+  const firstName = resolutions['first_name'];
+  const lacksFirstName =
+    firstName?.choice === 'custom' && !firstName.customValue?.trim();
+
   const handleSubmit = () => {
     if (!conflicts) return;
     const overrides: MergeContactOverrides = {};
@@ -196,6 +232,7 @@ export function MergeContactResolutionDialog({
     conflicts.forEach(conflict => {
       const res = resolutions[conflict.fieldId];
       if (!res) return;
+      if (res.choice === 'target' && !conflict.targetValue) return;
       overrides[conflict.fieldId] = resolveValue(conflict, res);
     });
 
@@ -275,8 +312,14 @@ export function MergeContactResolutionDialog({
               const fieldId = conflict.fieldId;
               return (
                 <div key={fieldId} className='space-y-3 rounded-md border p-4'>
-                  <h4 className='text-sm font-medium'>{conflict.label}</h4>
+                  <h4
+                    id={`conflict-${fieldId}`}
+                    className='text-sm font-medium'
+                  >
+                    {conflict.label}
+                  </h4>
                   <RadioGroup
+                    aria-labelledby={`conflict-${fieldId}`}
                     value={res?.choice}
                     onValueChange={(val: string) =>
                       handleResolutionChange(fieldId, val as ResolutionChoice)
@@ -289,7 +332,7 @@ export function MergeContactResolutionDialog({
                       label='Survivor (Keeps)'
                     >
                       <p className='text-muted-foreground whitespace-pre-wrap'>
-                        {conflict.targetValue}
+                        {conflict.targetValue || '(empty)'}
                       </p>
                     </ConflictOption>
                     <ConflictOption
@@ -298,7 +341,7 @@ export function MergeContactResolutionDialog({
                       label='Source (Absorbed)'
                     >
                       <p className='text-muted-foreground whitespace-pre-wrap'>
-                        {conflict.sourceValue}
+                        {conflict.sourceValue || '(empty)'}
                       </p>
                     </ConflictOption>
                     <ConflictOption
@@ -309,6 +352,7 @@ export function MergeContactResolutionDialog({
                       {res?.choice === 'custom' && (
                         <div className='mt-2'>
                           <Input
+                            aria-label={`Custom ${conflict.label.toLowerCase()}`}
                             value={res.customValue ?? ''}
                             onChange={e =>
                               handleCustomValueChange(fieldId, e.target.value)
@@ -335,7 +379,7 @@ export function MergeContactResolutionDialog({
           </Button>
           <Button
             onClick={handleSubmit}
-            disabled={isPending}
+            disabled={isPending || lacksFirstName}
             className='bg-primary text-primary-foreground'
           >
             {isPending ? 'Merging...' : 'Resolve and Merge'}

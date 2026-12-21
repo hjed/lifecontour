@@ -217,35 +217,6 @@ class IntegrationLinkRepository:
             "updated_at": row.updated_at,
         }
 
-    async def get_immich_person_id(
-        self, contact_id: int, *, user_id: str
-    ) -> str | None:
-        """Look up the Immich person id the owner has linked to a contact.
-
-        Args:
-            contact_id: Internal contact id.
-            user_id: The acting user; another user's link is never returned.
-
-        Returns:
-            The Immich person id string, or ``None`` if unlinked.
-        """
-        query = text(f"""
-            SELECT external_id
-            FROM sync_metadata
-            WHERE integration_source = 'immich'
-              AND internal_entity_type = 'contact'
-              AND external_entity_type = 'person'
-              AND internal_id = :contact_id
-              AND user_id = :user_id
-            ORDER BY {PRIMARY_LINK_FIRST}
-            LIMIT 1
-        """)
-        result = await self._conn.execute(
-            query, {"contact_id": contact_id, "user_id": user_id}
-        )
-        row = result.fetchone()
-        return row.external_id if row else None
-
     async def get_contact_ids_by_immich_person_ids(
         self, person_ids: list[str], *, user_id: str
     ) -> dict[str, int]:

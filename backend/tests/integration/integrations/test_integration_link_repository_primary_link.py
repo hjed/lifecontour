@@ -48,10 +48,10 @@ async def _immich_link(
 
 
 async def _person_ids(repo: IntegrationLinkRepository, contact_id: int) -> list[str]:
-    """What both per-contact readers return for the contact's Immich person."""
+    """The single link chosen for the contact, then every link in order."""
     link = await repo.find_external_by_internal("contact", contact_id, "immich")
-    avatar = await repo.get_immich_person_id(contact_id, user_id=TEST_USER_ID)
-    return [link["external_id"] if link else "", avatar or ""]
+    linked = await repo.contact_external_ids(contact_id, "immich", user_id=TEST_USER_ID)
+    return [link["external_id"] if link else "", *linked]
 
 
 @pytest.mark.integration
@@ -67,7 +67,7 @@ class TestPrimaryLinkFirst:
 
         repo = IntegrationLinkRepository(clean_database)
 
-        assert await _person_ids(repo, contact_id) == ["own", "own"]
+        assert await _person_ids(repo, contact_id) == ["own", "own", "moved"]
 
     async def test_the_oldest_secondary_stands_in_when_no_primary_is_left(
         self, clean_database: AsyncConnection
@@ -82,4 +82,8 @@ class TestPrimaryLinkFirst:
 
         repo = IntegrationLinkRepository(clean_database)
 
-        assert await _person_ids(repo, contact_id) == ["first-moved", "first-moved"]
+        assert await _person_ids(repo, contact_id) == [
+            "first-moved",
+            "first-moved",
+            "second-moved",
+        ]

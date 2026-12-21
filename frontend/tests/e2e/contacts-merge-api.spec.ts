@@ -161,6 +161,7 @@ test.describe('Contact merge overrides (API-level)', () => {
       first_name: `Absorb_${suffix}`,
       last_name: 'Source',
       middle_name: 'FromSource',
+      nick_name: 'SourceNick',
     });
 
     const mergeRes = await page.request.post(
@@ -180,8 +181,9 @@ test.describe('Contact merge overrides (API-level)', () => {
     const attrs = (await mergeRes.json()).data.attributes;
     // Survivor identity wins where both differ.
     expect(attrs.last_name).toBe('Survivor');
-    // Prefer-non-empty fills the survivor's empty middle_name from the source.
-    expect(attrs.middle_name).toBe('FromSource');
+    // The source fills an empty field, but never part of the survivor's name.
+    expect(attrs.nick_name).toBe('SourceNick');
+    expect(attrs.middle_name).toBeNull();
 
     const getSource = await page.request.get(`/api/contacts/${sourceId}`);
     expect(getSource.status()).toBe(404);
