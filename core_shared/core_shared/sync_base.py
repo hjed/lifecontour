@@ -115,6 +115,15 @@ def pending_import(reference_data: str | None) -> bool:
     return parse_reference_data(reference_data).get(PENDING_IMPORT_KEY) is True
 
 
+def settle_pending_import(reference_data: str | None) -> str | None:
+    """``reference_data`` with the owed import done and everything else kept."""
+    if not pending_import(reference_data):
+        return reference_data
+    settled = parse_reference_data(reference_data)
+    del settled[PENDING_IMPORT_KEY]
+    return json.dumps(settled)
+
+
 def superseded_versions(reference_data: str | None) -> frozenset[str]:
     """The remote versions pushes have replaced, so an inbound one is stale.
 

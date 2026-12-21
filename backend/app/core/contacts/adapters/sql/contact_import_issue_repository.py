@@ -37,11 +37,15 @@ class SqlContactImportIssueRepository:
         kind: str,
         issues: Sequence[tuple[str, dict[str, Any]]],
     ) -> None:
-        """Make the contact's ``kind`` issues from the source exactly ``issues``.
+        """Make the contact's ``kind`` issues from the record exactly ``issues``.
 
         ``issues`` are ``(reason, payload)`` pairs, as the latest applied import
         reports them. One no longer reported is gone (fixed at the source); one
         already recorded keeps its status, so a dismissed one stays dismissed.
+
+        A merged contact can hold several records from one source, so another
+        linked record's issues stay. Those of a record it is no longer linked to
+        go: that record never imports again to clear them.
         """
         payloads = [json.dumps(payload, sort_keys=True) for _, payload in issues]
         await self.connection.execute(
@@ -53,12 +57,23 @@ class SqlContactImportIssueRepository:
                   AND NOT (payload_hash = ANY(
                       SELECT md5(CAST(p AS JSONB)::text) FROM unnest(:payloads) AS p
                   ))
+                  AND (
+                      external_id = :external_id
+                      OR NOT EXISTS (
+                          SELECT 1 FROM sync_metadata link
+                          WHERE link.user_id = :user_id
+                            AND link.integration_source = :integration_source
+                            AND link.internal_id = :contact_id
+                            AND link.external_id = contact_import_issues.external_id
+                      )
+                  )
                 """
             ).bindparams(bindparam("payloads", type_=ARRAY(String))),
             {
                 "user_id": user_id,
                 "contact_id": contact_id,
                 "integration_source": integration_source,
+                "external_id": external_id,
                 "kind": kind,
                 "payloads": payloads,
             },
