@@ -2,11 +2,12 @@
 
 Google offers no way to make a create safe to repeat, and creating a person
 cannot share a transaction with saving its link. So the attempt is committed
-first, as a push intent, and an attempt nobody finished blocks the next one.
+first, as a push intent, and an attempt nobody finished blocks the next one. The
+person carries the intent's id, so a pull can tell what an unknown person is.
 """
 
-from collections.abc import Awaitable, Callable
-from typing import Any
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Any, Final
 from uuid import UUID
 
 from core_shared.logging import get_logger
@@ -27,6 +28,26 @@ logger = get_logger(__name__)
 _SOURCE = "google"
 _REQUEST_TIMEOUT = 408
 
+# The ``clientData`` entry naming the intent that created a person. Users never
+# see it, and an update leaves it alone. The id is random, so it means nothing
+# to another installation, or to a database restored from before the create.
+_MARKER_KEY: Final = "contact-push-intent"
+
+
+def creating_intent(client_data: Sequence[dict[str, Any]]) -> UUID | None:
+    """The intent that created the person with this ``clientData``, if one did.
+
+    ``None`` with several markers too: merging people in Google can combine
+    them, and the result was made by no single create.
+    """
+    markers = [entry for entry in client_data if entry.get("key") == _MARKER_KEY]
+    if len(markers) != 1:
+        return None
+    try:
+        return UUID(markers[0].get("value", ""))
+    except ValueError:
+        return None
+
 
 class PersonNotNeededError(Exception):
     """This push must not leave a new person: ``reason`` says why."""
@@ -41,7 +62,7 @@ async def create_person_once[T](
     client: GoogleAPIClient,
     contact_id: int,
     person_data: dict[str, Any],
-    save_link: Callable[[dict[str, Any]], Awaitable[T]],
+    save_link: Callable[[dict[str, Any], UUID], Awaitable[T]],
     *,
     user_id: str,
     replaces: str | None = None,
@@ -52,7 +73,8 @@ async def create_person_once[T](
     the caller's push lock. A person whose link cannot be saved is removed
     again; if that fails too, the intent stays and blocks another create.
 
-    ``save_link`` records the new person's link, and its result is returned.
+    ``save_link`` records the new person's link, given the person and the intent
+    that created it, and its result is returned.
     ``replaces`` is the linked person Google no longer has, if there was one.
 
     Raises:
@@ -61,14 +83,19 @@ async def create_person_once[T](
     """
     intent_id = await _claim(session, contact_id, user_id=user_id, replaces=replaces)
     try:
-        person = await client.create_contact(person_data)
+        person = await client.create_contact(
+            {
+                **person_data,
+                "clientData": [{"key": _MARKER_KEY, "value": str(intent_id)}],
+            }
+        )
     except Exception as error:
         if _nothing_was_created(error):
             await _abandon(session, client, intent_id, user_id=user_id)
         raise
 
     try:
-        saved = await save_link(person)
+        saved = await save_link(person, intent_id)
         closed = await ContactPushIntentRepository(session).close_intent(
             intent_id, user_id=user_id
         )

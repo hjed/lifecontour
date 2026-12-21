@@ -11,7 +11,9 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from enum import Enum
 from typing import Any, cast
+from uuid import UUID
 
 from arq import run_worker
 from arq.typing import StartupShutdown, WorkerSettingsBase
@@ -65,10 +67,13 @@ from core_shared.models.sync_metadata import (
     recorded_address_fallback,
 )
 from core_shared.repositories import (
+    CREATED_BY_INTENT_KEY,
     ActiveCalendarChannel,
     CalendarWatchRenewal,
     CalendarWatchRepository,
+    ContactPushIntentRepository,
     IntegrationLinkRepository,
+    KnownCreate,
     MergedAliasRepository,
     SyncJobRepository,
     UnmatchedParticipantRepository,
@@ -113,7 +118,11 @@ from google_settings import GoogleSettings
 from group_mapping import _build_contact_group_mapping, _fetch_contact_group_mapping
 from group_naming import group_tag_path
 from group_translator import GoogleGroupNameTranslator
-from person_creation import PersonNotNeededError, create_person_once
+from person_creation import (
+    PersonNotNeededError,
+    create_person_once,
+    creating_intent,
+)
 from person_merge import PushMerge, merge_for_push, resolve_synced_base
 from synced_entries import (
     empty_at_source,
@@ -1236,6 +1245,15 @@ def _created_outcome(person: dict[str, Any], *, recreated: bool = False) -> Push
     return PushOutcome(person, recreated, raw_synced_entries(person, None))
 
 
+async def _record_creating_intent(
+    session: AsyncSession, external_id: str, intent_id: UUID, *, user_id: str
+) -> None:
+    """Remember which create made the person, to know another it left behind."""
+    await IntegrationLinkRepository(session).patch_reference_data(
+        "google", external_id, {CREATED_BY_INTENT_KEY: str(intent_id)}, user_id=user_id
+    )
+
+
 async def _create_and_link_person(
     session: AsyncSession,
     client: GoogleAPIClient,
@@ -1252,7 +1270,7 @@ async def _create_and_link_person(
     re-pointed at the new one. Raises as ``create_person_once`` does.
     """
 
-    async def save_link(person: dict[str, Any]) -> PushOutcome:
+    async def save_link(person: dict[str, Any], intent_id: UUID) -> PushOutcome:
         outcome = _created_outcome(person, recreated=replaces is not None)
         if replaces is not None:
             await _repoint_sync_link(
@@ -1260,6 +1278,9 @@ async def _create_and_link_person(
             )
         await _record_push_link(
             session, contact_id, outcome, user_id=user_id, synced_at=synced_at
+        )
+        await _record_creating_intent(
+            session, person["resourceName"], intent_id, user_id=user_id
         )
         return outcome
 
@@ -1964,8 +1985,103 @@ async def _find_known_external_ids(
     }
 
 
+class _Settled(Enum):
+    """What the pull did with a person one of our creates left unlinked."""
+
+    LINKED = "linked"
+    DELETED = "deleted"
+
+
+async def _settle_unlinked_creates(
+    session: AsyncSession,
+    client: GoogleAPIClient,
+    unknown_people: list[str],
+    *,
+    user_id: str,
+) -> dict[str, _Settled]:
+    """Link or delete the unknown people that a push of ours created.
+
+    Such a person belongs to the contact it was created for, never to a new
+    one. A failed deletion fails the sync, which keeps its token and so meets
+    the person again.
+    """
+    if not unknown_people:
+        return {}
+    client_data = await client.get_client_data(unknown_people)
+    intents = {
+        person: intent_id
+        for person in unknown_people
+        if (intent_id := creating_intent(client_data.get(person, [])))
+    }
+    if not intents:
+        return {}
+    creates = await ContactPushIntentRepository(session).find_creates(
+        list(intents.values()), integration_source="google", user_id=user_id
+    )
+    settled: dict[str, _Settled] = {}
+    for person, intent_id in intents.items():
+        create = creates.get(intent_id)
+        if create is None:
+            continue
+        settled[person] = await _settle_unlinked_create(
+            session, client, person, create, user_id=user_id
+        )
+        if settled[person] is _Settled.LINKED:
+            await _record_creating_intent(session, person, intent_id, user_id=user_id)
+        await ContactPushIntentRepository(session).close_intent(
+            intent_id, user_id=user_id
+        )
+        logger.info(
+            "Settled a Google person whose create was not finished",
+            contact_id=create.contact_id,
+            resource_name=person,
+            outcome=settled[person].value,
+        )
+    return settled
+
+
+async def _settle_unlinked_create(
+    session: AsyncSession,
+    client: GoogleAPIClient,
+    person: str,
+    create: KnownCreate,
+    *,
+    user_id: str,
+) -> _Settled:
+    """Link the person to its contact, or delete it when it is not wanted."""
+    if create.contact_id is None:
+        await client.delete_contact(resource_name=person)
+        return _Settled.DELETED
+
+    link = await _read_sync_link(session, create.contact_id)
+    if link is None:
+        await _upsert_sync_metadata(
+            session=session,
+            internal_id=create.contact_id,
+            external_id=person,
+            etag=None,
+            integration_source="google",
+            user_id=user_id,
+            # What the create sent: anything edited since is still owed a push.
+            synced_at=create.opened_at,
+        )
+        return _Settled.LINKED
+    if link.external_id == person:
+        # The push that created it saved the link while this pull was running.
+        return _Settled.LINKED
+    try:
+        await client.get_person(link.external_id)
+    except GoogleContactNotFoundError:
+        # Merging people in Google can replace the linked one with this one.
+        await _repoint_sync_link(session, link.external_id, person, user_id=user_id)
+        return _Settled.LINKED
+    await client.delete_contact(resource_name=person)
+    return _Settled.DELETED
+
+
 async def _emit_contact_sync_events(
     session: AsyncSession,
+    client: GoogleAPIClient,
     connections: list[GooglePerson],
     transformer: GoogleContactTransformer,
     google_account_email: str,
@@ -1985,6 +2101,7 @@ async def _emit_contact_sync_events(
 
     Args:
         session: Database session (events commit with the job's transaction)
+        client: Client of the account the people came from
         connections: People from one page of the connections list
         transformer: Contact transformer for this user
         google_account_email: Google account email
@@ -2000,18 +2117,23 @@ async def _emit_contact_sync_events(
 
     # A deleted person has no fields, so it would import as a nameless contact,
     # or blank the one it is linked to. The journal keeps its own contact.
-    present = [person for person in connections if not person.is_deleted]
+    listed = [person for person in connections if not person.is_deleted]
+    known_external_ids = await _find_known_external_ids(
+        session, [person.resource_name for person in listed], user_id=str(user_id)
+    )
+    settled = await _settle_unlinked_creates(
+        session,
+        client,
+        [p.resource_name for p in listed if p.resource_name not in known_external_ids],
+        user_id=str(user_id),
+    )
+    present = [
+        p for p in listed if settled.get(p.resource_name) is not _Settled.DELETED
+    ]
 
     # Transform and serialize contacts, handling per-item failures
     serialized_contacts = _process_contacts_batch(
         present, transformer, google_account_email, metrics
-    )
-
-    batch_external_ids = [
-        google_person.resource_name for google_person, _ in serialized_contacts
-    ]
-    known_external_ids = await _find_known_external_ids(
-        session, batch_external_ids, user_id=str(user_id)
     )
 
     for google_person, contact_data in serialized_contacts:
@@ -2019,6 +2141,7 @@ async def _emit_contact_sync_events(
             sync_type = (
                 "updated"
                 if google_person.resource_name in known_external_ids
+                or google_person.resource_name in settled
                 else "created"
             )
             fallback_country = transformer.address_fallback_country(google_person)
@@ -2112,6 +2235,7 @@ async def _perform_full_sync(
 
         page_created, page_updated = await _emit_contact_sync_events(
             session,
+            client,
             contacts_response.connections,
             transformer,
             google_account_email,
@@ -2217,6 +2341,7 @@ async def _perform_incremental_sync(
 
         page_created, page_updated = await _emit_contact_sync_events(
             session,
+            client,
             contacts_response.connections,
             transformer,
             google_account_email,

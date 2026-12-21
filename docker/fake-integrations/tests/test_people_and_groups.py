@@ -154,6 +154,27 @@ def test_an_armed_delete_fault_fails_the_call_before_or_after_storing(
     assert (lookup.status_code == 404) is deleted
 
 
+def test_a_batch_get_returns_client_data_and_marks_missing_people(
+    client: TestClient,
+) -> None:
+    marker = [{"key": "k", "value": "v"}]
+    created = client.post(
+        "/v1/people:createContact", headers=_AUTH, json={"clientData": marker}
+    ).json()
+
+    found, missing = client.get(
+        "/v1/people:batchGet",
+        headers=_AUTH,
+        params={
+            "resourceNames": [created["resourceName"], "people/none"],
+            "personFields": "clientData",
+        },
+    ).json()["responses"]
+
+    assert found["person"]["clientData"] == marker
+    assert missing == {"requestedResourceName": "people/none", "httpStatusCode": 404}
+
+
 def test_every_group_call_is_recorded(client: TestClient) -> None:
     group = _create_group(client, "Climbing")
     group_id = _group_id(group)
