@@ -38,6 +38,11 @@ from tests.integration.core.integrations.journal_sync_seeding import (
     event_state,
     sync_event,
 )
+from tests.integration.tasks.task_seeding import (
+    create_list_task,
+    seed_task_list,
+    seed_task_list_id,
+)
 
 WHEN = datetime.now(UTC) + timedelta(days=3)
 
@@ -108,6 +113,61 @@ class TestAnUpstreamCancellation:
         # leaves the journal alone because another calendar still holds it.
         assert await event_state(async_connection, journal_id) == "cancelled"
         assert await _status_on(async_connection, day) == SummaryStatus.PENDING
+
+    @pytest.mark.parametrize(
+        ("holds", "expected"),
+        [
+            ("an associated list", SummaryStatus.PENDING),
+            ("a due task", SummaryStatus.PENDING),
+            ("nothing", SummaryStatus.GENERATED),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_todays_briefing_is_marked_stale_when_it_names_the_journal(
+        self, async_connection: AsyncConnection, holds: str, expected: SummaryStatus
+    ) -> None:
+        """The journal is days ahead; the briefing naming it is today's."""
+        calendar_id = await create_calendar(async_connection)
+        processor = build_processor(async_connection)
+        created = await processor.process_event(
+            sync_event(
+                "journal_event.created",
+                calendar_id=calendar_id,
+                external_event_id="hut-trip",
+                start=WHEN,
+            )
+        )
+        journal_id = created["journal_id"]
+        match holds:
+            case "an associated list":
+                await seed_task_list(
+                    async_connection, user_id=USER_ID, associated_journal_id=journal_id
+                )
+            case "a due task":
+                await create_list_task(
+                    async_connection,
+                    task_list_id=await seed_task_list_id(
+                        async_connection, user_id=USER_ID
+                    ),
+                    due_journal_id=journal_id,
+                    user_id=USER_ID,
+                )
+        today = datetime.now(UTC).date()
+        await _seed_generated_summary(async_connection, today)
+
+        await processor.process_event(
+            sync_event(
+                "journal_event.cancelled",
+                calendar_id=calendar_id,
+                external_event_id="hut-trip",
+                existing_journal_id=journal_id,
+                start=WHEN,
+                etag='"etag-2"',
+            )
+        )
+
+        assert await event_state(async_connection, journal_id) == "cancelled"
+        assert await _status_on(async_connection, today) == expected
 
 
 @pytest.mark.integration

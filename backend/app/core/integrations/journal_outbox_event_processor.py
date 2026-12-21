@@ -1791,15 +1791,19 @@ class JournalOutboxEventProcessor:
             invalidate_days_of_journal,
         )
         from app.core.journal.services.journal_date_resolver import JournalDateResolver
+        from app.core.journal.services.todays_briefing_reach import TodaysBriefingReach
         from app.core.settings.adapters.sql.user_settings_repository import (
             SqlUserSettingsRepository,
         )
+        from app.core.tasks.adapters.sql.task_list_repository import (
+            SqlTaskListRepository,
+        )
+        from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 
         try:
             async with savepoint(self.connection):
-                journal = await SqlJournalRepository(self.connection).find_by_id(
-                    journal_id
-                )
+                journal_repo = SqlJournalRepository(self.connection)
+                journal = await journal_repo.find_by_id(journal_id)
                 if journal is None:
                     return
                 await invalidate_days_of_journal(
@@ -1808,6 +1812,11 @@ class JournalOutboxEventProcessor:
                         SqlUserSettingsRepository(self.connection)
                     ),
                     summary_repo=SqlJournalDailySummaryRepository(self.connection),
+                    briefing_reach=TodaysBriefingReach(
+                        journal_repo,
+                        SqlTaskRepository(self.connection),
+                        SqlTaskListRepository(self.connection),
+                    ),
                 )
         except Exception:  # noqa: BLE001 — a stale summary must not fail a sync
             logger.warning(

@@ -45,7 +45,6 @@ from app.core.journal.services.daily_summary_invalidation_targets import (
     DaySpan,
     InvalidationTarget,
     day_span_of,
-    reaches_todays_briefing,
     targets_for_journal,
     targets_for_list_task_due_date,
     targets_for_task_due_span,
@@ -213,14 +212,16 @@ async def invalidate_days_of_journal(
     *,
     date_resolver: JournalDateResolver,
     summary_repo: JournalDailySummaryRepository,
+    briefing_reach: TodaysBriefingReach,
 ) -> None:
-    """Mark stale every day this journal occupies.
+    """Mark stale every day this journal occupies, and today if it is briefed.
 
     The same rule :class:`DailySummaryInvalidationService` applies to a journal
     event, exposed for the write paths that **publish no event for it to
     consume**. The inbound Google sync has three: a calendar-info-only update, an
     attendee-only update and an upstream cancellation, each of which changes the
-    day's agenda through raw SQL with nothing announced.
+    day's agenda through raw SQL with nothing announced. A cancellation also
+    takes the journal's tasks and lists off today's briefing.
 
     Publishing ``JournalUpdated`` from those paths would have been tidier and is
     deliberately not done: the Google worker consumes that event to sync a
@@ -237,6 +238,12 @@ async def invalidate_days_of_journal(
         first_day=span.first_day.isoformat(),
         last_day=span.last_day.isoformat(),
     )
+
+    today = today_in(tz, _utc_now())
+    if await briefing_reach.journal_change_reaches(
+        journal.user_id, journal.id, [span], tz=tz, today=today
+    ):
+        await summary_repo.invalidate_for_range(journal.user_id, today, today)
 
 
 def _readable_ids(values: Iterable[Any]) -> list[int]:
@@ -275,7 +282,9 @@ class DailySummaryInvalidationService:
         self.summary_repo = summary_repo
         self.task_repo = task_repo
         self.task_list_repo = task_list_repo
-        self.briefing_reach = TodaysBriefingReach(journal_repo, task_list_repo)
+        self.briefing_reach = TodaysBriefingReach(
+            journal_repo, task_repo, task_list_repo
+        )
         self.contact_repo = contact_repo
 
     async def invalidate_for_event(
@@ -334,9 +343,9 @@ class DailySummaryInvalidationService:
     ) -> frozenset[InvalidationTarget]:
         """The journal's days now, plus the days it left when they moved.
 
-        And **today**, when the journal holds a not-done task that is — or was,
-        before a move — on today's briefing, which names the journal each task
-        is due in: a rename, a cancellation or a move changes that line.
+        And **today**, when today's briefing mentions — or did, before a move —
+        a task due in the journal or a list associated with it: each line names
+        the journal, so a rename, a cancellation or a move changes it.
         """
         journal_id = event_data.get("journal_id")
         if journal_id is None:
@@ -370,28 +379,11 @@ class DailySummaryInvalidationService:
 
         targets = targets_for_journal(journal.user_id, *spans)
         today = today_in(tz, _utc_now())
-        if await self._holds_briefed_tasks(
-            journal.user_id, int(journal_id), spans, today
+        if await self.briefing_reach.journal_change_reaches(
+            journal.user_id, int(journal_id), spans, tz=tz, today=today
         ):
             targets |= {InvalidationTarget.for_day(journal.user_id, today)}
         return targets
-
-    async def _holds_briefed_tasks(
-        self, user_id: str, journal_id: int, spans: list[DaySpan], today: datetime.date
-    ) -> bool:
-        """Whether a not-done task due in this journal is on today's briefing.
-
-        The span rule first, so a journal no briefing can reach costs no read.
-        """
-        window = upcoming_window(today, DEFAULT_UPCOMING_DAYS_AHEAD)
-        if not any(
-            reaches_todays_briefing(span, today=today, window=window) for span in spans
-        ):
-            return False
-        counts = await self.task_repo.count_not_done_tasks_by_due_journal(
-            [journal_id], user_id
-        )
-        return counts.get(journal_id, 0) > 0
 
     @staticmethod
     def _previous_span(

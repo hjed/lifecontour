@@ -100,6 +100,7 @@ def task_repo() -> AsyncMock:
         due_journal_id=JOURNAL_ID,
     )
     repo.count_not_done_tasks_by_due_journal.return_value = {}
+    repo.find_tasks_for_journal.return_value = []
     return repo
 
 
@@ -114,6 +115,7 @@ def task_list_repo() -> AsyncMock:
     repo.find_by_ids.side_effect = lambda list_ids, _user_id: {
         list_id: _task_list(list_id) for list_id in list_ids
     }
+    repo.find_associated_with_journal.return_value = []
     return repo
 
 
@@ -236,13 +238,13 @@ class TestAJournalChangeReachesTodaysBriefing:
         }
 
     @pytest.mark.asyncio
-    async def test_a_journal_out_of_reach_is_not_asked_about(
+    async def test_a_journal_out_of_reach_is_not_asked_for_its_task_count(
         self,
         service: DailySummaryInvalidationService,
         journal_repo: AsyncMock,
         task_repo: AsyncMock,
     ) -> None:
-        """Past the week and long over: no task in it can be on the briefing."""
+        """Beyond the week: no task due in it has a dated line on the briefing."""
         journal_repo.find_by_id.return_value = _journal(
             start=_instant(27) + datetime.timedelta(days=9),
             end=_instant(27, 10) + datetime.timedelta(days=9),
@@ -2236,6 +2238,102 @@ class TestAListsJournalChanging:
         )
 
         assert _invalidated(summary_repo) == expected
+
+
+class TestAJournalWithAListChanging:
+    """A list's line names its journal, and is there only while it is this week."""
+
+    @pytest.mark.parametrize(
+        ("now", "moved_from", "archived_at", "marks_today"),
+        [
+            (THIS_WEEK, None, None, True),
+            (OUT_OF_REACH, THIS_WEEK, None, True),
+            (OUT_OF_REACH, None, None, False),
+            (THIS_WEEK, None, NOW, False),
+        ],
+        ids=["renamed", "moved-out-of-the-week", "out-of-reach", "archived-list"],
+    )
+    @pytest.mark.asyncio
+    async def test_it_marks_today_while_it_surfaces_the_list(
+        self,
+        service: DailySummaryInvalidationService,
+        journal_repo: AsyncMock,
+        task_list_repo: AsyncMock,
+        summary_repo: AsyncMock,
+        now: Journal,
+        moved_from: Journal | None,
+        archived_at: datetime.datetime | None,
+        marks_today: bool,
+    ) -> None:
+        journal_repo.find_by_id.return_value = now
+        task_list_repo.find_associated_with_journal.return_value = [
+            _task_list(associated_journal_id=JOURNAL_ID, archived_at=archived_at)
+        ]
+        changed_fields: dict[str, list[str]] = {"title": ["Hut", "Hut trip"]}
+        if moved_from is not None:
+            old = moved_from.event_date_range
+            changed_fields["event_date_range"] = [
+                _range_string(old.start, old.end),
+                "unread",
+            ]
+
+        await service.invalidate_for_event(
+            "JournalUpdated",
+            {"journal_id": JOURNAL_ID, "changed_fields": changed_fields},
+        )
+
+        assert ((USER_ID, TODAY, TODAY) in _invalidated(summary_repo)) is marks_today
+
+    @pytest.mark.parametrize(
+        ("task_fields", "list_journal", "marks_today"),
+        [
+            ({"due_journal_id": JOURNAL_ID}, THIS_WEEK, True),
+            ({"due_journal_id": JOURNAL_ID}, OUT_OF_REACH, False),
+            ({"creating_journal_id": JOURNAL_ID}, THIS_WEEK, False),
+            (
+                {"due_journal_id": JOURNAL_ID, "status": TaskStatus.DONE},
+                THIS_WEEK,
+                False,
+            ),
+        ],
+        ids=["due-in-it", "list-not-surfaced", "only-created-in-it", "done"],
+    )
+    @pytest.mark.asyncio
+    async def test_a_distant_due_journal_of_a_task_on_a_surfaced_list(
+        self,
+        service: DailySummaryInvalidationService,
+        journal_repo: AsyncMock,
+        task_repo: AsyncMock,
+        task_list_repo: AsyncMock,
+        summary_repo: AsyncMock,
+        task_fields: dict[str, Any],
+        list_journal: Journal,
+        marks_today: bool,
+    ) -> None:
+        """Cancelling it leaves the task undated, which puts it on the line."""
+        journal_repo.find_by_id.return_value = OUT_OF_REACH
+        journal_repo.find_by_ids_for_user.return_value = [list_journal]
+        task_repo.find_tasks_for_journal.return_value = [
+            Task(
+                id=5,
+                user_id=USER_ID,
+                text="passport",
+                task_list_id=9,
+                position=0,
+                **task_fields,
+            )
+        ]
+        task_list_repo.find_by_ids.side_effect = None
+        task_list_repo.find_by_ids.return_value = {
+            9: _task_list(associated_journal_id=77)
+        }
+
+        await service.invalidate_for_event(
+            "JournalUpdated",
+            {"journal_id": JOURNAL_ID, "changed_fields": {"calendar_info": True}},
+        )
+
+        assert ((USER_ID, TODAY, TODAY) in _invalidated(summary_repo)) is marks_today
 
 
 class TestATaskOnASurfacedListChanging:

@@ -830,6 +830,32 @@ class TestAListSurfacedByItsJournal:
 
     @pytest.mark.usefixtures("packing")
     @pytest.mark.asyncio
+    async def test_renaming_the_journal_marks_today(
+        self,
+        trip: int,
+        journal_repository: SqlJournalRepository,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        """The line names the journal the list is for."""
+        await _seed_generated_summary(summary_repo, _today())
+        journal = await journal_repository.find_by_id(trip)
+        assert journal is not None
+        journal.title = "Hut trip with Sam"
+
+        await build_journal_service(async_connection).update_journal(
+            journal, async_connection, changed_by="ui", source=Provenance.UI
+        )
+        await _relay_and_invalidate(
+            stream_client, test_stream_name, async_connection, "test-rename-trip"
+        )
+
+        assert await _status_on(summary_repo, _today()) == SummaryStatus.PENDING
+
+    @pytest.mark.usefixtures("packing")
+    @pytest.mark.asyncio
     async def test_deleting_the_journal_marks_today(
         self,
         trip: int,
