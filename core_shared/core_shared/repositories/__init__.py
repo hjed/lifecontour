@@ -11,6 +11,11 @@ from core_shared.repositories.calendar_watch_repository import (
     CalendarWatchRenewal,
     CalendarWatchRepository,
 )
+from core_shared.repositories.contact_merged_alias_repository import (
+    ContactMergedAliasRepository,
+    ContactRecord,
+    MergedContactAlias,
+)
 from core_shared.repositories.integration_link_repository import (
     IntegrationLinkRepository,
 )
@@ -29,10 +34,13 @@ __all__ = [
     "ActiveCalendarChannel",
     "CalendarWatchRenewal",
     "CalendarWatchRepository",
+    "ContactMergedAliasRepository",
+    "ContactRecord",
     "ExternalRecord",
     "IntegrationLinkRepository",
     "MergedAlias",
     "MergedAliasRepository",
+    "MergedContactAlias",
     "SyncJobRepository",
     "UnmatchedParticipantRepository",
     "UserSettingsReader",

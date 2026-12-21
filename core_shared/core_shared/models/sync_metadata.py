@@ -39,6 +39,11 @@ def recorded_address_fallback(reference_data: str | None) -> str | None:
     return value if isinstance(value, str) else None
 
 
+# ORDER BY for "a contact's link from one source": its primary link, else its
+# oldest secondary, so a contact holding any link never reads as unlinked.
+PRIMARY_LINK_FIRST: Final = "merged_from_contact_id IS NOT NULL, id"
+
+
 class SyncStatus(Enum):
     """Status of synchronization operation."""
 
@@ -127,6 +132,15 @@ class SyncMetadata(Base):
         String(50),
         nullable=True,
         comment="External entity type (e.g. 'person', 'album', 'activity')",
+    )
+
+    # NULL on a contact's primary link. A merge that moves a link onto a
+    # contact already linked to the same source sets it to the merged-away
+    # contact: a secondary link, recognised on import but never pushed to.
+    merged_from_contact_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="Contact a merge moved this secondary link from; NULL if primary",
     )
 
     # Error handling and retry logic

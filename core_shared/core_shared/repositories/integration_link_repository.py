@@ -24,6 +24,7 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from core_shared.models.sync_metadata import PRIMARY_LINK_FIRST
 from core_shared.sync_base import (
     MAX_SUPERSEDED_VERSIONS,
     MERGED_SOURCE_VERSIONS_KEY,
@@ -104,7 +105,7 @@ class IntegrationLinkRepository:
             "integration_source": integration_source,
             "external_entity_type": external_entity_type,
         }
-        query = text("""
+        query = text(f"""
             SELECT internal_id, internal_uuid, integration_source, external_id,
                    internal_entity_type, external_entity_type, reference_data,
                    version_hash
@@ -116,7 +117,7 @@ class IntegrationLinkRepository:
                   CAST(:external_entity_type AS VARCHAR) IS NULL
                   OR external_entity_type = :external_entity_type
               )
-            ORDER BY id
+            ORDER BY {PRIMARY_LINK_FIRST}
             LIMIT 1
         """)
         result = await self._conn.execute(query, params)
@@ -176,7 +177,7 @@ class IntegrationLinkRepository:
         Returns:
             The Immich person id string, or ``None`` if unlinked.
         """
-        query = text("""
+        query = text(f"""
             SELECT external_id
             FROM sync_metadata
             WHERE integration_source = 'immich'
@@ -184,7 +185,7 @@ class IntegrationLinkRepository:
               AND external_entity_type = 'person'
               AND internal_id = :contact_id
               AND user_id = :user_id
-            ORDER BY id
+            ORDER BY {PRIMARY_LINK_FIRST}
             LIMIT 1
         """)
         result = await self._conn.execute(
