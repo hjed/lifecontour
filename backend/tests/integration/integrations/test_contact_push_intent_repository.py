@@ -1,9 +1,11 @@
 """Integration tests: ``ContactPushIntentRepository`` allows one create at a time."""
 
-from uuid import UUID
+import json
+from uuid import UUID, uuid4
 
 import pytest
 from core_shared.repositories.contact_push_intent_repository import (
+    CREATED_BY_INTENT_KEY,
     ClosedIntent,
     ContactPushIntentRepository,
 )
@@ -110,3 +112,50 @@ class TestContactPushIntentRepository:
             await repo.close_intent(intent_id, user_id=TEST_USER_ID)
             is ClosedIntent.CONTACT_WAITING
         )
+
+    async def test_creates_are_known_by_their_intent_or_the_link_they_saved(
+        self, clean_database: AsyncConnection
+    ) -> None:
+        repo = ContactPushIntentRepository(clean_database)
+        waiting = await seed_contact(clean_database)
+        deleted = await seed_contact(clean_database)
+        linked = await seed_contact(clean_database)
+        unfinished = await _opened(clean_database, waiting)
+        abandoned = await _opened(clean_database, deleted)
+        finished = uuid4()
+        await clean_database.execute(
+            text("DELETE FROM contacts WHERE id = :cid"), {"cid": deleted}
+        )
+        await clean_database.execute(
+            text("""
+                INSERT INTO sync_metadata
+                    (user_id, internal_id, integration_source, external_id,
+                     version_hash, sync_status, last_synced_at, reference_data)
+                VALUES (:uid, :cid, 'google', 'people/linked', 'e', 'success',
+                        now(), :data),
+                       (:uid, :cid, 'google', 'people/legacy', 'e', 'success',
+                        now(), 'not json')
+            """),
+            {
+                "uid": TEST_USER_ID,
+                "cid": linked,
+                "data": json.dumps({CREATED_BY_INTENT_KEY: str(finished)}),
+            },
+        )
+        ids = [unfinished, abandoned, finished, uuid4()]
+
+        known = await repo.find_creates(
+            ids, integration_source="google", user_id=TEST_USER_ID
+        )
+        others = await repo.find_creates(
+            ids, integration_source="google", user_id=OTHER_USER_ID
+        )
+
+        assert {key: create.contact_id for key, create in known.items()} == {
+            unfinished: waiting,
+            abandoned: None,
+            finished: linked,
+        }
+        assert known[unfinished].opened_at is not None
+        assert known[finished].opened_at is None
+        assert others == {}
