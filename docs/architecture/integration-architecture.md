@@ -391,6 +391,37 @@ Known limits: a Google "this and following" edit mints new event ids (and usuall
 new iCalUID), so those instances are not recognised; and an absorbed event the app
 itself created stays in Google, un-updated, until the merged journal is deleted.
 
+#### Primary and Secondary Contact Links
+
+A contact can hold several links from one source, because a merge can leave it with
+its own link and the merged-away contact's. `sync_metadata.merged_from_contact_id`
+tells them apart:
+
+- **NULL is the primary link.** Every push goes to it, and every per-contact read
+  returns it: the Google push selection and link read, the Immich push
+  (`IntegrationLinkRepository.find_external_by_internal`) and the avatar
+  (`get_immich_person_id`).
+- **A value is a secondary link**, moved in from that merged-away contact. It keeps
+  the record recognisable, and nothing is pushed to it while the contact has a
+  primary.
+- **With no primary left, the oldest secondary stands in.** A contact holding any link
+  never reads as unlinked, so no push creates a second remote person for it. Every
+  reader orders by `PRIMARY_LINK_FIRST` (`core_shared.models.sync_metadata`), never by
+  `id` alone: a moved row is often the older one.
+- **A secondary whose Google person is gone (404) is dropped**, and the push goes to
+  the contact's next link. Only a primary, or the contact's last link, is recreated;
+  the recreated link becomes the primary.
+
+`contact_merged_aliases` records every external record a merge absorbed, and keeps it
+after the link row is deleted. `ContactMergedAliasRepository` is the only code that
+reads or writes it. Like the journal aliases above, it is recognition only.
+
+**Deploy order.** The Google and Immich workers read `merged_from_contact_id`, so deploy
+the backend (which runs migration 0151 at startup) with or before them, ideally with the
+workers waiting on a healthy backend. A worker that starts first fails its contact
+queries until the column exists; nothing is lost, because a failed stream event is
+redelivered after a minute (up to five times) and the next cron push picks up the rest.
+
 #### Contact Sync Events Name the Owner
 
 `contact.created` / `contact.updated` events (`ContactSyncEventData`, built by

@@ -58,7 +58,11 @@ from core_shared.models.participant_email import (
     is_recordable_participant_email,
     normalise_participant_email,
 )
-from core_shared.models.sync_metadata import SyncStatus, recorded_address_fallback
+from core_shared.models.sync_metadata import (
+    PRIMARY_LINK_FIRST,
+    SyncStatus,
+    recorded_address_fallback,
+)
 from core_shared.repositories import (
     ActiveCalendarChannel,
     CalendarWatchRenewal,
@@ -198,11 +202,10 @@ async def find_contacts_to_push(
     Returns:
         List of contact dictionaries with sync action ("create" or "update")
     """
-    # Query to find contacts that need to be pushed
-    # This uses a LEFT JOIN to find both:
-    # - Contacts without sync metadata (newly created locally)
-    # - Contacts updated after last sync
-    stmt = text("""
+    # A contact is paired with one link: its primary, else its oldest
+    # secondary. With none it is new; else it is owed a push when changed
+    # since that link last synced.
+    stmt = text(f"""
         SELECT
             c.id,
             c.first_name,
@@ -221,9 +224,14 @@ async def find_contacts_to_push(
                 ELSE NULL
             END as sync_action
         FROM contacts c
-        LEFT JOIN sync_metadata sm ON
-            c.id = sm.internal_id AND
-            sm.integration_source = :integration_source
+        LEFT JOIN LATERAL (
+            SELECT id, external_id, last_synced_at, version_hash
+            FROM sync_metadata
+            WHERE internal_id = c.id
+              AND integration_source = :integration_source
+            ORDER BY {PRIMARY_LINK_FIRST}
+            LIMIT 1
+        ) sm ON TRUE
         WHERE
             c.user_id = :user_id
             AND (
@@ -1184,12 +1192,13 @@ async def _repoint_sync_link(
 
     Updated in place rather than deleted and re-inserted so the link keeps its
     ``reference_data`` — the backend's ``synced_tags`` record, which is how an
-    inbound tag removal is told apart from a local-only tag.
+    inbound tag removal is told apart from a local-only tag. The replacement
+    is the contact's own person, so the link becomes its primary.
     """
     await session.execute(
         text("""
             UPDATE sync_metadata
-            SET external_id = :new_external_id
+            SET external_id = :new_external_id, merged_from_contact_id = NULL
             WHERE user_id = :user_id
               AND integration_source = :integration_source
               AND external_id = :old_external_id
@@ -1376,6 +1385,39 @@ async def _record_push_link(
         raise
 
 
+async def _link_after_dead_secondary(
+    session: AsyncSession, external_id: str, *, user_id: str
+) -> Any:
+    """The link to push to instead of a secondary whose person Google deleted.
+
+    A secondary is a merged-away contact's person; its contact still holds
+    another link, so recreating it would give the contact a second person.
+    Returns that other link (primary first), or ``None`` when ``external_id``
+    is a primary link or the contact's last one: then it is recreated.
+    """
+    result = await session.execute(
+        text(f"""
+            WITH dead AS (
+                SELECT id, internal_id
+                FROM sync_metadata
+                WHERE user_id = :user_id
+                  AND integration_source = 'google'
+                  AND external_id = :external_id
+                  AND merged_from_contact_id IS NOT NULL
+            )
+            SELECT external_id, version_hash
+            FROM sync_metadata
+            WHERE integration_source = 'google'
+              AND internal_id = (SELECT internal_id FROM dead)
+              AND id <> (SELECT id FROM dead)
+            ORDER BY {PRIMARY_LINK_FIRST}
+            LIMIT 1
+        """),
+        {"user_id": user_id, "external_id": external_id},
+    )
+    return result.fetchone()
+
+
 async def _update_or_recreate_contact_in_google(
     session: AsyncSession,
     client: GoogleAPIClient,
@@ -1454,6 +1496,26 @@ async def _update_or_recreate_contact_in_google(
             merged_source_versions=merged_versions[-1],
         )
     except GoogleContactNotFoundError:
+        next_link = await _link_after_dead_secondary(
+            session, external_id, user_id=user_id
+        )
+        if next_link is not None:
+            logger.info(
+                "Merged-in Google contact no longer exists, dropping its link",
+                contact_id=contact_id,
+                external_id=external_id,
+                next_external_id=next_link.external_id,
+            )
+            await _delete_sync_link(session, external_id, user_id=user_id)
+            return await _update_or_recreate_contact_in_google(
+                session,
+                client,
+                contact_id,
+                next_link.external_id,
+                person_data,
+                next_link.version_hash,
+                user_id=user_id,
+            )
         logger.warning(
             "Linked Google contact no longer exists, recreating it",
             contact_id=contact_id,
@@ -1587,18 +1649,21 @@ async def _lock_contact_for_push(session: Any, contact_id: int) -> None:
 
 
 async def _read_sync_link(session: Any, contact_id: int) -> Any:
-    """Read a contact's Google sync link: ``external_id`` and ``version_hash``.
+    """Read the Google link a push targets: ``external_id`` and ``version_hash``.
 
-    Returns the row, or ``None`` when the contact has never been pushed. The
-    link is keyed by ``(integration_source, internal_id)`` and is independent of
-    which Google account is pushed to.
+    Returns the contact's primary link, else its oldest secondary, or ``None``
+    when the contact has never been pushed. The link is keyed by
+    ``(integration_source, internal_id)`` and is independent of which Google
+    account is pushed to.
     """
     result = await session.execute(
-        text("""
+        text(f"""
             SELECT external_id, version_hash
             FROM sync_metadata
             WHERE integration_source = :integration_source
               AND internal_id = :internal_id
+            ORDER BY {PRIMARY_LINK_FIRST}
+            LIMIT 1
         """),
         {"integration_source": "google", "internal_id": contact_id},
     )

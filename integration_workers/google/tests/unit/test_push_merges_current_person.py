@@ -30,7 +30,7 @@ async def _push(
     *,
     recorded_fallback: str | None = None,
 ) -> bool:
-    """Push, with the link recording ``recorded_fallback`` from the last pull.
+    """Push a contact's only link, which records ``recorded_fallback``.
 
     The link records no base, and was synced at the person's current etag, so
     the person is its own base: these tests are about the read and the merge,
@@ -40,11 +40,18 @@ async def _push(
     synced_at = (
         current.get("etag", "stored_etag") if isinstance(current, dict) else None
     )
-    with patch(
-        "worker._read_link_sync_state",
-        new_callable=AsyncMock,
-        return_value=LinkSyncState(address_fallback_country=recorded_fallback),
-    ) as recorded:
+    with (
+        patch(
+            "worker._read_link_sync_state",
+            new_callable=AsyncMock,
+            return_value=LinkSyncState(address_fallback_country=recorded_fallback),
+        ) as recorded,
+        patch(
+            "worker._link_after_dead_secondary",
+            new_callable=AsyncMock,
+            return_value=None,
+        ),
+    ):
         outcome = await _update_or_recreate_contact_in_google(
             AsyncMock(),
             client,
