@@ -27,6 +27,7 @@ from app.core.journal.services.daily_summary_prompt_builder import (
     MAX_AGENDA_PARTICIPANTS,
     MAX_CONTENT_LENGTH,
     MAX_DATE_ENTRIES,
+    MAX_SURFACED_LIST_TASKS,
     MAX_TASK_CONTACTS,
     MAX_TASK_ENTRIES,
     MAX_TASK_TEXT_LENGTH,
@@ -859,7 +860,7 @@ class TestUpcomingTasksSection:
         )
 
         assert "done, cancelled or lapsed" in prompt
-        assert "undated tasks on lists" in prompt
+        assert "undated tasks on any other list" in prompt
         assert "tasks on archived lists" in prompt
 
     def test_task_cap_states_the_overflow(self) -> None:
@@ -1005,6 +1006,108 @@ class TestListTasksInTheBriefing:
 
         assert "overdue tasks first, oldest first" in prompt
         assert "still open on its list" in prompt
+
+
+def _packing(
+    count: int, *, first_day: date, last_day: date, text: str = "item"
+) -> list[TaskReadModel]:
+    """``count`` undated tasks on a list kept for one trip."""
+    return [
+        build_task_read_model(
+            task=Task(
+                id=index,
+                user_id="user123",
+                text=f"{text} {index}",
+                task_list_id=60,
+                position=index,
+            ),
+            creating_journal=None,
+            due_journal=None,
+            intermediate_journals=[],
+            contacts=(),
+            task_list=TaskListRef(id=60, name="Packing", icon=None, archived=False),
+            today=_TODAY,
+            list_journal=_journal("Hut trip", first_day, last_day),
+        )
+        for index in range(1, count + 1)
+    ]
+
+
+class TestAListSurfacedByItsJournal:
+    """A packing list for this week's trip is one line, however long it is."""
+
+    def _prompt(self, *tasks: TaskReadModel, day: date = _TODAY) -> str:
+        return DailySummaryPromptBuilder().build(
+            _make_input(summary_date=day, upcoming_tasks=_due_soon(*tasks)), now=_NOW
+        )
+
+    def test_the_line_names_the_list_the_journal_and_the_first_tasks(self) -> None:
+        start = _TODAY + timedelta(days=4)
+
+        prompt = self._prompt(
+            *_packing(MAX_SURFACED_LIST_TASKS + 7, first_day=start, last_day=start)
+        )
+
+        assert (
+            '- List "Packing" for "Hut trip" (01 May, in 4 days), 12 open tasks '
+            "with no date of their own: item 1; item 2; item 3; item 4; item 5; "
+            "and 7 more"
+        ) in prompt
+        assert "item 6" not in prompt
+        assert "never describe them as due or overdue" in prompt
+
+    def test_one_task_on_a_trip_under_way(self) -> None:
+        prompt = self._prompt(
+            *_packing(
+                1,
+                first_day=_TODAY - timedelta(days=1),
+                last_day=_TODAY + timedelta(days=1),
+            )
+        )
+
+        assert (
+            '- List "Packing" for "Hut trip" (27 Apr, today), 1 open task with no '
+            "date of its own: item 1\n"
+        ) in prompt
+
+    def test_a_long_list_leaves_room_for_every_dated_task(self) -> None:
+        """The cap counts lines, so thirty items cost one of them."""
+        dated = [
+            _task(100 + index, due_date=_TODAY, text=f"Task-{index:02d}")
+            for index in range(MAX_TASK_ENTRIES - 1)
+        ]
+        packing = _packing(30, first_day=_TODAY, last_day=_TODAY)
+
+        prompt = self._prompt(*packing, *dated)
+
+        assert f"Task-{MAX_TASK_ENTRIES - 2:02d}" in prompt
+        assert "are not listed" not in prompt
+
+    def test_an_enormous_task_is_capped_inside_the_line(self) -> None:
+        prompt = self._prompt(
+            *_packing(
+                1,
+                first_day=_TODAY,
+                last_day=_TODAY,
+                text="x" * (MAX_TASK_TEXT_LENGTH + 1),
+            )
+        )
+
+        assert "x" * MAX_TASK_TEXT_LENGTH + "..." in prompt
+        assert "x" * (MAX_TASK_TEXT_LENGTH + 1) not in prompt
+
+    def test_a_week_without_one_is_not_told_about_lists(self) -> None:
+        prompt = self._prompt(_task(1, due_date=_TODAY))
+
+        assert "never describe them as due or overdue" not in prompt
+
+    def test_a_past_day_never_mentions_it(self) -> None:
+        prompt = self._prompt(
+            *_packing(1, first_day=_TODAY, last_day=_TODAY),
+            day=_TODAY - timedelta(days=1),
+        )
+
+        assert "Packing" not in prompt
 
 
 class TestNoForwardLookingTasksOnAnyOtherDay:
@@ -1619,7 +1722,7 @@ class TestTheOverflowNoteIsSharedByAllFourSections:
             f"capped at {MAX_AGENDA_ENTRIES}.)"
         ) in prompt
 
-    def test_the_week_counts_tasks_overdue_or_due_in_this_window(self) -> None:
+    def test_the_week_counts_tasks_or_lists_in_this_window(self) -> None:
         builder = DailySummaryPromptBuilder()
         tasks = [
             _task(i, due_date=_TODAY, text=f"Task-{i:02d}")
@@ -1632,7 +1735,7 @@ class TestTheOverflowNoteIsSharedByAllFourSections:
         )
 
         assert (
-            "(4 further tasks overdue or due in this window are not listed; the "
+            "(4 further tasks or lists in this window are not listed; the "
             f"list above is capped at {MAX_TASK_ENTRIES}.)"
         ) in prompt
 

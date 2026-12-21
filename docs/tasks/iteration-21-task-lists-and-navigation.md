@@ -5469,14 +5469,61 @@ associated with next week's journal as one row…* on Firefox and Mobile Chrome.
 - *Phase 10:* drop the briefing's filter in `DailySummaryInputAssembler._upcoming_tasks_for` when the
   prompt can mention a list (its text says undated list tasks are absent and words every task "Due …").
 
-#### Phase 10: Daily summary and association
+#### Phase 10: Daily summary and association ✅ DONE
 
+**Status:** ✅ Done — a three-PR native stack: refresh on association, list and task changes; refresh on
+journal changes; the prompt.
 **Prerequisites:** Phase 3, Phase 7, ITER21-004 Phase 4.
-**Estimated diff:** ~110 production → **~750 tracked**
+**Estimated diff:** ~110 production → **~750 tracked** · planned ≈ 650 / 495 / 540 buffered · **Actual:**
+insertions 837 (248 production, 586 tests), 322 (135 production, 186 tests), and about 495 (124
+production, 310 tests; the rest is mostly this record).
 
 **Acceptance Criteria:**
 
-- [ ] Briefing can mention an associated list; association change refreshes the summary.
+- [x] Briefing can mention an associated list; association change refreshes the summary.
+
+**Delivered:**
+- **The line.** The assembler hands on the upcoming read whole. `briefing_entries` groups a surfaced
+  list's undated tasks into one `SurfacedList`, and the prompt gives it one line: the list, the journal
+  and its day, the open count, the first five tasks and how many more. The section tells the model
+  never to call those tasks due or overdue. The 20-entry cap counts lines.
+- **Refresh.** `TodaysBriefingReach` answers whether a list or a journal can be on today's briefing.
+  Today is marked when an association is removed or swapped, or an associated list archived (always);
+  when one is added, unarchived or renamed (if the journal is in reach); when a task on a surfaced list
+  changes, joins (new tasks included, whatever they are due in) or leaves; and when a journal holding a list changes. Cancelling a task's own distant
+  due journal counts too, because the task becomes undated. So does a due journal deleted since, as a
+  merge deletes the one it absorbs: nothing left can say the task was not on the briefing.
+- **Inbound Google changes that publish no event**, cancellation above all, now mark today as well as
+  the journal's own days. That also fixes due tasks, which today's briefing went on naming.
+- Docs: `domain-architecture.md` (invalidation table, the briefing's line), `api-design.md`, and the
+  `get_daily_summary` MCP docstring.
+
+**Tests:** unit — `test_briefing_entries.py`, `test_daily_summary_prompt_builder.py` ›
+`TestAListSurfacedByItsJournal`, `test_daily_summary_input_assembler.py`,
+`test_daily_summary_invalidation_targets.py` › `TestAJournalThatSurfacesItsLists`,
+`test_daily_summary_invalidation_service.py` › `TestAListsJournalChanging`,
+`TestAJournalWithAListChanging`, `TestATaskOnASurfacedListChanging`; integration —
+`test_summary_task_date_invalidation_integration.py` › `TestAListSurfacedByItsJournal`,
+`test_inbound_agenda_invalidation.py` (cancellation), `test_daily_summary_tasks_input.py`,
+`test_daily_summary_freshness_mcp.py`. `TodaysBriefingReach` has no test file of its own: the service
+tests run it over the same repository doubles. No E2E: no UI or payload change, and the e2e stack answers every
+summary with fixed stub text.
+
+**Decisions:**
+- **Only today is marked, not the journal's own days**, departing from ITER21-004 Phase 6's note: no
+  past-day summary names an undated task.
+- **What takes the line away is not tested against the journal's days or the list's tasks**: the event
+  is read later, when the journal may have moved or the last task been ticked off.
+- **Any change to a task on a surfaced list marks today**, even one dated beyond the week.
+- **Reordering a list refreshes nothing** (approved with the plan): it publishes no event, so the
+  five tasks named may be out of date until the next refresh; the count is not.
+- **Accepted:** an inbound attendee or calendar-detail change also marks today when the journal is on
+  the briefing.
+
+**Notes for later phases:**
+- *ITER21-007:* an instance list created already associated publishes `TaskListCreated`, which the
+  summary does not consume; its tasks' `TaskCreated` events mark today. Auto-archiving is covered if it
+  publishes `TaskListUpdated` with `archived_at`.
 
 ---
 
