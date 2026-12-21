@@ -67,7 +67,6 @@ from core_shared.models.sync_metadata import (
     recorded_address_fallback,
 )
 from core_shared.repositories import (
-    CREATED_BY_INTENT_KEY,
     ActiveCalendarChannel,
     CalendarWatchRenewal,
     CalendarWatchRepository,
@@ -76,6 +75,7 @@ from core_shared.repositories import (
     IntegrationLinkRepository,
     KnownCreate,
     MergedAliasRepository,
+    PushedContent,
     SyncJobRepository,
     UnmatchedParticipantRepository,
     UserSettingsReader,
@@ -1246,15 +1246,6 @@ def _created_outcome(person: dict[str, Any], *, recreated: bool = False) -> Push
     return PushOutcome(person, recreated, raw_synced_entries(person, None))
 
 
-async def _record_creating_intent(
-    session: AsyncSession, external_id: str, intent_id: UUID, *, user_id: str
-) -> None:
-    """Remember which create made the person, to know another it left behind."""
-    await IntegrationLinkRepository(session).patch_reference_data(
-        "google", external_id, {CREATED_BY_INTENT_KEY: str(intent_id)}, user_id=user_id
-    )
-
-
 async def _create_and_link_person(
     session: AsyncSession,
     client: GoogleAPIClient,
@@ -1271,7 +1262,7 @@ async def _create_and_link_person(
     re-pointed at the new one. Raises as ``create_person_once`` does.
     """
 
-    async def save_link(person: dict[str, Any], intent_id: UUID) -> PushOutcome:
+    async def save_link(person: dict[str, Any]) -> PushOutcome:
         outcome = _created_outcome(person, recreated=replaces is not None)
         if replaces is not None:
             await _repoint_sync_link(
@@ -1280,10 +1271,9 @@ async def _create_and_link_person(
         await _record_push_link(
             session, contact_id, outcome, user_id=user_id, synced_at=synced_at
         )
-        await _record_creating_intent(
-            session, person["resourceName"], intent_id, user_id=user_id
-        )
         return outcome
+
+    sent = serialise_synced_entries(raw_synced_entries(person_data, None))
 
     outcome = await create_person_once(
         session,
@@ -1292,6 +1282,7 @@ async def _create_and_link_person(
         person_data,
         save_link,
         user_id=user_id,
+        pushed=PushedContent(version=synced_at, entries=sent),
         replaces=replaces,
     )
     logger.info(
@@ -1997,7 +1988,6 @@ async def _settle_unlinked_creates(
     session: AsyncSession,
     client: GoogleAPIClient,
     unknown_people: list[GooglePerson],
-    transformer: GoogleContactTransformer,
     *,
     user_id: str,
 ) -> dict[str, _Settled]:
@@ -2029,7 +2019,7 @@ async def _settle_unlinked_creates(
         if intent_id is None or create is None:
             continue
         outcome = await _settle_unlinked_create(
-            session, client, person, intent_id, create, transformer, user_id=user_id
+            session, client, person, intent_id, create, user_id=user_id
         )
         settled[person.resource_name] = outcome
         logger.info(
@@ -2047,7 +2037,6 @@ async def _settle_unlinked_create(
     person: GooglePerson,
     intent_id: UUID,
     create: KnownCreate,
-    transformer: GoogleContactTransformer,
     *,
     user_id: str,
 ) -> _Settled:
@@ -2083,9 +2072,8 @@ async def _settle_unlinked_create(
 
     if unfinished and create.contact_id is not None:
         await _record_unfinished_push(
-            session, create.contact_id, person, create, transformer, user_id=user_id
+            session, create.contact_id, person, create.pushed, user_id=user_id
         )
-    await _record_creating_intent(session, name, intent_id, user_id=user_id)
     return _Settled.LINKED
 
 
@@ -2093,16 +2081,16 @@ async def _record_unfinished_push(
     session: AsyncSession,
     contact_id: int,
     person: GooglePerson,
-    create: KnownCreate,
-    transformer: GoogleContactTransformer,
+    pushed: PushedContent,
     *,
     user_id: str,
 ) -> None:
     """Record on the person's link the push whose answer was lost.
 
-    The contact may have been edited since, and those edits are newer than the
-    person. So the person's version is recorded as synced and its import as
-    pending: the backend then applies it only to a contact owed no push.
+    Recorded as that push would have been: the version and the entries it sent.
+    An edit made since, here or in Google, is then still owed to the other side.
+    The person's import is pending: the backend applies it only to a contact
+    owed no push.
     """
     await _upsert_sync_metadata(
         session=session,
@@ -2111,13 +2099,12 @@ async def _record_unfinished_push(
         etag=person.etag,
         integration_source="google",
         user_id=user_id,
-        synced_at=create.opened_at,
+        synced_at=pushed.version,
     )
-    held = synced_entries_of(person, transformer.address_fallback_country(person))
     await IntegrationLinkRepository(session).patch_reference_data(
         "google",
         person.resource_name,
-        {SYNCED_ENTRIES_KEY: serialise_synced_entries(held), PENDING_IMPORT_KEY: True},
+        {SYNCED_ENTRIES_KEY: dict(pushed.entries), PENDING_IMPORT_KEY: True},
         user_id=user_id,
     )
 
@@ -2168,7 +2155,6 @@ async def _emit_contact_sync_events(
         session,
         client,
         [p for p in listed if p.resource_name not in known_external_ids],
-        transformer,
         user_id=str(user_id),
     )
     present = [

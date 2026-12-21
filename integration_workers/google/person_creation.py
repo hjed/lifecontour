@@ -15,6 +15,7 @@ from core_shared.repositories import (
     ClosedIntent,
     ContactPushIntentRepository,
     IntegrationLinkRepository,
+    PushedContent,
 )
 from google.auth.exceptions import GoogleAuthError
 from googleapiclient.errors import HttpError
@@ -62,9 +63,10 @@ async def create_person_once[T](
     client: GoogleAPIClient,
     contact_id: int,
     person_data: dict[str, Any],
-    save_link: Callable[[dict[str, Any], UUID], Awaitable[T]],
+    save_link: Callable[[dict[str, Any]], Awaitable[T]],
     *,
     user_id: str,
+    pushed: PushedContent,
     replaces: str | None = None,
 ) -> T:
     """Create the contact's person, save its link and commit both.
@@ -73,15 +75,18 @@ async def create_person_once[T](
     the caller's push lock. A person whose link cannot be saved is removed
     again; if that fails too, the intent stays and blocks another create.
 
-    ``save_link`` records the new person's link, given the person and the intent
-    that created it, and its result is returned.
+    ``save_link`` records the new person's link, given the person, and its
+    result is returned. ``pushed`` is what ``person_data`` holds, kept on the
+    intent for a pull that finds the person before its link is saved.
     ``replaces`` is the linked person Google no longer has, if there was one.
 
     Raises:
         PersonNotNeededError: The contact is being created by another push,
             was linked by one, or no longer exists.
     """
-    intent_id = await _claim(session, contact_id, user_id=user_id, replaces=replaces)
+    intent_id = await _claim(
+        session, contact_id, user_id=user_id, pushed=pushed, replaces=replaces
+    )
     try:
         person = await client.create_contact(
             {
@@ -105,7 +110,7 @@ async def create_person_once[T](
         ):
             # A pull met another person this create made, and linked that one.
             raise PersonNotNeededError(contact_id, "linked_meanwhile")
-        saved = await save_link(person, intent_id)
+        saved = await save_link(person)
         await session.commit()
     except Exception:
         await _abandon(
@@ -116,11 +121,19 @@ async def create_person_once[T](
 
 
 async def _claim(
-    session: AsyncSession, contact_id: int, *, user_id: str, replaces: str | None
+    session: AsyncSession,
+    contact_id: int,
+    *,
+    user_id: str,
+    pushed: PushedContent,
+    replaces: str | None,
 ) -> UUID:
     """Commit the intent, if the link is still the one the caller read."""
     intent_id = await ContactPushIntentRepository(session).open_intent(
-        contact_id=contact_id, integration_source=_SOURCE, user_id=user_id
+        contact_id=contact_id,
+        integration_source=_SOURCE,
+        user_id=user_id,
+        pushed=pushed,
     )
     if intent_id is None:
         await session.rollback()

@@ -1,13 +1,13 @@
 """Integration tests: ``ContactPushIntentRepository`` allows one create at a time."""
 
-import json
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
 from core_shared.repositories.contact_push_intent_repository import (
-    CREATED_BY_INTENT_KEY,
     ClosedIntent,
     ContactPushIntentRepository,
+    PushedContent,
 )
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -15,6 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from tests.integration.contact_seeding import TEST_USER_ID, seed_contact
 
 OTHER_USER_ID = "push-intent-other"
+_SENT = PushedContent(
+    version=datetime(2026, 12, 1, tzinfo=UTC), entries={"emailAddresses": ["a@b"]}
+)
 
 
 async def _open(
@@ -23,9 +26,10 @@ async def _open(
     *,
     source: str = "google",
     user_id: str = TEST_USER_ID,
+    pushed: PushedContent = _SENT,
 ) -> UUID | None:
     return await ContactPushIntentRepository(conn).open_intent(
-        contact_id=contact_id, integration_source=source, user_id=user_id
+        contact_id=contact_id, integration_source=source, user_id=user_id, pushed=pushed
     )
 
 
@@ -67,6 +71,10 @@ class TestContactPushIntentRepository:
         closed = await repo.close_intent(first, user_id=TEST_USER_ID)
 
         assert closed is ClosedIntent.CONTACT_WAITING
+        assert (
+            await repo.close_intent(first, user_id=TEST_USER_ID)
+            is ClosedIntent.ALREADY_CLOSED
+        )
         assert await _opened(clean_database, contact_id) != first
 
     async def test_an_intent_expires_after_a_day_and_is_then_renewed(
@@ -76,11 +84,17 @@ class TestContactPushIntentRepository:
         contact_id = await seed_contact(clean_database)
         first = await _opened(clean_database, contact_id)
 
+        resent = PushedContent(version=None, entries={})
+
         await _age(clean_database, first, hours=23)
-        assert await _open(clean_database, contact_id) is None
+        assert await _open(clean_database, contact_id, pushed=resent) is None
         await _age(clean_database, first, hours=25)
-        assert await _open(clean_database, contact_id) == first
+        assert await _open(clean_database, contact_id, pushed=resent) == first
         assert await _open(clean_database, contact_id) is None
+        known = await ContactPushIntentRepository(clean_database).find_creates(
+            [first], integration_source="google", user_id=TEST_USER_ID
+        )
+        assert known[first].pushed == resent
 
     async def test_an_intent_outlives_its_contact(
         self, clean_database: AsyncConnection
@@ -115,36 +129,26 @@ class TestContactPushIntentRepository:
             is ClosedIntent.CONTACT_WAITING
         )
 
-    async def test_creates_are_known_by_their_intent_or_the_link_they_saved(
+    async def test_every_create_is_known_by_its_intent_finished_or_not(
         self, clean_database: AsyncConnection
     ) -> None:
+        """A finished create is remembered too, after its contact is deleted."""
         repo = ContactPushIntentRepository(clean_database)
         waiting = await seed_contact(clean_database)
-        deleted = await seed_contact(clean_database)
+        abandoned_contact = await seed_contact(clean_database)
         linked = await seed_contact(clean_database)
+        forgotten_contact = await seed_contact(clean_database)
         unfinished = await _opened(clean_database, waiting)
-        abandoned = await _opened(clean_database, deleted)
-        finished = uuid4()
-        await clean_database.execute(
-            text("DELETE FROM contacts WHERE id = :cid"), {"cid": deleted}
-        )
-        await clean_database.execute(
-            text("""
-                INSERT INTO sync_metadata
-                    (user_id, internal_id, integration_source, external_id,
-                     version_hash, sync_status, last_synced_at, reference_data)
-                VALUES (:uid, :cid, 'google', 'people/linked', 'e', 'success',
-                        now(), :data),
-                       (:uid, :cid, 'google', 'people/legacy', 'e', 'success',
-                        now(), 'not json')
-            """),
-            {
-                "uid": TEST_USER_ID,
-                "cid": linked,
-                "data": json.dumps({CREATED_BY_INTENT_KEY: str(finished)}),
-            },
-        )
-        ids = [unfinished, abandoned, finished, uuid4()]
+        abandoned = await _opened(clean_database, abandoned_contact)
+        finished = await _opened(clean_database, linked)
+        forgotten = await _opened(clean_database, forgotten_contact)
+        for intent_id in (finished, forgotten):
+            await repo.close_intent(intent_id, user_id=TEST_USER_ID)
+        for contact_id in (abandoned_contact, forgotten_contact):
+            await clean_database.execute(
+                text("DELETE FROM contacts WHERE id = :cid"), {"cid": contact_id}
+            )
+        ids = [unfinished, abandoned, finished, forgotten, uuid4()]
 
         known = await repo.find_creates(
             ids, integration_source="google", user_id=TEST_USER_ID
@@ -153,11 +157,13 @@ class TestContactPushIntentRepository:
             ids, integration_source="google", user_id=OTHER_USER_ID
         )
 
-        assert {key: create.contact_id for key, create in known.items()} == {
-            unfinished: waiting,
-            abandoned: None,
-            finished: linked,
+        assert {
+            key: (create.contact_id, create.finished) for key, create in known.items()
+        } == {
+            unfinished: (waiting, False),
+            abandoned: (None, False),
+            finished: (linked, True),
+            forgotten: (None, True),
         }
-        assert known[unfinished].opened_at is not None
-        assert known[finished].opened_at is None
+        assert known[unfinished].pushed == _SENT
         assert others == {}

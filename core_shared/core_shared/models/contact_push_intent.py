@@ -2,29 +2,33 @@
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
-    UniqueConstraint,
     Uuid,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core_shared.models.base import Base
 
 
 class ContactPushIntent(Base):
-    """A create sent, or about to be sent, whose outcome is not recorded yet.
+    """A create sent, or about to be sent, to an external service.
 
-    Committed before the external service is called and removed with the commit
-    that saves the new record's link. A row left behind therefore means "this
-    contact may already exist there", and stops a second create. A row whose
+    Committed before the service is called and closed with the commit that
+    saves the new record's link. An open row therefore means "this contact may
+    already exist there", and stops a second create. A closed row stays, so a
+    second record the create left behind is still known as ours. A row whose
     contact has since been deleted keeps no ``contact_id``: nobody wants the
-    record that create made.
+    records that create made. ``pushed_version`` and ``pushed_entries`` are
+    what the create sent, for a create whose answer was lost.
 
     Read and write it through ``core_shared.repositories.
     contact_push_intent_repository.ContactPushIntentRepository``.
@@ -32,10 +36,12 @@ class ContactPushIntent(Base):
 
     __tablename__ = "contact_push_intents"
     __table_args__ = (
-        UniqueConstraint(
+        Index(
+            "uq_contact_push_intents_open_contact_source",
             "contact_id",
             "integration_source",
-            name="uq_contact_push_intents_contact_source",
+            unique=True,
+            postgresql_where=text("closed_at IS NULL"),
         ),
     )
 
@@ -53,4 +59,13 @@ class ContactPushIntent(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=text("now()"),
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    pushed_version: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    pushed_entries: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
