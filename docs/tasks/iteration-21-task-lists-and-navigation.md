@@ -5606,7 +5606,7 @@ surface.
 **Status:** ✅ Done — two stacked PRs.
 **Prerequisites:** Phase 2.
 **Estimated diff:** ~160 production → **~1,200 tracked** · **Actual:** ~290 production →
-**~1,475 tracked** (foundation ~530, behaviour ~945), docstrings and tests making up most of it.
+**~1,600 tracked** (foundation ~530, behaviour ~1,060), docstrings and tests making up most of it.
 
 **Acceptance Criteria:**
 

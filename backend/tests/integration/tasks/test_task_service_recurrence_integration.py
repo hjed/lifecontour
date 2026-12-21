@@ -8,6 +8,7 @@ else makes one, and that a failure leaves the task open.
 Nothing in the product can set a recurrence yet, so every test seeds it.
 """
 
+import asyncio
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock
 
@@ -41,7 +42,13 @@ from app.core.settings.models import UserSettings
 from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from app.core.tasks.services.task_service import TaskService
 from app.infrastructure.unit_of_work import unit_of_work
-from tests.integration.concurrency_helpers import bounded, overlap
+from tests.integration.concurrency_helpers import (
+    backend_pid,
+    bounded,
+    overlap,
+    settle,
+    wait_until_blocked_on_a_lock,
+)
 from tests.integration.tasks.task_seeding import (
     USER_ID,
     committed_task_list,
@@ -431,3 +438,83 @@ class TestTheCompletionAndItsCopyAreOneWrite:
                 top,
                 recurring,
             ]
+
+    @pytest.mark.slow
+    async def test_reorders_around_a_completion_and_a_reopen_do_not_deadlock(
+        self, async_engine: AsyncEngine
+    ) -> None:
+        """The first reorder waits for the completion while holding ``held``.
+        A task with a lower id reopens, and a second reorder takes it and waits
+        for ``held``. The first must let go before it reads the list again."""
+        async with committed_task_list(async_engine) as (owner, list_id):
+            async with async_engine.begin() as setup:
+                reopened, held, recurring = [
+                    await create_list_task(
+                        setup,
+                        task_list_id=list_id,
+                        position=position,
+                        status=TaskStatus.DONE
+                        if position == 0
+                        else TaskStatus.NOT_DONE,
+                        recurrence=EVERY_DAY if position == 2 else None,
+                        user_id=owner,
+                    )
+                    for position in range(3)
+                ]
+
+            async def set_status(
+                connection: AsyncConnection, task_id: int, status: TaskStatus
+            ) -> None:
+                await service_on(
+                    connection, SqlUserSettingsRepository(connection)
+                ).set_status(
+                    user_id=owner,
+                    task_id=task_id,
+                    status=status,
+                    transaction=connection,
+                )
+
+            async def move_to_top(connection: AsyncConnection, task_id: int) -> None:
+                await service_on(
+                    connection, SqlUserSettingsRepository(connection)
+                ).reorder_task(
+                    user_id=owner,
+                    task_id=task_id,
+                    after_task_id=None,
+                    transaction=connection,
+                )
+
+            async with (
+                async_engine.connect() as completing,
+                async_engine.connect() as reopening,
+                async_engine.connect() as one,
+                async_engine.connect() as two,
+            ):
+                first: asyncio.Task[None] | None = None
+                second: asyncio.Task[None] | None = None
+                try:
+                    one_pid, two_pid = await backend_pid(one), await backend_pid(two)
+                    async with unit_of_work(completing):
+                        await set_status(completing, recurring, TaskStatus.DONE)
+                        first = asyncio.create_task(move_to_top(one, held))
+                        await wait_until_blocked_on_a_lock(async_engine, one_pid)
+                        await bounded(
+                            set_status(reopening, reopened, TaskStatus.NOT_DONE)
+                        )
+                        second = asyncio.create_task(move_to_top(two, reopened))
+                        await wait_until_blocked_on_a_lock(async_engine, two_pid)
+                    await bounded(first)
+                    await bounded(second)
+                finally:
+                    await settle(first, second)
+
+            async with async_engine.connect() as check:
+                order = await SqlTaskRepository(check).find_open_tasks_on_list(
+                    list_id, owner
+                )
+            assert {task.recurrence_of_task_id or task.id for task in order} == {
+                reopened,
+                held,
+                recurring,
+            }
+            assert order[-1].recurrence_of_task_id == recurring

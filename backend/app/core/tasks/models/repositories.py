@@ -72,8 +72,9 @@ class TaskRepository(ABC):
       list ``FOR SHARE`` too, then every open task on it. Share locks never wait
       on each other, so a reorder and a task write meet only on task rows and
       cannot form a cycle. (An exclusive list lock here did deadlock against
-      them.) It locks the open tasks until a pass finds no new one, because one
-      that waited for a recurring task's completion missed the copy it made.
+      them.) Having waited for a recurring task's completion, it has missed the
+      copy that made, so it reads the open tasks again and, if they differ,
+      releases its task locks and takes them afresh in ascending id.
     - Creates on a list take it ``FOR NO KEY UPDATE`` holding no task lock.
     - A recurring task's copy (:meth:`insert_recurring_copy`) is the one insert
       that does not: the completion making it holds the original task and the
