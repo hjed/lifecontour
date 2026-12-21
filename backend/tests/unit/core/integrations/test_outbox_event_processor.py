@@ -383,7 +383,7 @@ class TestOutboxEventProcessor:
         result = await processor.process_event(contact_updated_event)
 
         # Verify the event's link was looked up
-        mock_sync_metadata_repo.find_by_external_id.assert_called_once_with(
+        mock_sync_metadata_repo.find_by_external_id.assert_called_with(
             integration_source="google",
             external_id="people/c123456789",
             user_id=SYNC_OWNER,
@@ -1683,7 +1683,7 @@ class TestOutboxEventProcessor:
         assert result["integration_source"] == "google"
 
         # Verify lookup used normalized 'google'
-        mock_sync_metadata_repo.find_by_external_id.assert_called_once_with(
+        mock_sync_metadata_repo.find_by_external_id.assert_called_with(
             integration_source="google",
             external_id="people/c999888777",
             user_id=SYNC_OWNER,

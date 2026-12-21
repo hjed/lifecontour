@@ -6,8 +6,10 @@ what that contact lacks. Covers both events, for Google and Immich.
 """
 
 from typing import Any
+from unittest.mock import patch
 
 import pytest
+from core_shared.contact_identity import ContactIdentityResolver, ContactOwnership
 from core_shared.models.contacts.important_date_types import ImportantDateType
 from core_shared.models.contacts.sync_scope import ContactSyncField, ContactSyncScope
 from core_shared.models.outbox import OutboxEvent
@@ -17,7 +19,10 @@ from core_shared.sync_base import pending_import, recorded_synced_entries
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core.integrations.outbox_event_processor import OutboxEventProcessor
+from app.core.integrations.outbox_event_processor import (
+    OutboxEventProcessingError,
+    OutboxEventProcessor,
+)
 from tests.integration.contact_seeding import TEST_USER_ID, seed_contact
 from tests.integration.integrations.link_consolidation_helpers import (
     build_contact_service,
@@ -149,6 +154,38 @@ class TestInboundMergedRecords:
         if linked:
             expected["merged-away"] = ("etag-new", MERGED_AWAY_ID)
         assert await _links(clean_database, contact_id) == expected
+
+    async def test_a_merge_that_takes_the_records_primary_role_makes_it_fill_only(
+        self, clean_database: AsyncConnection
+    ) -> None:
+        """A secondary stands in for a missing primary until a merge brings one.
+
+        If that commits after the event resolved the record, the event must
+        not go on to write it over what the merge kept.
+        """
+        contact_id = await _merged_contact(clean_database, linked=True)
+        await clean_database.execute(
+            text("DELETE FROM sync_metadata WHERE external_id = 'own'")
+        )
+        resolve = ContactIdentityResolver.resolve
+        merges = [seed_contact_link(clean_database, contact_id, "own")]
+
+        async def then_merge(*args: Any, **kwargs: Any) -> ContactOwnership:
+            owner = await resolve(*args, **kwargs)
+            if merges:
+                await merges.pop()
+            return owner
+
+        with (
+            patch.object(ContactIdentityResolver, "resolve", then_merge),
+            pytest.raises(OutboxEventProcessingError),
+        ):
+            await _apply(clean_database, "updated", company="Initech")
+        await _apply(clean_database, "updated", company="Initech")
+
+        assert await _contacts(clean_database) == [
+            (contact_id, "Caterina", "De Sousa", "Acme", None)
+        ]
 
     async def test_with_nothing_to_add_the_contact_is_not_written(
         self, clean_database: AsyncConnection
