@@ -1520,6 +1520,7 @@ class TestDetectLocalChanges:
         )
 
 
+@pytest.mark.usefixtures("without_push_intents")
 class TestPushSyncLogic:
     """Test cases for push sync logic (local → Google)."""
 

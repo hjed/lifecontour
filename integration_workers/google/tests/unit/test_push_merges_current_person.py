@@ -51,6 +51,7 @@ async def _push(
             new_callable=AsyncMock,
             return_value=None,
         ),
+        patch("worker._record_push_link", new_callable=AsyncMock),
     ):
         outcome = await _update_or_recreate_contact_in_google(
             AsyncMock(),
@@ -60,6 +61,7 @@ async def _push(
             person_data=person_data,
             etag=synced_at,
             user_id="1",
+            synced_at=None,
         )
     recorded.assert_awaited_once()
     return outcome.recreated
@@ -114,6 +116,7 @@ async def test_update_falls_back_to_the_stored_etag() -> None:
     assert client.update_contact.await_args.kwargs["etag"] == "stored_etag"
 
 
+@pytest.mark.usefixtures("without_push_intents")
 @pytest.mark.asyncio
 async def test_person_deleted_in_google_is_recreated_from_the_payload() -> None:
     client = AsyncMock()
