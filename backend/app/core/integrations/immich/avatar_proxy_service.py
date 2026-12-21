@@ -24,7 +24,13 @@ class AvatarNotFoundError(Exception):
 
 
 class _PersonHasNoThumbnail(AvatarNotFoundError):
-    """Immich answered, but not with this person's thumbnail."""
+    """Immich answered that this person, or their thumbnail, is not there."""
+
+
+# Immich answers 400 for a person that does not exist or is not the user's,
+# and 404 for a person without a thumbnail. Any other error would meet the next
+# person too.
+_PERSON_HAS_NO_THUMBNAIL = frozenset({400, 404})
 
 
 class AvatarProxyService:
@@ -145,7 +151,12 @@ class AvatarProxyService:
                 person_id=person_id,
                 status=e.response.status_code,
             )
-            raise _PersonHasNoThumbnail(
+            error = (
+                _PersonHasNoThumbnail
+                if e.response.status_code in _PERSON_HAS_NO_THUMBNAIL
+                else AvatarNotFoundError
+            )
+            raise error(
                 f"Immich returned {e.response.status_code} for person {person_id}"
             ) from e
         except httpx.RequestError as e:

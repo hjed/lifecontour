@@ -268,15 +268,17 @@ class TestSeveralLinkedPeople:
         ):
             return await service.get_avatar_bytes(contact_id=42, user_id="user1")
 
+    @pytest.mark.parametrize("gone", [400, 404])
     async def test_the_next_person_is_used_when_one_is_gone_from_immich(
         self,
+        gone: int,
         service: AvatarProxyService,
         mock_ext_ref_repo: AsyncMock,
         mock_token_service: AsyncMock,
     ) -> None:
         def respond(request: httpx.Request) -> httpx.Response:
             if "/own/" in request.url.path:
-                return httpx.Response(404)
+                return httpx.Response(gone)
             return httpx.Response(200, content=b"moved-face")
 
         image, _ = await self._fetch(
@@ -284,6 +286,25 @@ class TestSeveralLinkedPeople:
         )
 
         assert image == b"moved-face"
+
+    @pytest.mark.parametrize("status", [401, 403, 429, 500, 503])
+    async def test_an_error_about_more_than_the_person_is_tried_once(
+        self,
+        status: int,
+        service: AvatarProxyService,
+        mock_ext_ref_repo: AsyncMock,
+        mock_token_service: AsyncMock,
+    ) -> None:
+        attempts: list[str] = []
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            attempts.append(request.url.path)
+            return httpx.Response(status)
+
+        with pytest.raises(AvatarNotFoundError, match=str(status)):
+            await self._fetch(service, mock_ext_ref_repo, mock_token_service, respond)
+
+        assert len(attempts) == 1
 
     async def test_an_unreachable_immich_is_tried_once(
         self,
