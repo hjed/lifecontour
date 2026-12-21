@@ -464,7 +464,7 @@ that saves the link. While the row exists no other push creates that contact:
 | Google refuses it (4xx), or sign-in fails before it is sent | removed | creates |
 | The link or its commit fails, and the new person is deleted again | removed | creates |
 | The response is lost, Google returns 5xx, the worker stops, or that delete fails | stays, for 24 hours | skips the contact |
-| The contact is deleted or merged away meanwhile | removed | the new person is deleted |
+| The contact is deleted or merged away meanwhile | stays for good, as a record of the create | the new person is deleted |
 
 **The pull settles what an interrupted create left behind.** Each created person carries its
 intent's random id in `clientData`, which users never see, and the link remembers the id too
@@ -475,10 +475,10 @@ person whose id this database remembers:
 
 | The contact it was created for | What the pull does |
 |---|---|
-| has no Google link | links the person and applies it as an update |
+| has no Google link | links the person, and applies it as an update unless the contact was edited since: those edits are pushed instead |
 | is linked to another person that still exists | deletes the person: one create made both, as when the HTTP library resends a dropped request |
 | is linked to a person Google no longer has | moves the link to this one, as after merging people in Google |
-| was deleted | deletes the person |
+| was deleted | deletes the person, and any other from the same create that turns up later |
 
 A person with any other id, or several, is imported like one created in Google. A second
 installation, or a database restored from a backup, therefore never deletes people it does

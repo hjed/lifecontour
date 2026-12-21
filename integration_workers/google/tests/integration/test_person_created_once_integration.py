@@ -16,6 +16,9 @@ from uuid import uuid4
 import httplib2
 import pytest
 import pytest_asyncio
+from core_shared.repositories.contact_push_intent_repository import (
+    ContactPushIntentRepository,
+)
 from core_shared.testing.seeding import seed_contact
 from googleapiclient.errors import HttpError
 from sqlalchemy import text
@@ -358,6 +361,90 @@ class TestThePullSettlesAnUnfinishedCreate:
         assert await _imports(db_session) == [("contact.updated", "people/new1")]
         await _push(db_session, google, contact_id, "event")
         assert google.creates == 1
+
+    async def test_edits_made_before_the_person_was_found_are_kept(
+        self, db_session: AsyncSession, contact_id: int
+    ) -> None:
+        """The person holds what the create sent, which is older than the edit.
+
+        The backend applies a version the link does not record, so the link
+        must record this one, and count the contact as still owed a push.
+        """
+        google = await self._unanswered(db_session, contact_id)
+        await db_session.execute(
+            text(
+                "UPDATE contacts SET updated_at = now() + interval '1 s' WHERE id = :cid"
+            ),
+            {"cid": contact_id},
+        )
+        await db_session.commit()
+
+        await _push(db_session, google, contact_id, "pull")
+
+        link = (
+            await db_session.execute(
+                text("""
+                    SELECT sm.version_hash, sm.last_synced_at < c.updated_at AS owed
+                    FROM sync_metadata sm JOIN contacts c ON c.id = sm.internal_id
+                    WHERE c.id = :cid
+                """),
+                {"cid": contact_id},
+            )
+        ).one()
+        assert (link.version_hash, link.owed) == ("e1", True)
+
+    async def test_a_contact_deleted_while_its_person_is_linked_leaves_nothing(
+        self, db_session: AsyncSession, contact_id: int
+    ) -> None:
+        google = await self._unanswered(db_session, contact_id)
+
+        find_creates = ContactPushIntentRepository.find_creates
+
+        async def deleted_just_after(*args: Any, **kwargs: Any) -> Any:
+            found = await find_creates(*args, **kwargs)
+            await _delete_contact(db_session, contact_id)
+            return found
+
+        with patch.object(
+            ContactPushIntentRepository, "find_creates", deleted_just_after
+        ):
+            await _push(db_session, google, contact_id, "pull")
+
+        assert google.people == {}
+        assert await _links(db_session, contact_id) == []
+        assert await _imports(db_session) == []
+
+    async def test_a_deleted_contacts_second_person_found_later_is_deleted_too(
+        self, db_session: AsyncSession, contact_id: int
+    ) -> None:
+        google = await self._unanswered(db_session, contact_id)
+        resent = dict(google.people["people/new1"])
+        await _delete_contact(db_session, contact_id)
+        await _push(db_session, google, contact_id, "pull")
+
+        google.people["people/resent"] = resent
+        await _push(db_session, google, contact_id, "pull")
+
+        assert google.people == {}
+        assert await _imports(db_session) == []
+
+    async def test_a_pull_that_settles_a_running_create_leaves_one_person(
+        self, db_session: AsyncSession, contact_id: int, path: str
+    ) -> None:
+        """The HTTP library is still resending when the pull meets the first."""
+        google = _Google()
+
+        async def pull_finds_the_first_try() -> None:
+            google.people["people/first"] = google.people.pop("people/new1")
+            await _push(db_session, google, contact_id, "pull")
+            google.people["people/new1"] = dict(google.people["people/first"])
+
+        google.after_create = pull_finds_the_first_try
+
+        await _push(db_session, google, contact_id, path)
+
+        assert list(google.people) == ["people/first"]
+        assert await _links(db_session, contact_id) == ["people/first"]
 
     async def test_a_second_person_from_one_create_is_deleted(
         self, db_session: AsyncSession, contact_id: int, path: str

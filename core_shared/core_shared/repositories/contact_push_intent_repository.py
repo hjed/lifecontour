@@ -79,20 +79,34 @@ class ContactPushIntentRepository:
         return intent_id
 
     async def close_intent(self, intent_id: UUID, *, user_id: str) -> ClosedIntent:
-        """Remove the intent, telling whether its contact is still there."""
+        """Remove the intent, telling whether its contact is still there.
+
+        Until the caller commits, the contact cannot be deleted. The intent of
+        a deleted contact stays: the create may have made a second record, and
+        nothing else would tell that nobody wants it.
+        """
+        params = {"intent_id": intent_id, "user_id": user_id}
         result = await self._conn.execute(
             text("""
-                DELETE FROM contact_push_intents
+                SELECT contact_id
+                FROM contact_push_intents
                 WHERE id = :intent_id AND user_id = :user_id
-                RETURNING contact_id
+                FOR UPDATE
             """),
-            {"intent_id": intent_id, "user_id": user_id},
+            params,
         )
         row = result.fetchone()
         if row is None:
             return ClosedIntent.ALREADY_CLOSED
         if row.contact_id is None:
             return ClosedIntent.CONTACT_DELETED
+        await self._conn.execute(
+            text("""
+                DELETE FROM contact_push_intents
+                WHERE id = :intent_id AND user_id = :user_id
+            """),
+            params,
+        )
         return ClosedIntent.CONTACT_WAITING
 
     async def find_creates(
