@@ -1,7 +1,7 @@
 # Fake Google People API (and, later, Immich) for the E2E stack only.
 # Pinned so the image does not change under us between CI runs; Dependabot
 # (package-ecosystem: docker and pip for this directory) bumps it.
-FROM python:3.14.10-slim
+FROM python:3.15.2-slim
 
 WORKDIR /app
 
