@@ -237,7 +237,9 @@ dual-write has been removed: every writer now persists the canonical link (plus
   below; `superseded_versions` and `merged_source_versions`, written by the
   push, mark the pulls it outdated.
 - `SyncMetadataRepository.upsert_contact_link` (manual Immich linking) and
-  `repoint_contact_links` (contact merge) operate on `sync_metadata` only.
+  `repoint_contact_links` (contact merge) write the link here. A contact merge keeps
+  every link: see
+  [Primary and Secondary Contact Links](#primary-and-secondary-contact-links).
 - `SyncMetadataRepository.repoint_journal_links` does the same for journal merge.
   The table has no `ON DELETE CASCADE`, so a merge must move or remove the
   deleted source's rows rather than leave orphans that still look resolvable.
@@ -245,8 +247,8 @@ dual-write has been removed: every writer now persists the canonical link (plus
   collision the mode decides. An **additive fitness merge** re-points the
   source's row too, so one journal ends up linked to **several** Strava
   activities — the unique key is `(user_id, integration_source, external_id)`,
-  not `internal_id`, so many rows may share one journal. Any other merge keeps the
-  target's link and deletes the source's, as contact merge does; the source's record
+  not `internal_id`, so many rows may share one journal. Any other journal merge keeps the
+  target's link and deletes the source's; the source's record
   is then kept as a [merged alias](#merged-aliases-a-sync-never-undoes-a-merge). This is why
   the Strava worker resolves journals through `sync_metadata` rather than
   `journal_fitness_data.strava_activity_id`, which holds only one id: see
@@ -416,6 +418,14 @@ tells them apart:
 after the link row is deleted. `ContactMergedAliasRepository` is the only code that
 writes it; reads go through it or the resolver below. Like the journal aliases above, it
 is recognition only.
+
+**What a merge writes.** `SyncMetadataRepository.repoint_contact_links` moves every link
+of the merged-away contact in the merge transaction. A link clashing with a primary link
+the survivor already has becomes secondary and is listed in
+`ContactMerged.external_collisions`; any other link keeps its standing, so a primary
+arriving at a contact that holds only secondaries stays primary. Every moved record also
+gets a merged alias, and the aliases the merged-away contact held move with it, so a
+chain of merges leaves the last contact answering for them all.
 
 **One check before any contact is created.** Every inbound path asks
 `ContactIdentityResolver` (`core_shared.contact_identity`) who answers for a record:

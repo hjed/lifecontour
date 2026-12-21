@@ -22,6 +22,7 @@ from core_shared.models.contacts.important_date_types import (
     ImportantDateType,
 )
 from core_shared.models.contacts.value_objects import TagName
+from core_shared.models.sync_metadata import PRIMARY_LINK_FIRST
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -429,12 +430,13 @@ class SqlContactRepository(ContactRepository):
         ``build_contact_external_links``.
         """
         query = text(
-            """
+            f"""
             SELECT integration_source AS external_system,
                    external_id AS external_entity_id,
                    external_entity_type
             FROM sync_metadata
             WHERE internal_entity_type = 'contact' AND internal_id = :contact_id
+            ORDER BY integration_source, {PRIMARY_LINK_FIRST}
             """
         )
         result = await self.conn.execute(query, {"contact_id": contact_id})

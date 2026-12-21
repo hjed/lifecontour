@@ -2014,9 +2014,10 @@ async def _emit_contact_sync_events(
     Add a contact sync outbox event for each person on one page of results.
 
     A person is emitted as 'updated' when a contact already answers for it - by
-    a link, or a merge that absorbed it - and as 'created' otherwise. Both full syncs and incremental
-    deltas return remotely added contacts, so the backend must not receive a
-    brand-new contact as an update ("Contact not found for update").
+    a link, or a merge that absorbed it - and as 'created' otherwise. Both full
+    syncs and incremental deltas return remotely added contacts, so the backend
+    must not receive a brand-new contact as an update ("Contact not found for
+    update").
 
     Args:
         session: Database session (events commit with the job's transaction)
@@ -3996,16 +3997,13 @@ async def _process_contact_merged_event(
 ) -> dict[str, Any]:
     """Reconcile a contact merge with Google Contacts (ITER13-005 Phase 2).
 
-    The merge already re-pointed the survivor's external links and deleted the
-    source contact's *local* ``external_references`` / ``sync_metadata`` inline
-    (Phase 1). A same-service clash — both contacts linked to Google — is
-    surfaced on ``event_data["external_collisions"]``; each entry carries the
-    source contact's orphaned remote id (``source_external_id``), which is the
-    only way to find it now that the local row is gone.
+    The merge already moved the source's links onto the survivor. A same-service
+    clash — both contacts linked to Google — is surfaced on
+    ``event_data["external_collisions"]``; each entry carries the merged-away
+    person (``source_external_id``), now the survivor's secondary link.
 
-    For every google collision this deletes the source's remote Google contact
-    via the existing delete flow (which also cleans any residual sync metadata
-    and treats a remote 404 as success). The survivor's Google contact is
+    For every google collision this deletes that person via the existing delete
+    flow (which also removes its link and treats a remote 404 as success). The survivor's Google contact is
     reconciled separately by the ``ContactUpdated`` event the merge also emits,
     so it is intentionally not re-pushed here.
 

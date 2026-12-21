@@ -117,7 +117,9 @@ class TestContactMergedAliasRepository:
         )
 
         await repo.repoint_aliases(
-            source_contact_id=absorbed, target_contact_id=survivor
+            source_contact_id=absorbed,
+            target_contact_id=survivor,
+            user_id=TEST_USER_ID,
         )
 
         assert [a.external_id for a in await repo.aliases_for_contact(survivor)] == [

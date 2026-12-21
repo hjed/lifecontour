@@ -117,18 +117,19 @@ class ContactMergedAliasRepository:
             )
 
     async def repoint_aliases(
-        self, *, source_contact_id: int, target_contact_id: int
+        self, *, source_contact_id: int, target_contact_id: int, user_id: str
     ) -> None:
         """Move a merged-away contact's aliases onto the contact absorbing it."""
         await self._conn.execute(
             text("""
                 UPDATE contact_merged_aliases
                 SET contact_id = :target_contact_id
-                WHERE contact_id = :source_contact_id
+                WHERE contact_id = :source_contact_id AND user_id = :user_id
             """),
             {
                 "source_contact_id": source_contact_id,
                 "target_contact_id": target_contact_id,
+                "user_id": user_id,
             },
         )
 

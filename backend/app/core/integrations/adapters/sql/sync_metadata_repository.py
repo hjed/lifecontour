@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from core_shared.models.sync_metadata import SyncMetadata, SyncStatus
+from core_shared.repositories import ContactMergedAliasRepository, ContactRecord
 from sqlalchemy import CursorResult, TextClause, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -37,12 +38,11 @@ async def execute_link_write(
 
 @dataclass(frozen=True)
 class IntegrationLinkCollision:
-    """A same-service integration link that could not simply carry over on merge.
+    """A link clashing with one the merge target already has for that service.
 
-    Both the source and the surviving contact were linked to ``external_system``,
-    each to a distinct remote record. The survivor's link is kept and the source's
-    local row is removed; this records the source's remote id (alongside the
-    survivor's) so the integration workers can reconcile the remote records.
+    Records both remote ids so the integration workers can reconcile the remote
+    records. A contact merge keeps the source's link as secondary; a journal
+    merge may drop it.
     """
 
     external_system: str
@@ -342,31 +342,19 @@ class SyncMetadataRepository:
         *,
         user_id: str,
     ) -> list[IntegrationLinkCollision]:
-        """Re-point a source contact's external links onto the survivor on merge.
+        """Move every external link of a merged-away contact onto the survivor.
 
-        Runs inline in the merge transaction (a local re-point, never a remote
-        call) so a deleted source never leaves resolvable-looking orphans in the
-        canonical ``sync_metadata`` link store, which has no ``ON DELETE
-        CASCADE``.
+        Runs inline in the merge transaction, before the source is deleted:
+        ``sync_metadata`` has no ``ON DELETE CASCADE``, so a link left behind
+        would be an orphan. No remote call is made here.
 
-        For each of the source's contact ``sync_metadata`` links:
+        A link clashing with a primary link the survivor already has for that
+        source becomes secondary, marked with the contact it came from, and is
+        returned for the workers to reconcile remotely. Any other link keeps its
+        standing. Nothing is dropped, and every moved record is also kept as a
+        merged alias, so a later sync recognises it even without its link.
 
-        - **Different service** (the survivor has no link for that
-          ``integration_source``): the ``sync_metadata`` row is re-pointed onto
-          the survivor.
-        - **Same service** (the survivor already has a link for that
-          ``integration_source``): the survivor's link is kept; the source's
-          ``sync_metadata`` row is deleted, and the collision is returned so the
-          caller can hand the source's remote id to the integration workers for
-          remote reconciliation.
-
-        ``sync_metadata`` is keyed to each reference by ``(integration_source,
-        external_id)`` so only the rows backing a contact's external link are
-        touched — a journal sync row that merely shares the source's integer id is
-        left alone.
-
-        Only ``user_id``'s links are read and moved: a link row is the
-        owner's, whichever contact id it names.
+        Only ``user_id``'s contact links are read and moved.
 
         Args:
             source_id: The contact being absorbed (and then deleted).
@@ -375,100 +363,75 @@ class SyncMetadataRepository:
             user_id: The merging user.
 
         Returns:
-            One ``IntegrationLinkCollision`` per same-service collision.
+            One ``IntegrationLinkCollision`` per clashing link.
         """
-        survivor_result = await transaction.execute(
+        result = await transaction.execute(
             text(
                 """
-                SELECT integration_source AS external_system,
-                       external_id AS external_entity_id
-                FROM sync_metadata
-                WHERE user_id = :user_id
-                  AND internal_entity_type = 'contact'
-                  AND internal_id = :survivor_id
+                WITH survivor_primary AS (
+                    SELECT DISTINCT ON (integration_source)
+                           integration_source, external_id
+                    FROM sync_metadata
+                    WHERE user_id = :user_id
+                      AND internal_entity_type = 'contact'
+                      AND internal_id = :survivor_id
+                      AND merged_from_contact_id IS NULL
+                    ORDER BY integration_source, id
+                ),
+                source_link AS (
+                    SELECT link.id, survivor_primary.external_id
+                               AS survivor_external_id
+                    FROM sync_metadata link
+                    LEFT JOIN survivor_primary USING (integration_source)
+                    WHERE link.user_id = :user_id
+                      AND link.internal_entity_type = 'contact'
+                      AND link.internal_id = :source_id
+                )
+                UPDATE sync_metadata moved
+                SET internal_id = :survivor_id,
+                    merged_from_contact_id = CASE
+                        WHEN source_link.survivor_external_id IS NULL
+                        THEN moved.merged_from_contact_id
+                        ELSE COALESCE(moved.merged_from_contact_id, :source_id)
+                    END,
+                    updated_at = now()
+                FROM source_link
+                WHERE moved.id = source_link.id
+                RETURNING moved.integration_source, moved.external_id,
+                          moved.external_entity_type,
+                          source_link.survivor_external_id
                 """
             ),
-            {"user_id": user_id, "survivor_id": survivor_id},
+            {"user_id": user_id, "source_id": source_id, "survivor_id": survivor_id},
         )
-        survivor_external_id_by_system = {
-            row.external_system: row.external_entity_id
-            for row in survivor_result.fetchall()
-        }
+        moved_links = result.fetchall()
 
-        source_result = await transaction.execute(
-            text(
-                """
-                SELECT integration_source AS external_system,
-                       external_entity_type,
-                       external_id AS external_entity_id
-                FROM sync_metadata
-                WHERE user_id = :user_id
-                  AND internal_entity_type = 'contact'
-                  AND internal_id = :source_id
-                """
-            ),
-            {"user_id": user_id, "source_id": source_id},
+        aliases = ContactMergedAliasRepository(transaction)
+        await aliases.repoint_aliases(
+            source_contact_id=source_id, target_contact_id=survivor_id, user_id=user_id
         )
-        source_refs = source_result.fetchall()
+        await aliases.record_aliases(
+            contact_id=survivor_id,
+            merged_contact_id=source_id,
+            user_id=user_id,
+            records=[
+                ContactRecord(link.integration_source, link.external_id)
+                for link in moved_links
+            ],
+        )
 
-        collisions: list[IntegrationLinkCollision] = []
-        for ref in source_refs:
-            survivor_external_id = survivor_external_id_by_system.get(
-                ref.external_system
+        return [
+            IntegrationLinkCollision(
+                external_system=link.integration_source,
+                # A contact is only ever linked to a person; older rows may
+                # carry no type.
+                external_entity_type=link.external_entity_type or "person",
+                source_external_id=link.external_id,
+                survivor_external_id=link.survivor_external_id,
             )
-            link_params = {
-                "user_id": user_id,
-                "source_id": source_id,
-                "survivor_id": survivor_id,
-                "integration_source": ref.external_system,
-                "external_id": ref.external_entity_id,
-            }
-            if survivor_external_id is None:
-                # Different service — carry the sync row over to the survivor.
-                await transaction.execute(
-                    text(
-                        """
-                        UPDATE sync_metadata
-                        SET internal_id = :survivor_id, updated_at = now()
-                        WHERE user_id = :user_id
-                          AND internal_entity_type = 'contact'
-                          AND internal_id = :source_id
-                          AND integration_source = :integration_source
-                          AND external_id = :external_id
-                        """
-                    ),
-                    link_params,
-                )
-            else:
-                # Same service — keep the survivor's link, drop the source's, and
-                # record the collision for remote reconciliation by the workers.
-                collisions.append(
-                    IntegrationLinkCollision(
-                        external_system=ref.external_system,
-                        # A contact's external link is always to a 'person'; default
-                        # a legacy NULL-typed row so the dataclass stays non-null and
-                        # the worker's ``external_entity_type == 'person'`` collision
-                        # filter still matches.
-                        external_entity_type=ref.external_entity_type or "person",
-                        source_external_id=ref.external_entity_id,
-                        survivor_external_id=survivor_external_id,
-                    )
-                )
-                await transaction.execute(
-                    text(
-                        """
-                        DELETE FROM sync_metadata
-                        WHERE user_id = :user_id
-                          AND internal_entity_type = 'contact'
-                          AND internal_id = :source_id
-                          AND integration_source = :integration_source
-                          AND external_id = :external_id
-                        """
-                    ),
-                    link_params,
-                )
-
-        return collisions
+            for link in moved_links
+            if link.survivor_external_id is not None
+        ]
 
     async def repoint_journal_links(
         self,
