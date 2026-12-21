@@ -26,6 +26,7 @@ from app.core.journal.services.daily_summary_invalidation_targets import (
     InvalidationTarget,
     day_span_of,
     reaches_todays_briefing,
+    surfaces_on_todays_briefing,
     targets_for_journal,
     targets_for_list_task_due_date,
     targets_for_task_due_span,
@@ -438,6 +439,44 @@ class TestAJournalThatCanHoldTodaysBriefedTasks:
         span = DaySpan(first_day=first, last_day=last)
 
         assert not reaches_todays_briefing(span, today=TODAY, window=self.window)
+
+
+class TestAJournalThatSurfacesItsLists:
+    """The days a journal puts its associated lists on today's briefing.
+
+    From the week's last day until the journal ends, with no overdue look back:
+    a list's undated tasks are never late.
+    """
+
+    window = upcoming_window(TODAY)
+
+    @pytest.mark.parametrize(
+        ("first", "last", "surfaces"),
+        [
+            (
+                TODAY + datetime.timedelta(days=7),
+                TODAY + datetime.timedelta(days=9),
+                True,
+            ),
+            (
+                TODAY + datetime.timedelta(days=8),
+                TODAY + datetime.timedelta(days=9),
+                False,
+            ),
+            (_day(25), TODAY, True),
+            (_day(25), TODAY - datetime.timedelta(days=1), False),
+        ],
+        ids=["starts-on-the-last-day", "past-the-window", "ends-today", "ended"],
+    )
+    def test_it_does_until_it_ends(
+        self, first: datetime.date, last: datetime.date, surfaces: bool
+    ) -> None:
+        span = DaySpan(first_day=first, last_day=last)
+
+        assert (
+            surfaces_on_todays_briefing(span, today=TODAY, window=self.window)
+            is surfaces
+        )
 
 
 class TestADoneTaskIsOnNoBriefing:

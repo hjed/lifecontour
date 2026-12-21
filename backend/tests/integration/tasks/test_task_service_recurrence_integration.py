@@ -39,6 +39,7 @@ from app.core.settings.adapters.sql.user_settings_repository import (
     SqlUserSettingsRepository,
 )
 from app.core.settings.models import UserSettings
+from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
 from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from app.core.tasks.services.task_service import TaskService
 from app.infrastructure.unit_of_work import unit_of_work
@@ -241,6 +242,7 @@ class TestCompletingMakesTheNextCopy:
             date_resolver=service.date_resolver,
             summary_repo=summaries,
             task_repo=task_repository,
+            task_list_repo=SqlTaskListRepository(async_connection),
             contact_repo=SqlContactRepository(async_connection),
         ).invalidate_for_event(created.event_type, created.payload)
 
