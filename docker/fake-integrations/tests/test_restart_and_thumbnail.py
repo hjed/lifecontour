@@ -63,3 +63,21 @@ def test_an_immich_thumbnail_is_a_decodable_png(client: TestClient) -> None:
     chunks = _png_chunks(response.content)
     assert [kind for kind, _ in chunks] == [b"IHDR", b"IDAT", b"IEND"]
     assert zlib.decompress(chunks[1][1])
+
+
+def test_hidden_immich_people_are_listed_only_when_asked_for(
+    client: TestClient,
+) -> None:
+    client.post("/__control/immich/people", json={"name": "Shown"})
+    client.post("/__control/immich/people", json={"name": "Tucked", "isHidden": True})
+
+    def names(query: str) -> set[str]:
+        response = client.get(f"/api/people{query}", headers=_IMMICH)
+        return {person["name"] for person in response.json()["people"]}
+
+    assert names("") == {"Shown"}
+    assert names("?withHidden=true") == {"Shown", "Tucked"}
+
+
+def test_immich_calls_without_an_api_key_are_refused(client: TestClient) -> None:
+    assert client.get("/api/people").status_code == 401
