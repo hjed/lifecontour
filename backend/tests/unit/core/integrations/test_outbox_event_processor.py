@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from core_shared.contact_identity import PrimaryLink, Unknown
 from core_shared.models.contacts.entities import Contact, ContactMethod, MethodType, Tag
 from core_shared.models.contacts.value_objects import TagName
 from core_shared.models.outbox import OutboxEvent
@@ -156,6 +157,16 @@ class TestOutboxEventProcessor:
         processor.sync_metadata_repo = mock_sync_metadata_repo
         processor.link_repo = mock_link_repo
         processor.tag_repo = mock_tag_repo
+
+        # A mocked link is the contact's only one, so it is its primary.
+        async def resolve(**record: str) -> PrimaryLink | Unknown:
+            link = await mock_sync_metadata_repo.find_by_external_id(**record)
+            if link is None or link.internal_id is None:
+                return Unknown()
+            return PrimaryLink(link.internal_id)
+
+        processor.identity_resolver = AsyncMock()
+        processor.identity_resolver.resolve.side_effect = resolve
         return processor
 
     @pytest.fixture
