@@ -529,11 +529,15 @@ def register_contact_tools(mcp: FastMCP[None]) -> None:
                     "keys: 'first_name', 'last_name', 'middle_name', 'nick_name', "
                     "'company', 'job_title', 'photo_url' (str), 'is_favourite' "
                     "(bool). Omitted fields default to survivor-wins / prefer "
-                    "non-empty."
+                    "non-empty. The name is one value: with no name override "
+                    "the survivor's is kept whole, even where only the source "
+                    "has a last or middle name. An empty 'last_name' or "
+                    "'middle_name' clears it."
                 ),
             ),
         ] = None,
         merge_service: ContactMergeService = mcp_depends(get_contact_merge_service),
+        contact_service: ContactService = mcp_depends(get_contact_service),
         connection: AsyncConnection = mcp_depends(get_async_connection),
         user_id: str = mcp_depends(get_current_user_id),
     ) -> ContactResponse:
@@ -543,9 +547,9 @@ def register_contact_tools(mcp: FastMCP[None]) -> None:
         The survivor keeps its identity and gains the source's deduplicated
         aggregate: relationships, journal links, contact methods, addresses,
         notes, important dates, and tags. Scalar identity fields resolve
-        survivor-wins / prefer-non-empty by default; pass ``overrides`` to keep
-        the survivor value, take the source value, or supply a custom value per
-        field. The source contact is deleted once the merge completes, and the
+        survivor-wins / prefer-non-empty by default, except the name, which is
+        kept whole; pass ``overrides`` to keep the survivor value, take the
+        source value, or supply a custom value per field. The source contact is deleted once the merge completes, and the
         survivor's AI summary is queued for regeneration.
 
         Args:
@@ -563,8 +567,13 @@ def register_contact_tools(mcp: FastMCP[None]) -> None:
             user_id=user_id,
         )
 
-        response = ContactConverter.to_contact_response(merged)
-        return response
+        return await _build_contact_response(
+            survivor_contact_id,
+            merged,
+            contact_service,
+            user_id=user_id,
+            include_history=False,
+        )
 
     @mcp.tool(annotations=READ_ONLY)
     @mcp_unified_error_handler("search_contacts", "search")

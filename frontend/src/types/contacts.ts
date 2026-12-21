@@ -290,7 +290,8 @@ export interface ContactListResponse {
  *
  * Each key is the concrete value to apply to the surviving contact — the caller
  * has already resolved the survivor / source / custom choice. Omitted keys fall
- * back to the backend default policy (survivor wins, prefer non-empty). Mirrors
+ * back to the backend default policy (survivor wins, prefer non-empty, and the
+ * name is kept whole). An empty last or middle name clears it. Mirrors
  * the backend `MergeContactOverrides` schema and the journal `MergeOverrides`
  * shape. `company`/`job_title` are part of the contract for MCP/API parity even
  * though the web resource does not currently expose them.

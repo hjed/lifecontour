@@ -170,6 +170,45 @@ test.describe('Merges and deletions survive a sync', () => {
     expect(await contactsNamed(page, keptName)).toHaveLength(1);
   });
 
+  test('a photo only the merged-away contact had loads from the kept one', async ({
+    authenticatedPage: page,
+  }) => {
+    const data = new TestDataManager(page);
+    const keptName = uniqueName('Plain');
+    const awayName = uniqueName('Pictured');
+    const kept = await data.createContact({
+      firstName: keptName,
+      lastName: 'Sousa',
+      exactName: true,
+    });
+    const away = await data.createContact({
+      firstName: awayName,
+      lastName: 'Sousa',
+      exactName: true,
+    });
+    const pictured = await fakes.seedImmichPerson(`${awayName} Sousa`);
+    await connectImmich(page);
+    await startImmichSync(page);
+    await expect
+      .poll(() => externalLinks(page, away.id), { timeout: 30_000 })
+      .toContainEqual({ source: 'immich', externalId: pictured.id });
+    await waitForInboundApplied(page);
+
+    await mergeInUi(
+      page,
+      kept.id,
+      { id: away.id, name: awayName },
+      { dialog: /Resolve Merge Conflicts/i, button: /resolve and merge/i }
+    );
+
+    const ownAvatar = `/api/contacts/${kept.id}/avatar`;
+    const merged = await page.request.get(`/api/contacts/${kept.id}`);
+    expect((await merged.json()).data.attributes.photo_url).toBe(ownAvatar);
+    const image = await page.request.get(ownAvatar);
+    expect(image.status()).toBe(200);
+    expect(image.headers()['content-type']).toContain('image/');
+  });
+
   test('a contact deleted in the journal does not come back from Google', async ({
     authenticatedPage: page,
   }) => {

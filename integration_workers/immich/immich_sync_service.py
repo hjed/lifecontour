@@ -31,6 +31,7 @@ from core_shared.contact_identity import (
 )
 from core_shared.contact_name_matcher import ContactNameMatcher
 from core_shared.immich_album_hash import compute_album_version_hash
+from core_shared.models.contacts.avatar_url import ContactAvatarUrl
 from core_shared.models.contacts.entities import Contact, ImportantDate
 from core_shared.models.contacts.important_date_types import (
     DatePrecision,
@@ -845,7 +846,7 @@ class ImmichSyncService:
             ]
 
         # Build photo_url for the avatar proxy endpoint
-        photo_url = f"/api/contacts/{contact_id}/avatar" if contact_id else None
+        photo_url = str(ContactAvatarUrl(contact_id)) if contact_id else None
 
         contact = Contact(
             first_name=first_name,

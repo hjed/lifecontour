@@ -427,7 +427,8 @@ class MergeContactOverrides(BaseModel):
 
     Each field is the concrete value to apply to the surviving contact (the
     caller has already resolved the survivor / source / custom choice). Omitted
-    fields fall back to the default policy (survivor wins, prefer non-empty).
+    fields fall back to the default policy (survivor wins, prefer non-empty),
+    except that the name is kept whole: no part of it is filled from the source.
     Mirrors the journal ``MergeOverrides`` schema.
     """
 

@@ -5,6 +5,8 @@ Tests are structured around the refactored service that uses
 ``ImmichTokenService`` for credential resolution.
 """
 
+from collections.abc import Callable
+from functools import partial
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -39,34 +41,6 @@ def service(
         ext_ref_repo=mock_ext_ref_repo,
         immich_token_service=mock_token_service,
     )
-
-
-class TestGetImmichPersonId:
-    """Tests for person ID lookup via repository."""
-
-    async def test_returns_person_id_when_found(
-        self,
-        service: AvatarProxyService,
-        mock_ext_ref_repo: AsyncMock,
-    ) -> None:
-        """Should return the person_id from IntegrationLinkRepository."""
-        mock_ext_ref_repo.get_immich_person_id.return_value = "immich-person-uuid"
-
-        result = await mock_ext_ref_repo.get_immich_person_id(42)
-
-        assert result == "immich-person-uuid"
-
-    async def test_returns_none_when_no_reference(
-        self,
-        service: AvatarProxyService,
-        mock_ext_ref_repo: AsyncMock,
-    ) -> None:
-        """Should return None when no external reference exists."""
-        mock_ext_ref_repo.get_immich_person_id.return_value = None
-
-        result = await mock_ext_ref_repo.get_immich_person_id(42)
-
-        assert result is None
 
 
 class TestGetImmichCredentials:
@@ -205,7 +179,7 @@ class TestGetAvatarBytes:
         mock_ext_ref_repo: AsyncMock,
     ) -> None:
         """Should raise AvatarNotFoundError when contact has no Immich link."""
-        mock_ext_ref_repo.get_immich_person_id.return_value = None
+        mock_ext_ref_repo.contact_external_ids.return_value = []
 
         with pytest.raises(AvatarNotFoundError, match="not linked"):
             await service.get_avatar_bytes(contact_id=42, user_id="user1")
@@ -217,13 +191,13 @@ class TestGetAvatarBytes:
     ) -> None:
         """Another user's link must not resolve: the thumbnail is fetched with
         the caller's own Immich key, whatever person the lookup returns."""
-        mock_ext_ref_repo.get_immich_person_id.return_value = None
+        mock_ext_ref_repo.contact_external_ids.return_value = []
 
         with pytest.raises(AvatarNotFoundError):
             await service.get_avatar_bytes(contact_id=42, user_id="user1")
 
-        mock_ext_ref_repo.get_immich_person_id.assert_awaited_once_with(
-            42, user_id="user1"
+        mock_ext_ref_repo.contact_external_ids.assert_awaited_once_with(
+            42, "immich", user_id="user1"
         )
 
     async def test_raises_when_no_immich_credentials(
@@ -233,7 +207,7 @@ class TestGetAvatarBytes:
         mock_token_service: AsyncMock,
     ) -> None:
         """Should raise AvatarNotFoundError when user has no Immich creds."""
-        mock_ext_ref_repo.get_immich_person_id.return_value = "person-uuid"
+        mock_ext_ref_repo.contact_external_ids.return_value = ["person-uuid"]
         mock_token_service.get_credentials.side_effect = Exception("Not found")
 
         with pytest.raises(AvatarNotFoundError, match="not configured"):
@@ -246,7 +220,7 @@ class TestGetAvatarBytes:
         mock_token_service: AsyncMock,
     ) -> None:
         """Should return image bytes and content-type on success."""
-        mock_ext_ref_repo.get_immich_person_id.return_value = "person-uuid"
+        mock_ext_ref_repo.contact_external_ids.return_value = ["person-uuid"]
         mock_token_service.get_credentials.return_value = (
             "https://immich.example.com",
             "test-api-key",
@@ -275,23 +249,59 @@ class TestGetAvatarBytes:
             assert content_type == "image/png"
 
 
-class TestProxyUrlConstruction:
-    """Tests for proxy URL pattern used in sync service."""
+class TestSeveralLinkedPeople:
+    """A merge can leave a contact linked to several Immich people."""
 
-    def test_proxy_url_format(self) -> None:
-        """Verify the proxy URL format matches the expected pattern."""
-        contact_id = 42
-        expected_url = "/api/contacts/42/avatar"
-        actual_url = f"/api/contacts/{contact_id}/avatar"
-        assert actual_url == expected_url
+    @staticmethod
+    async def _fetch(
+        service: AvatarProxyService,
+        repo: AsyncMock,
+        tokens: AsyncMock,
+        respond: Callable[[httpx.Request], httpx.Response],
+    ) -> tuple[bytes, str]:
+        repo.contact_external_ids.return_value = ["own", "moved"]
+        tokens.get_credentials.return_value = ("https://immich.example.com", "key")
+        open_client = partial(httpx.AsyncClient, transport=httpx.MockTransport(respond))
+        with patch(
+            "app.core.integrations.immich.avatar_proxy_service.httpx.AsyncClient",
+            side_effect=open_client,
+        ):
+            return await service.get_avatar_bytes(contact_id=42, user_id="user1")
 
-    def test_proxy_url_with_different_ids(self) -> None:
-        """Verify proxy URL works with various contact IDs."""
-        for contact_id in [1, 100, 999]:
-            url = f"/api/contacts/{contact_id}/avatar"
-            assert url.startswith("/api/contacts/")
-            assert url.endswith("/avatar")
-            assert str(contact_id) in url
+    async def test_the_next_person_is_used_when_one_is_gone_from_immich(
+        self,
+        service: AvatarProxyService,
+        mock_ext_ref_repo: AsyncMock,
+        mock_token_service: AsyncMock,
+    ) -> None:
+        def respond(request: httpx.Request) -> httpx.Response:
+            if "/own/" in request.url.path:
+                return httpx.Response(404)
+            return httpx.Response(200, content=b"moved-face")
+
+        image, _ = await self._fetch(
+            service, mock_ext_ref_repo, mock_token_service, respond
+        )
+
+        assert image == b"moved-face"
+
+    async def test_an_unreachable_immich_is_tried_once(
+        self,
+        service: AvatarProxyService,
+        mock_ext_ref_repo: AsyncMock,
+        mock_token_service: AsyncMock,
+    ) -> None:
+        """Each try can wait 15 seconds, and the next person is no likelier."""
+        attempts: list[str] = []
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            attempts.append(request.url.path)
+            raise httpx.ConnectError("down")
+
+        with pytest.raises(AvatarNotFoundError, match="connect"):
+            await self._fetch(service, mock_ext_ref_repo, mock_token_service, respond)
+
+        assert len(attempts) == 1
 
 
 class TestPhotoUrlInSchemas:

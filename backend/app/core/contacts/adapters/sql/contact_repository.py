@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import cast
 
+from core_shared.models.contacts.avatar_url import ContactAvatarUrl
 from core_shared.models.contacts.entities import (
     Contact,
     ContactAddress,
@@ -98,7 +99,7 @@ class SqlContactRepository(ContactRepository):
             nick_name=contact_row.nick_name,
             company=contact_row.company,
             job_title=contact_row.job_title,
-            photo_url=contact_row.photo_url,
+            photo_url=ContactAvatarUrl.owned(contact_row.photo_url, contact_row.id),
             is_favourite=contact_row.is_favourite,
             created_at=contact_row.created_at,
             updated_at=contact_row.updated_at,
@@ -355,7 +356,11 @@ class SqlContactRepository(ContactRepository):
             query, {"ids": contact_ids, "user_id": user_id}
         )
         return {
-            row.id: (row.first_name, row.last_name, row.photo_url)
+            row.id: (
+                row.first_name,
+                row.last_name,
+                ContactAvatarUrl.owned(row.photo_url, row.id),
+            )
             for row in result.fetchall()
         }
 
@@ -520,6 +525,7 @@ class SqlContactRepository(ContactRepository):
 
     async def save(self, contact: Contact) -> Contact:
         """Save a contact (insert or update)."""
+        contact.photo_url = ContactAvatarUrl.owned(contact.photo_url, contact.id)
         try:
             if contact.id is None:
                 # Insert new contact. ``user_id`` is written here only: a
@@ -1744,7 +1750,7 @@ class SqlContactRepository(ContactRepository):
                 nick_name=row.nick_name,
                 company=row.company,
                 job_title=row.job_title,
-                photo_url=row.photo_url,
+                photo_url=ContactAvatarUrl.owned(row.photo_url, row.id),
                 is_favourite=row.is_favourite,
                 created_at=row.created_at,
                 updated_at=row.updated_at,

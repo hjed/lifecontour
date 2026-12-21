@@ -32,6 +32,7 @@ from app.mcp.domains.contacts.tools import register_contact_tools
 from tests.fixtures.contact_fixtures import create_basic_contact, create_full_contact
 from tests.integration import contact_seeding
 from tests.integration.contact_seeding import TEST_USER_ID
+from tests.integration.integrations.link_consolidation_helpers import seed_contact_link
 from tests.integration.mcp.http_helpers import (
     call_mcp_tool,
     call_mcp_tool_error,
@@ -1237,6 +1238,11 @@ class TestContactToolsIntegration:
             clean_database,
         )
 
+        assert survivor.id is not None
+        assert source.id is not None
+        await seed_contact_link(clean_database, survivor.id, "people/own")
+        await seed_contact_link(clean_database, source.id, "people/moved")
+
         async with authenticated_lifespan_client() as authenticated_client:
 
             async def call_mcp(name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -1248,6 +1254,10 @@ class TestContactToolsIntegration:
                 {"survivor_contact_id": survivor.id, "source_contact_id": source.id},
             )
             assert merged["id"] == str(survivor.id)
+            assert [link["external_id"] for link in merged["external_links"]] == [
+                "people/own",
+                "people/moved",
+            ]
 
             # The source contact is deleted — fetching it now errors.
             missing = await call_mcp_tool_error(

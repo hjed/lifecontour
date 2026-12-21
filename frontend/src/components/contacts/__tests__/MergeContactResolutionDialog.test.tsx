@@ -1,5 +1,5 @@
 import React, { type ComponentProps } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   MergeContactResolutionDialog,
@@ -81,6 +81,64 @@ describe('MergeContactResolutionDialog', () => {
     expect(fieldIds).not.toContain('is_favourite');
   });
 
+  describe('a name stored in different parts', () => {
+    const inOnePart = buildContact('1', { first_name: 'Caterina De Sousa' });
+    const split = buildContact('2', {
+      first_name: 'Caterina',
+      last_name: 'De Sousa',
+    });
+
+    it('surfaces every differing part, even where one contact has none', () => {
+      expect(
+        detectContactConflicts(inOnePart, split).map(c => c.fieldId)
+      ).toEqual(['first_name', 'last_name']);
+    });
+
+    it('keeps the survivor’s empty part by leaving it out', async () => {
+      const user = userEvent.setup();
+      render(
+        resolutionDialog({ survivorContact: inOnePart, sourceContact: split })
+      );
+
+      expect(screen.getByText('(empty)')).toBeInTheDocument();
+      await user.click(
+        screen.getByRole('button', { name: /resolve and merge/i })
+      );
+
+      expect(mockOnResolve).toHaveBeenCalledWith({
+        first_name: 'Caterina De Sousa',
+      });
+    });
+
+    it('can take the source’s empty part', async () => {
+      const user = userEvent.setup();
+      render(
+        resolutionDialog({ survivorContact: split, sourceContact: inOnePart })
+      );
+
+      await user.click(screen.getByTestId('radio-source-first_name'));
+      await user.click(screen.getByTestId('radio-source-last_name'));
+      await user.click(
+        screen.getByRole('button', { name: /resolve and merge/i })
+      );
+
+      expect(mockOnResolve).toHaveBeenCalledWith({
+        first_name: 'Caterina De Sousa',
+        last_name: '',
+      });
+    });
+  });
+
+  it('offers no choice between two contacts’ own journal avatars', () => {
+    const photo = (id: string) =>
+      buildContact(id, {
+        first_name: 'Same',
+        photo_url: `/api/contacts/${id}/avatar`,
+      });
+
+    expect(detectContactConflicts(photo('1'), photo('2'))).toEqual([]);
+  });
+
   it('renders a conflict block per differing field with both values', () => {
     render(resolutionDialog());
 
@@ -151,6 +209,30 @@ describe('MergeContactResolutionDialog', () => {
     expect(mockOnResolve).toHaveBeenCalledWith(
       expect.objectContaining({ nick_name: '' })
     );
+  });
+
+  it('cannot merge until a custom first name is entered', async () => {
+    const user = userEvent.setup();
+    render(resolutionDialog());
+    const merge = screen.getByRole('button', { name: /resolve and merge/i });
+
+    await user.click(screen.getByTestId('radio-custom-first_name'));
+    expect(merge).toBeDisabled();
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Custom first name' }),
+      'Ada'
+    );
+    expect(merge).toBeEnabled();
+  });
+
+  it('names each group of choices after its field', () => {
+    render(resolutionDialog());
+
+    const lastName = screen.getByRole('radiogroup', { name: 'Last Name' });
+    expect(
+      within(lastName).getByRole('radio', { name: 'Source (Absorbed)' })
+    ).toHaveAccessibleDescription('Source Last');
   });
 
   it('re-detects conflicts and defaults new selections when contacts change', async () => {

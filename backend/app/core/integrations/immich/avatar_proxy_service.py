@@ -23,6 +23,10 @@ class AvatarNotFoundError(Exception):
     """Raised when the avatar cannot be resolved."""
 
 
+class _PersonHasNoThumbnail(AvatarNotFoundError):
+    """Immich answered, but not with this person's thumbnail."""
+
+
 class AvatarProxyService:
     """Proxy service that fetches Immich person thumbnails on behalf of the user.
 
@@ -48,6 +52,9 @@ class AvatarProxyService:
     ) -> tuple[bytes, str]:
         """Fetch the Immich person thumbnail for a contact.
 
+        A merge can leave a contact linked to several people. They are tried
+        primary first, moving on when Immich has no thumbnail for one.
+
         Args:
             contact_id: Internal contact ID.
             user_id: Internal user ID (link owner and credential lookup).
@@ -59,13 +66,13 @@ class AvatarProxyService:
             AvatarNotFoundError: If the contact has no Immich link, the user
                 has no Immich credentials, or the thumbnail fetch fails.
         """
-        # 1. Look up the Immich person_id the user linked to this contact. Scoped
+        # 1. Look up the Immich people the user linked to this contact. Scoped
         # to the user: the thumbnail is fetched with *their* key, so another
         # user's link must read as no link at all.
-        person_id = await self._ext_ref_repo.get_immich_person_id(
-            contact_id, user_id=user_id
+        person_ids = await self._ext_ref_repo.contact_external_ids(
+            contact_id, "immich", user_id=user_id
         )
-        if person_id is None:
+        if not person_ids:
             raise AvatarNotFoundError(
                 f"Contact {contact_id} is not linked to an Immich person"
             )
@@ -75,8 +82,14 @@ class AvatarProxyService:
         if server_url is None or api_key is None:
             raise AvatarNotFoundError("Immich is not configured for this user")
 
-        # 3. Fetch the thumbnail from Immich
-        return await self._fetch_thumbnail(server_url, api_key, person_id)
+        # 3. Fetch the first thumbnail Immich has
+        *others, last = person_ids
+        for person_id in others:
+            try:
+                return await self._fetch_thumbnail(server_url, api_key, person_id)
+            except _PersonHasNoThumbnail:
+                continue
+        return await self._fetch_thumbnail(server_url, api_key, last)
 
     async def _get_immich_credentials(
         self, user_id: str
@@ -132,7 +145,7 @@ class AvatarProxyService:
                 person_id=person_id,
                 status=e.response.status_code,
             )
-            raise AvatarNotFoundError(
+            raise _PersonHasNoThumbnail(
                 f"Immich returned {e.response.status_code} for person {person_id}"
             ) from e
         except httpx.RequestError as e:

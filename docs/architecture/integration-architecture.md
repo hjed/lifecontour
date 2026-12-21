@@ -208,8 +208,8 @@ silently dropped.
 guaranteeing the canonical store is complete and current, every integration-link
 *reader* resolves links from `sync_metadata` via the shared
 `IntegrationLinkRepository` (`find_link_by_external` / `find_internal_by_external` /
-`find_external_by_internal`, plus the Immich `get_immich_person_id` /
-`get_contact_ids_by_immich_person_ids` helpers):
+`find_external_by_internal`, `contact_external_ids`, plus the Immich
+`get_contact_ids_by_immich_person_ids` helper):
 
 - The inbound consumer's idempotency (`contact.created`) and contact lookup
   (`contact.updated`) read `sync_metadata`, so a Google re-import of an email-less
@@ -400,8 +400,8 @@ tells them apart:
 
 - **NULL is the primary link.** Every push goes to it, and every per-contact read
   returns it: the Google push selection and link read, the Immich push
-  (`IntegrationLinkRepository.find_external_by_internal`) and the avatar
-  (`get_immich_person_id`).
+  (`IntegrationLinkRepository.find_external_by_internal`) and the avatar, which
+  moves on to the next link when Immich has no thumbnail for the first.
 - **A value is a secondary link**, moved in from that merged-away contact. It keeps
   the record recognisable, and nothing is pushed to it while the contact has a
   primary.

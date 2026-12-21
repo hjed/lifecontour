@@ -447,6 +447,36 @@ class TestContactMergeScalarPolicy:
         assert saved.first_name == "Survivor"
         assert saved.last_name == "Keep"
 
+    @pytest.mark.asyncio
+    async def test_name_parts_are_never_mixed_between_the_contacts(
+        self, merge_service, mock_contact_repo, mock_transaction
+    ) -> None:
+        """Filling the missing parts would read "Caterina De Sousa De Sousa"."""
+        mock_contact_repo.find_by_id.side_effect = lambda cid, *, user_id: (
+            Contact(
+                user_id=TEST_USER_ID, id=SURVIVOR_ID, first_name="Caterina De Sousa"
+            )
+            if cid == SURVIVOR_ID
+            else Contact(
+                user_id=TEST_USER_ID,
+                id=SOURCE_ID,
+                first_name="Caterina",
+                middle_name="Maria",
+                last_name="De Sousa",
+            )
+        )
+
+        await merge_service.merge_contacts(
+            SURVIVOR_ID, SOURCE_ID, transaction=mock_transaction, user_id=TEST_USER_ID
+        )
+
+        saved = self._saved_contact(mock_contact_repo)
+        assert (saved.first_name, saved.middle_name, saved.last_name) == (
+            "Caterina De Sousa",
+            None,
+            None,
+        )
+
     @pytest.mark.parametrize("foreign_id", [SURVIVOR_ID, SOURCE_ID])
     @pytest.mark.asyncio
     async def test_a_foreign_contact_is_not_found_and_nothing_merges(
@@ -784,6 +814,40 @@ class TestContactMergeOverrides:
         assert getattr(saved, field) == custom_value
 
     @pytest.mark.asyncio
+    async def test_an_empty_override_clears_a_name_part(
+        self, merge_service, mock_contact_repo, mock_transaction
+    ) -> None:
+        """Taking a name stored in one part must be able to drop the others."""
+        self._conflicting(mock_contact_repo)
+
+        await merge_service.merge_contacts(
+            SURVIVOR_ID,
+            SOURCE_ID,
+            transaction=mock_transaction,
+            overrides={"first_name": "SrcFirst SrcLast", "last_name": ""},
+            user_id=TEST_USER_ID,
+        )
+
+        saved = self._saved_contact(mock_contact_repo)
+        assert saved.first_name == "SrcFirst SrcLast"
+        assert saved.last_name is None
+
+    @pytest.mark.asyncio
+    async def test_a_blank_first_name_is_rejected(
+        self, merge_service, mock_contact_repo, mock_transaction
+    ) -> None:
+        self._conflicting(mock_contact_repo)
+
+        with pytest.raises(ValueError, match="First name is required"):
+            await merge_service.merge_contacts(
+                SURVIVOR_ID,
+                SOURCE_ID,
+                transaction=mock_transaction,
+                overrides={"first_name": ""},
+                user_id=TEST_USER_ID,
+            )
+
+    @pytest.mark.asyncio
     async def test_override_can_select_source_value_over_survivor(
         self, merge_service, mock_contact_repo, mock_transaction
     ) -> None:
@@ -864,49 +928,3 @@ class TestContactMergeOverrides:
         old_value, new_value = changed_fields["company"]
         assert old_value == "SurvCo"
         assert new_value == "CustomCo"
-
-
-class TestHasScalarConflicts:
-    """``has_scalar_conflicts`` mirrors ``has_base_conflicts`` for journals."""
-
-    @pytest.mark.asyncio
-    async def test_both_non_empty_and_differing_is_a_conflict(
-        self, merge_service
-    ) -> None:
-        survivor = Contact(
-            user_id=TEST_USER_ID, id=SURVIVOR_ID, first_name="Alice", company="Acme"
-        )
-        source = Contact(
-            user_id=TEST_USER_ID, id=SOURCE_ID, first_name="Alice", company="Globex"
-        )
-        assert merge_service.has_scalar_conflicts(survivor, source) is True
-
-    @pytest.mark.asyncio
-    async def test_one_side_empty_is_not_a_conflict(self, merge_service) -> None:
-        survivor = Contact(
-            user_id=TEST_USER_ID, id=SURVIVOR_ID, first_name="Alice", company="Acme"
-        )
-        source = Contact(
-            user_id=TEST_USER_ID, id=SOURCE_ID, first_name="Alice", company=None
-        )
-        assert merge_service.has_scalar_conflicts(survivor, source) is False
-
-    @pytest.mark.asyncio
-    async def test_equal_values_are_not_a_conflict(self, merge_service) -> None:
-        survivor = Contact(
-            user_id=TEST_USER_ID, id=SURVIVOR_ID, first_name="Alice", company="Acme"
-        )
-        source = Contact(
-            user_id=TEST_USER_ID, id=SOURCE_ID, first_name="Alice", company="Acme"
-        )
-        assert merge_service.has_scalar_conflicts(survivor, source) is False
-
-    @pytest.mark.asyncio
-    async def test_both_empty_is_not_a_conflict(self, merge_service) -> None:
-        survivor = Contact(
-            user_id=TEST_USER_ID, id=SURVIVOR_ID, first_name="Alice", company=None
-        )
-        source = Contact(
-            user_id=TEST_USER_ID, id=SOURCE_ID, first_name="Alice", company=None
-        )
-        assert merge_service.has_scalar_conflicts(survivor, source) is False

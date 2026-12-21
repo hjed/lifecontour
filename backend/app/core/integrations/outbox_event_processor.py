@@ -22,6 +22,7 @@ from core_shared.contact_identity import (
     SecondaryLink,
     Unknown,
 )
+from core_shared.models.contacts.avatar_url import ContactAvatarUrl
 from core_shared.models.contacts.entities import Contact, Tag
 from core_shared.models.contacts.serialization import (
     ContactDeserializationError,
@@ -960,7 +961,7 @@ class OutboxEventProcessor:
                 ):
                     # Update the contact object with the new photo_url
                     contact.id = created_contact.id
-                    contact.photo_url = f"/api/contacts/{created_contact.id}/avatar"
+                    contact.photo_url = str(ContactAvatarUrl(created_contact.id))
                     created_contact = await self.contact_service.update_contact(
                         contact,
                         self.connection,
@@ -1214,7 +1215,7 @@ class OutboxEventProcessor:
             # event queued before the merge names the merged-away contact.
             if incoming.photo_url:
                 incoming.photo_url = (
-                    f"/api/contacts/{owner.contact_id}/avatar" if linked else None
+                    str(ContactAvatarUrl(owner.contact_id)) if linked else None
                 )
             if not fill_empty_fields(incoming, stored, payload.sync_scope):
                 return None

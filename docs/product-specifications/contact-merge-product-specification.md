@@ -128,6 +128,11 @@ Scalar identity fields include the name parts, company, job title, photo, and fa
 
 - When only one contact has a value for a field, the surviving contact takes that value
   (prefer non-empty over empty).
+- The first, middle and last name are one value, because contacts split them differently. The
+  surviving contact's name is kept whole unless the user chooses otherwise, and when the names
+  differ the user is shown every part that differs, including one only a single contact has.
+- A journal avatar link always names the surviving contact, so two of them are not a conflict.
+  The avatar tries each linked Immich person, the surviving contact's own first.
 - When both contacts have differing non-empty values, the user must be shown a field-by-field
   resolution UI offering, per field:
   - keep the surviving contact's value

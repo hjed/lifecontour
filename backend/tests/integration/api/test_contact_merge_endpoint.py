@@ -50,7 +50,7 @@ async def test_merge_contact_endpoint_consolidates_and_deletes_source(
     async_connection: AsyncConnection,
     clean_database: None,
 ) -> None:
-    """Survivor keeps both contacts' methods, fills empty scalars, source is gone."""
+    """Survivor keeps its name and both contacts' methods, source is gone."""
     survivor_id = await _create_contact(
         authenticated_client,
         {
@@ -85,8 +85,8 @@ async def test_merge_contact_endpoint_consolidates_and_deletes_source(
     # Survivor identity wins where both differ.
     assert attrs["first_name"] == "Jane"
     assert attrs["last_name"] == "Survivor"
-    # Prefer-non-empty fills the survivor's empty middle_name from the source.
-    assert attrs["middle_name"] == "Mariposa"
+    # A name is one value: the source's parts never fill the survivor's gaps.
+    assert attrs["middle_name"] is None
     # Both phone methods carry over, deduplicated by value (two distinct).
     phones = {
         m["attributes"]["value"]
