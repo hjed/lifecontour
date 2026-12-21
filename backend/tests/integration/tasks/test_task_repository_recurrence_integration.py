@@ -10,12 +10,15 @@ repository to the promises later phases build on:
   it alone on any other edit;
 - **the "recurrence of" link is written once** — an update never rewrites it,
   as the copy's past does not change;
+- **a completed task's copy takes its place** — the original's list and
+  position, whatever the entity says, and only for the original's owner;
 - **owner scoping** holds for a recurring task as for any other.
 
 The CHECKs themselves are proven in ``test_task_recurrence_constraints.py``.
 """
 
 from dataclasses import replace
+from datetime import date
 
 import pytest
 import pytest_asyncio
@@ -29,6 +32,7 @@ from core_shared.models.tasks import (
     TaskNotFoundError,
     TaskRecurrence,
     TaskStatus,
+    next_recurring_copy,
 )
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -41,6 +45,8 @@ from tests.integration.tasks.task_seeding import (
     create_list_task,
     seed_series,
     seed_task_list_id,
+    stored_closed_at,
+    stored_positions,
 )
 
 pytestmark = pytest.mark.integration
@@ -189,6 +195,74 @@ class TestRecurrenceInsert:
         assert (
             await _read(task_repository, saved.id)
         ).recurrence_of_task_id == original_id
+
+
+class TestInsertRecurringCopy:
+    """The copy joins its original's list in its original's place."""
+
+    async def test_the_copy_takes_the_originals_place(
+        self,
+        async_connection: AsyncConnection,
+        task_repository: SqlTaskRepository,
+        list_id: int,
+    ) -> None:
+        """Not the bottom, where any other insert lands, and nothing else moves."""
+        above = await create_list_task(async_connection, task_list_id=list_id)
+        original_id = await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            position=1,
+            recurrence=_EVERY_TWO_WEEKS,
+            status=TaskStatus.DONE,
+        )
+        below = await create_list_task(
+            async_connection, task_list_id=list_id, position=2
+        )
+        copy = next_recurring_copy(
+            await _read(task_repository, original_id), date(2026, 11, 20)
+        )
+        assert copy is not None
+
+        saved = await task_repository.insert_recurring_copy(copy)
+
+        assert saved.id is not None
+        assert await _read(task_repository, saved.id) == saved
+        assert saved == replace(
+            copy,
+            id=saved.id,
+            created_at=saved.created_at,
+            updated_at=saved.updated_at,
+        )
+        assert await stored_closed_at(async_connection, saved.id) is None
+        open_tasks = await task_repository.find_open_tasks_on_list(list_id, USER_ID)
+        assert [task.id for task in open_tasks] == [above, saved.id, below]
+        assert await stored_positions(async_connection, [above, below]) == [0, 2]
+
+    async def test_another_users_original_is_not_found(
+        self,
+        async_connection: AsyncConnection,
+        task_repository: SqlTaskRepository,
+    ) -> None:
+        their_list = await seed_task_list_id(async_connection, user_id=OTHER_USER_ID)
+        theirs = await create_list_task(
+            async_connection, task_list_id=their_list, user_id=OTHER_USER_ID
+        )
+
+        with pytest.raises(TaskNotFoundError):
+            await task_repository.insert_recurring_copy(
+                Task(
+                    user_id=USER_ID,
+                    text="water the plants",
+                    task_list_id=their_list,
+                    recurrence=NoDateRecurrence(),
+                    recurrence_of_task_id=theirs,
+                )
+            )
+
+        on_their_list = await task_repository.find_open_tasks_on_list(
+            their_list, OTHER_USER_ID
+        )
+        assert [task.id for task in on_their_list] == [theirs]
 
 
 class TestRecurrenceUpdate:

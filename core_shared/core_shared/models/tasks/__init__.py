@@ -49,6 +49,7 @@ from .read_model import (
     TaskReadModel,
     build_task_read_model,
 )
+from .recurring_copy import next_recurring_copy
 from .surfacing import derive_surfacing_journal
 from .task_icon import TaskIcon
 from .task_list import (
@@ -164,6 +165,7 @@ __all__ = [
     "is_list_task_overdue",
     "is_status_transition_allowed",
     "arrange_open_tasks",
+    "next_recurring_copy",
     "reorder_open_tasks",
     "list_task_due",
     "reorder_task_lists",

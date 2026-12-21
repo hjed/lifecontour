@@ -62,14 +62,18 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, assert_never
 
 from core_shared.models.history import Provenance
 from core_shared.models.tasks import (
+    IntervalRecurrence,
+    NoDateRecurrence,
+    SeriesRecurrence,
     TaskContactRepointing,
     TaskIcon,
     TaskJournalDetachment,
     TaskJournalRepointing,
+    TaskRecurrence,
     TaskStatus,
 )
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -128,6 +132,25 @@ def journal_field_name(journal_id: int) -> str:
     return f"journal:{journal_id}"
 
 
+def recurrence_event_value(recurrence: TaskRecurrence | None) -> str | None:
+    """A recurrence setting as events carry it: one string, ``None`` for none.
+
+    ``no_date``, ``interval:2:week`` or ``series:{uuid}``. A string rather than
+    an object because history keeps each side of a change as text.
+    """
+    match recurrence:
+        case None:
+            return None
+        case NoDateRecurrence():
+            return recurrence.mode.value
+        case IntervalRecurrence(interval=interval):
+            return f"{recurrence.mode.value}:{interval.count}:{interval.unit.value}"
+        case SeriesRecurrence(series_id=series_id):
+            return f"{recurrence.mode.value}:{series_id}"
+        case _:
+            assert_never(recurrence)
+
+
 @dataclass(frozen=True)
 class DomainEvent:
     """Base domain event with transaction support.
@@ -171,6 +194,11 @@ class TaskCreated(DomainEvent):
     unflagged with no icon would misreport the one that did. The icon travels
     as its key, ``None`` for no icon.
 
+    ``recurrence`` (in :func:`recurrence_event_value`'s form) and
+    ``recurrence_of_task_id`` have no default for that reason too. The second is
+    set on a recurring task's copy, and this event is the lasting record of it:
+    the column forgets an original that is deleted.
+
     ``contact_ids`` answers the question the phase that wrote this class left
     open — whether a create naming contacts publishes one event or two. It
     publishes **one**, because a create is one write and because contact
@@ -206,6 +234,8 @@ class TaskCreated(DomainEvent):
         icon: TaskIcon | None,
         creating_journal_id: int | None,
         due_journal_id: int | None,
+        recurrence: TaskRecurrence | None,
+        recurrence_of_task_id: int | None,
         contact_ids: Sequence[int],
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
@@ -228,6 +258,8 @@ class TaskCreated(DomainEvent):
                 "icon": None if icon is None else icon.value,
                 "creating_journal_id": creating_journal_id,
                 "due_journal_id": due_journal_id,
+                "recurrence": recurrence_event_value(recurrence),
+                "recurrence_of_task_id": recurrence_of_task_id,
                 # Copied into a ``list`` rather than stored as handed over: the
                 # payload is a wire format, and a caller's tuple would serialise
                 # to the same JSON while handing an in-process subscriber a type

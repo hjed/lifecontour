@@ -288,6 +288,8 @@ class TestCreationLeavesAnOutboxRow:
             "icon": icon,
             "creating_journal_id": creating_id,
             "due_journal_id": due_id,
+            "recurrence": None,
+            "recurrence_of_task_id": None,
             "contact_ids": await linked_contact_ids(async_connection, task_id),
             "source": Provenance.SYSTEM.value,
             "changed_by": "system",
