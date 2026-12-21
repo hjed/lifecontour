@@ -717,14 +717,14 @@ class TestDeleteContactFromGoogleForEvent:
         mock_session = AsyncMock()
         mock_client = AsyncMock()
 
-        result = await _delete_contact_from_google_for_event(
-            session=mock_session,
-            client=mock_client,
-            contact_id=42,
-            external_id="people/c123",
-            google_account_email="test@gmail.com",
-            user_id="owner-1",
-        )
+        with patch("worker._create_google_client", return_value=mock_client):
+            result = await _delete_contact_from_google_for_event(
+                session=mock_session,
+                google_account_emails=["test@gmail.com"],
+                contact_id=42,
+                external_id="people/c123",
+                user_id="owner-1",
+            )
 
         assert result["status"] == "deleted"
         assert result["external_id"] == "people/c123"
