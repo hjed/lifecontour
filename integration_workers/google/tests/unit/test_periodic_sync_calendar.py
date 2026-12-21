@@ -13,6 +13,8 @@ from core_shared.testing import make_arq_ctx
 
 sys.path.insert(0, "/core_shared")
 
+pytestmark = pytest.mark.usefixtures("without_sync_job_rows")
+
 
 class TestPeriodicSyncCalendar:
     """Tests for calendar event sync scheduling in periodic_sync_all_accounts."""
