@@ -583,3 +583,83 @@ class TestListTasksJoinTheBriefing:
         assembled = await assembler.assemble(USER_ID, TODAY, "UTC", now=NOW)
 
         assert gathered_texts(assembled) == []
+
+    async def test_a_list_kept_for_this_weeks_journal_is_briefed(
+        self,
+        assembler: DailySummaryInputAssembler,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """Its undated tasks arrive, marked with the journal that surfaced them."""
+        trip = await create_journal(
+            journal_repository, title="Hut trip", start=at(TODAY + timedelta(days=4))
+        )
+        await _packing_list(async_connection, trip)
+
+        assembled = await assembler.assemble(USER_ID, TODAY, "UTC", now=NOW)
+
+        assert gathered_texts(assembled) == ["passport"]
+        assert assembled.upcoming_tasks is not None
+        surfacing = assembled.upcoming_tasks.tasks[0].surfacing_journal
+        assert surfacing is not None
+        assert surfacing.title == "Hut trip"
+
+    @pytest.mark.parametrize(
+        ("days_ahead", "cancelled", "archived_at", "owner"),
+        [
+            (4, True, None, USER_ID),
+            (4, False, NOW, USER_ID),
+            (8, False, None, USER_ID),
+            (4, False, None, OTHER_USER_ID),
+        ],
+        ids=["cancelled-journal", "archived-list", "past-the-week", "another-users"],
+    )
+    async def test_a_list_the_card_does_not_show_stays_silent(
+        self,
+        assembler: DailySummaryInputAssembler,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+        days_ahead: int,
+        cancelled: bool,
+        archived_at: datetime | None,
+        owner: str,
+    ) -> None:
+        trip = await create_journal(
+            journal_repository,
+            title="Hut trip",
+            start=at(TODAY + timedelta(days=days_ahead)),
+            user_id=owner,
+        )
+        await mark_journal_as_event(
+            async_connection,
+            trip,
+            event_state=EventState.CANCELLED if cancelled else EventState.CONFIRMED,
+        )
+        await _packing_list(
+            async_connection, trip, archived_at=archived_at, user_id=owner
+        )
+
+        assembled = await assembler.assemble(USER_ID, TODAY, "UTC", now=NOW)
+
+        assert gathered_texts(assembled) == []
+
+
+async def _packing_list(
+    connection: AsyncConnection,
+    journal_id: int,
+    *,
+    archived_at: datetime | None = None,
+    user_id: str = USER_ID,
+) -> None:
+    """A list kept for the journal, holding one undated task."""
+    task_list = await seed_task_list(
+        connection,
+        "Packing",
+        user_id=user_id,
+        archived_at=archived_at,
+        associated_journal_id=journal_id,
+    )
+    assert task_list.id is not None
+    await create_list_task(
+        connection, task_list_id=task_list.id, text="passport", user_id=user_id
+    )

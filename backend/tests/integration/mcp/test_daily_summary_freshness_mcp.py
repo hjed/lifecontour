@@ -275,6 +275,37 @@ class TestTodaysBriefingCarriesListTasks:
         ) in prompt
         assert "someone else's errand" not in prompt
 
+    @pytest.mark.asyncio
+    async def test_a_list_kept_for_this_weeks_trip_reaches_the_prompt(
+        self,
+        authenticated_lifespan_client,
+        clean_database: AsyncConnection,
+        gemini_stub: AsyncMock,
+    ) -> None:
+        """One line for its undated tasks, in the list's own order."""
+        trip = await create_journal(
+            SqlJournalRepository(clean_database),
+            title="Hut trip",
+            start=datetime(2026, 9, 7, 9, 0, tzinfo=UTC),
+        )
+        packing = await seed_task_list(
+            clean_database, "Packing", associated_journal_id=trip
+        )
+        assert packing.id is not None
+        for position, item in ((1, "tent"), (0, "passport")):
+            await create_list_task(
+                clean_database, task_list_id=packing.id, position=position, text=item
+            )
+
+        async with authenticated_lifespan_client() as client:
+            await call_get_daily_summary(client)
+
+        assert gemini_stub.await_args is not None
+        assert (
+            '- List "Packing" for "Hut trip" (07 Sep, in 4 days), 2 open tasks with '
+            "no date of their own: passport; tent"
+        ) in gemini_stub.await_args.args[0]
+
 
 @pytest.mark.integration
 @pytest.mark.usefixtures("pinned_clock", "gemini_configured")

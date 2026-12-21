@@ -47,11 +47,12 @@ async def get_daily_summary(
     Today's summary is also grounded in the day's agenda — its event journals
     with their times, locations and participants — and in the tasks the home
     dashboard's Tasks card shows: those due in the next seven days, and list
-    tasks overdue for up to seven days, each with its list or journal. Undated
-    list tasks are left out. A past day's summary describes that day's
-    journals and how the tasks due on it stand now: those due in its
-    journals, and list tasks whose due date was that day, each with its list.
-    Tasks on archived lists are left out.
+    tasks overdue for up to seven days, each with its list or journal. A list
+    associated with a journal in those seven days is mentioned with its
+    undated tasks; undated tasks on any other list are left out. A past day's
+    summary describes that day's journals and how the tasks due on it stand
+    now: those due in its journals, and list tasks whose due date was that
+    day, each with its list. Tasks on archived lists are left out.
 
     Args:
         summary_date: The date to get the summary for (YYYY-MM-DD format)

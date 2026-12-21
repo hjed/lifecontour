@@ -1135,7 +1135,10 @@ The pieces:
   `UpcomingTaskBounds` built by `upcoming_task_bounds`, so `GET /api/tasks/upcoming` and
   `list_upcoming_tasks` list them, and so do the dashboard's tasks card and today's briefing, which
   takes the same answer whole — the prompt names a list task's list, its due journal when it has
-  one, and "now overdue" on an overdue one. The past-day read (`find_tasks_due_on_day`) fetches
+  one, and "now overdue" on an overdue one. A list surfaced by its journal is **one line**
+  (`briefing_entries`), as it is one row on the card: the list, the journal, the count of its undated
+  open tasks and the first five of them, worded as having no date of their own. The prompt's cap
+  counts lines, so a long packing list cannot push out dated tasks. The past-day read (`find_tasks_due_on_day`) fetches
   **both kinds** too: tasks due in the day's journals, and list tasks whose due date is the day.
   The journal list's due-task count does include list tasks. It is **read-only** — no `@transactional`, no lock, no domain event — because
   a read that opened a unit of work would hold a transaction for the length of a page render.
@@ -1312,8 +1315,8 @@ the lasting record of the chain: `recurrence_of_task_id` on the row is nulled wh
 deleted.
 
 The daily summary needs no rule of its own: the copy's `TaskCreated` marks today stale when it is
-due within the briefing's week, as any create does. An undated copy, or one due later, is on no
-briefing.
+due within the briefing's week, as any create does, or on a list its journal surfaces. Any other
+undated copy, or one due later, is on no briefing.
 
 ### A list's tasks
 
@@ -1616,8 +1619,9 @@ the list is not archived, and the journal is neither cancelled nor over. `build_
 the answer as `TaskReadModel.surfacing_journal`, beside `lapse_reason` and `overdue`. The selection then
 places the task on that journal's first day, or on today while it is under way, and keeps it if that day
 is in the window. The window is the selection's alone, so `surfacing_journal` means "surfaced by" only on
-a model `select_upcoming_tasks` returned. **No read supplies a list's journal yet** (`list_journal` is
-left out), so no undated task is listed until ITER21-005 Phase 9.
+a model `select_upcoming_tasks` returned. Only the upcoming read supplies a list's journal
+(`list_journal`), so only its answer — the dashboard, `list_upcoming_tasks` and today's briefing —
+carries undated tasks.
 
 **The batched reads are the journal listing's, reused whole.** `find_upcoming_tasks` is one statement —
 an inner join to `journals` on the due anchor, which is `NOT NULL` and `ON DELETE RESTRICT` so it can

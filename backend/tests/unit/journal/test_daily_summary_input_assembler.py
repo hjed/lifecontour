@@ -602,12 +602,12 @@ class TestTheUpcomingWindowIsAssembled:
         assert result.upcoming_tasks.window.first_day == date(2026, 4, 27)
 
     @pytest.mark.asyncio
-    async def test_a_task_surfaced_by_its_lists_journal_is_left_out(
+    async def test_a_task_surfaced_by_its_lists_journal_is_handed_on(
         self,
         tasks_assembler: DailySummaryInputAssembler,
         mock_task_read_service: AsyncMock,
     ) -> None:
-        """The prompt words every task as "Due …", which a surfaced task is not."""
+        """Undated, but its list's journal puts it on the card, so it is briefed."""
         dated = _read_model(1, due_date=date(2026, 4, 28))
         surfaced = build_task_read_model(
             task=make_list_task(task_id=2),
@@ -637,8 +637,7 @@ class TestTheUpcomingWindowIsAssembled:
         )
 
         assert result.upcoming_tasks is not None
-        assert [model.task.id for model in result.upcoming_tasks.tasks] == [1]
-        assert result.upcoming_tasks.total == 1
+        assert [model.task.id for model in result.upcoming_tasks.tasks] == [1, 2]
 
     @pytest.mark.asyncio
     async def test_assembles_the_upcoming_window(

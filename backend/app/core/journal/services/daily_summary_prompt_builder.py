@@ -18,6 +18,11 @@ from typing import TYPE_CHECKING
 from core_shared.models.contacts.important_date_types import ImportantDateType
 from core_shared.models.tasks import LapseReason, TaskStatus, upcoming_task_day
 
+from app.core.journal.services.briefing_entries import (
+    BriefingEntry,
+    SurfacedList,
+    briefing_entries,
+)
 from app.core.settings.timezone_utils import (
     DEFAULT_TIMEZONE,
     format_datetime,
@@ -66,6 +71,10 @@ MAX_AGENDA_PARTICIPANTS = 10
 # itself; these bound the pathological week within it.
 MAX_TASK_ENTRIES = 20
 MAX_TASK_CONTACTS = 10
+
+# How many of a surfaced list's tasks its one line names, the rest being
+# counted: as many as its row on the dashboard's Tasks card expands to.
+MAX_SURFACED_LIST_TASKS = 5
 
 # The week's contact dates, budgeted against the same number for the same
 # reason: a fourth group of one-line items, and a different cap would need an
@@ -122,7 +131,7 @@ def _overflow_note(omitted: int, *, subject: str, cap: int) -> str:
     this duplicated between the agenda and the week's tasks on the grounds that
     parameterising the noun *and* the phrase would produce a template neither
     caller could read. The past-day resolutions made it a third copy, and with
-    only ``subject`` varying — *events on this day*, *tasks overdue or due in this window*,
+    only ``subject`` varying — *events on this day*, *tasks or lists in this window*,
     *tasks due on this day* — each call site still reads as its own sentence.
     The agenda's wording moved from "the agenda above" to "the list above" with
     that extraction; nothing asserted the old phrase.
@@ -461,15 +470,16 @@ class DailySummaryPromptBuilder:
         rather than being lifted alongside :func:`_with_people`. That helper is
         one concept in two places; this is two sentences that share a shape —
         what is left out of an agenda is *events on this day*, and what is left
-        out here is *tasks overdue or due in this window*. Parameterising the noun and the
+        out here is *tasks or lists in this window*. Parameterising the noun and the
         phrase would leave a template neither caller could read.
         """
         upcoming = summary_input.upcoming_tasks
         if temporal_context != "Today" or upcoming is None or not upcoming.tasks:
             return ""
 
-        shown = upcoming.tasks[:MAX_TASK_ENTRIES]
-        omitted = len(upcoming.tasks) - len(shown)
+        entries = briefing_entries(upcoming.tasks)
+        shown = entries[:MAX_TASK_ENTRIES]
+        omitted = len(entries) - len(shown)
 
         lines = [
             "## Tasks Due Soon",
@@ -479,21 +489,60 @@ class DailySummaryPromptBuilder:
             f"{upcoming.window.days_ahead} days — soonest first.",
             "An overdue task is on one of the user's lists and still open on its "
             "list; it has not been dropped.",
-            "Tasks already done, cancelled or lapsed, undated tasks on lists and "
-            "tasks on archived lists are deliberately absent, so every line below "
-            "is still outstanding.",
+            "Tasks already done, cancelled or lapsed, undated tasks on any other "
+            "list and tasks on archived lists are deliberately absent, so every "
+            "line below is still outstanding.",
         ]
+        if any(isinstance(entry, SurfacedList) for entry in shown):
+            lines.append(
+                "A line that starts with a list is one the user keeps for the "
+                "journal it names, such as a packing list for a trip. The date is "
+                "the journal's; the tasks have none, so never describe them as due "
+                "or overdue."
+            )
         lines.extend(
-            cls._task_line(model, upcoming.window.first_day) for model in shown
+            cls._entry_line(entry, upcoming.window.first_day) for entry in shown
         )
         note = _overflow_note(
             omitted,
-            subject="tasks overdue or due in this window",
+            subject="tasks or lists in this window",
             cap=MAX_TASK_ENTRIES,
         )
         if note:
             lines.append(note)
         return "\n".join(lines)
+
+    @classmethod
+    def _entry_line(cls, entry: BriefingEntry, today: date) -> str:
+        if isinstance(entry, SurfacedList):
+            return cls._surfaced_list_line(entry, today)
+        return cls._task_line(entry, today)
+
+    @classmethod
+    def _surfaced_list_line(cls, entry: SurfacedList, today: date) -> str:
+        """A list kept for a journal this week, as a single line.
+
+        Dated as its row on the dashboard is: the journal's first day, or today
+        while it is under way.
+        """
+        day = upcoming_task_day(entry.tasks[0], today)
+        count = len(entry.tasks)
+        tasks = (
+            "1 open task with no date of its own"
+            if count == 1
+            else f"{count} open tasks with no date of their own"
+        )
+        named = [
+            _capped(model.task.text, MAX_TASK_TEXT_LENGTH)
+            for model in entry.tasks[:MAX_SURFACED_LIST_TASKS]
+        ]
+        if count > len(named):
+            named.append(f"and {count - len(named)} more")
+        return (
+            f'- List "{entry.name}" for "{entry.journal.title}" '
+            f"({day:%d %b}, {cls._relative_day(day, today)}), {tasks}: "
+            f"{'; '.join(named)}"
+        )
 
     @classmethod
     def _task_line(cls, model: TaskReadModel, today: date) -> str:
