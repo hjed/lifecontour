@@ -113,6 +113,7 @@ from google_settings import GoogleSettings
 from group_mapping import _build_contact_group_mapping, _fetch_contact_group_mapping
 from group_naming import group_tag_path
 from group_translator import GoogleGroupNameTranslator
+from person_creation import PersonNotNeededError, create_person_once
 from person_merge import PushMerge, merge_for_push, resolve_synced_base
 from synced_entries import (
     empty_at_source,
@@ -1122,42 +1123,6 @@ async def _resolve_group_mapping_for_tags(
     return mapping
 
 
-async def _create_contact_in_google(
-    session: AsyncSession,
-    client: GoogleAPIClient,
-    contact: dict[str, Any],
-    person_data: dict[str, Any],
-    google_account_email: str,
-    *,
-    user_id: str,
-) -> dict[str, Any]:
-    """Create a new contact in Google and update sync metadata."""
-    logger.info(
-        "Creating contact in Google",
-        contact_id=contact["id"],
-        google_account_email=google_account_email,
-    )
-
-    result = await client.create_contact(person_data)
-
-    await _record_push_link(
-        session,
-        client,
-        contact["id"],
-        _created_outcome(result),
-        user_id=user_id,
-        synced_at=contact.get("synced_version"),
-    )
-
-    logger.info(
-        "Successfully created contact in Google",
-        contact_id=contact["id"],
-        resource_name=result["resourceName"],
-    )
-
-    return result
-
-
 # Person fields that identify or version one specific Google person. They are
 # meaningless — and the etag is rejected — when creating a replacement person.
 _PERSON_IDENTITY_FIELDS = frozenset({"etag", "resourceName", "metadata"})
@@ -1247,9 +1212,7 @@ class PushOutcome:
 
     ``synced_base`` is what both sides hold after the push, and
     ``pending_import`` whether Google holds anything local does not, for the
-    next pull to import. ``new_person`` is whether this push created the person,
-    so it must not be left in Google if its link can't be recorded.
-    ``replaced_versions`` are the etags Google held before the write: a pull
+    next pull to import. ``replaced_versions`` are the etags Google held before the write: a pull
     read at one of them is older than the push (#1938). ``merged_source_versions``
     are the source versions of the person the push merged into: a pull read at
     a version no newer in every source is older too, though its etag was never
@@ -1260,7 +1223,6 @@ class PushOutcome:
     recreated: bool
     synced_base: SyncedEntries
     pending_import: bool = False
-    new_person: bool = False
     replaced_versions: frozenset[str] = frozenset()
     merged_source_versions: Mapping[str, str] = field(default_factory=dict)
 
@@ -1271,9 +1233,52 @@ def _created_outcome(person: dict[str, Any], *, recreated: bool = False) -> Push
     The base is read from Google's copy (``createContact`` returns every field
     by default), so values Google reformats are keyed as it holds them.
     """
-    return PushOutcome(
-        person, recreated, raw_synced_entries(person, None), new_person=True
+    return PushOutcome(person, recreated, raw_synced_entries(person, None))
+
+
+async def _create_and_link_person(
+    session: AsyncSession,
+    client: GoogleAPIClient,
+    contact_id: int,
+    person_data: dict[str, Any],
+    *,
+    user_id: str,
+    synced_at: datetime | None,
+    replaces: str | None = None,
+) -> PushOutcome:
+    """Create the contact's Google person and commit its link.
+
+    ``replaces`` is the linked person Google no longer has: its link is
+    re-pointed at the new one. Raises as ``create_person_once`` does.
+    """
+
+    async def save_link(person: dict[str, Any]) -> PushOutcome:
+        outcome = _created_outcome(person, recreated=replaces is not None)
+        if replaces is not None:
+            await _repoint_sync_link(
+                session, replaces, person["resourceName"], user_id=user_id
+            )
+        await _record_push_link(
+            session, contact_id, outcome, user_id=user_id, synced_at=synced_at
+        )
+        return outcome
+
+    outcome = await create_person_once(
+        session,
+        client,
+        contact_id,
+        person_data,
+        save_link,
+        user_id=user_id,
+        replaces=replaces,
     )
+    logger.info(
+        "Created contact in Google",
+        contact_id=contact_id,
+        resource_name=outcome.person["resourceName"],
+        replaces=replaces,
+    )
+    return outcome
 
 
 def _base_after_update(
@@ -1303,36 +1308,8 @@ def _base_after_update(
     }
 
 
-async def _remove_unlinked_person(
-    client: GoogleAPIClient, contact_id: int, resource_name: str
-) -> None:
-    """Delete a person this push created but could not link.
-
-    Left in Google, the next pull would import it as a new contact while the
-    original stays unlinked and is pushed as new again: a duplicate every sync.
-    Best effort, called while the link failure propagates, so a failure here is
-    logged and never replaces it.
-    """
-    try:
-        await client.delete_contact(resource_name)
-    except Exception as e:  # noqa: BLE001
-        logger.error(
-            "Could not remove Google person after failing to link it",
-            contact_id=contact_id,
-            resource_name=resource_name,
-            error=str(e),
-        )
-    else:
-        logger.warning(
-            "Removed Google person after failing to link it",
-            contact_id=contact_id,
-            resource_name=resource_name,
-        )
-
-
 async def _record_push_link(
     session: AsyncSession,
-    client: GoogleAPIClient,
     contact_id: int,
     outcome: PushOutcome,
     *,
@@ -1348,8 +1325,7 @@ async def _record_push_link(
     too, with the source versions of the person it merged into, so the backend
     skips a pull queued before it (#1938). The keys are
     merged into ``reference_data`` beside the backend's own, each in one
-    statement. A person this push created is removed again if the link can't
-    be recorded.
+    statement.
     """
     resource_name = outcome.person["resourceName"]
     patch: dict[str, Any] = {
@@ -1357,33 +1333,26 @@ async def _record_push_link(
     }
     if outcome.pending_import:
         patch[PENDING_IMPORT_KEY] = True
-    try:
-        await _upsert_sync_metadata(
-            session=session,
-            internal_id=contact_id,
-            external_id=resource_name,
-            etag=outcome.person.get("etag"),
-            integration_source="google",
-            user_id=user_id,
-            synced_at=synced_at,
-        )
-        links = IntegrationLinkRepository(await session.connection())
-        await links.patch_reference_data(
-            "google", resource_name, patch, user_id=user_id
-        )
-        await links.record_superseded_versions(
-            "google",
-            resource_name,
-            sorted(outcome.replaced_versions),
-            user_id=user_id,
-        )
-        await links.record_merged_source_versions(
-            "google", resource_name, outcome.merged_source_versions, user_id=user_id
-        )
-    except Exception:
-        if outcome.new_person:
-            await _remove_unlinked_person(client, contact_id, resource_name)
-        raise
+    await _upsert_sync_metadata(
+        session=session,
+        internal_id=contact_id,
+        external_id=resource_name,
+        etag=outcome.person.get("etag"),
+        integration_source="google",
+        user_id=user_id,
+        synced_at=synced_at,
+    )
+    links = IntegrationLinkRepository(await session.connection())
+    await links.patch_reference_data("google", resource_name, patch, user_id=user_id)
+    await links.record_superseded_versions(
+        "google",
+        resource_name,
+        sorted(outcome.replaced_versions),
+        user_id=user_id,
+    )
+    await links.record_merged_source_versions(
+        "google", resource_name, outcome.merged_source_versions, user_id=user_id
+    )
 
 
 async def _link_after_dead_secondary(
@@ -1428,6 +1397,7 @@ async def _update_or_recreate_contact_in_google(
     etag: str | None,
     *,
     user_id: str,
+    synced_at: datetime | None,
 ) -> PushOutcome:
     """Update the linked Google person, recreating it if Google deleted it.
 
@@ -1436,7 +1406,7 @@ async def _update_or_recreate_contact_in_google(
     rather than failing the push forever. The dead link is re-pointed at the
     new person: ``sync_metadata`` is unique on the remote id, so upserting the
     new resource name alone would leave the dead row beside it - two links for
-    one contact. The caller then records the outcome on it.
+    one contact. Either way the push is recorded on the link.
 
     The update replaces every field the payload names, so the person is read
     first and the payload merged into it, three ways against the synced base
@@ -1488,7 +1458,7 @@ async def _update_or_recreate_contact_in_google(
             rebase=merge,
         )
         merged, base = merges[-1]
-        return PushOutcome(
+        outcome = PushOutcome(
             result,
             recreated=False,
             synced_base=_base_after_update(result, merged, base, fallback),
@@ -1496,6 +1466,10 @@ async def _update_or_recreate_contact_in_google(
             replaced_versions=frozenset(read_versions - {result.get("etag")}),
             merged_source_versions=merged_versions[-1],
         )
+        await _record_push_link(
+            session, contact_id, outcome, user_id=user_id, synced_at=synced_at
+        )
+        return outcome
     except GoogleContactNotFoundError:
         next_link = await _link_after_dead_secondary(
             session, external_id, user_id=user_id
@@ -1516,6 +1490,7 @@ async def _update_or_recreate_contact_in_google(
                 person_data,
                 next_link.version_hash,
                 user_id=user_id,
+                synced_at=synced_at,
             )
         logger.warning(
             "Linked Google contact no longer exists, recreating it",
@@ -1528,15 +1503,15 @@ async def _update_or_recreate_contact_in_google(
         for key, value in person_data.items()
         if key not in _PERSON_IDENTITY_FIELDS
     }
-    result = await client.create_contact(create_data)
-    try:
-        await _repoint_sync_link(
-            session, external_id, result["resourceName"], user_id=user_id
-        )
-    except Exception:
-        await _remove_unlinked_person(client, contact_id, result["resourceName"])
-        raise
-    return _created_outcome(result, recreated=True)
+    return await _create_and_link_person(
+        session,
+        client,
+        contact_id,
+        create_data,
+        user_id=user_id,
+        synced_at=synced_at,
+        replaces=external_id,
+    )
 
 
 async def _update_contact_in_google(
@@ -1566,13 +1541,6 @@ async def _update_contact_in_google(
         external_id=contact["external_id"],
         person_data=person_data,
         etag=contact.get("version_hash"),
-        user_id=user_id,
-    )
-    await _record_push_link(
-        session,
-        client,
-        contact["id"],
-        outcome,
         user_id=user_id,
         synced_at=contact.get("synced_version"),
     )
@@ -1657,18 +1625,9 @@ async def _read_sync_link(session: Any, contact_id: int) -> Any:
     ``(integration_source, internal_id)`` and is independent of which Google
     account is pushed to.
     """
-    result = await session.execute(
-        text(f"""
-            SELECT external_id, version_hash
-            FROM sync_metadata
-            WHERE integration_source = :integration_source
-              AND internal_id = :internal_id
-            ORDER BY {PRIMARY_LINK_FIRST}
-            LIMIT 1
-        """),
-        {"integration_source": "google", "internal_id": contact_id},
+    return await IntegrationLinkRepository(session).contact_push_target(
+        contact_id, "google"
     )
-    return result.fetchone()
 
 
 async def _push_single_contact(
@@ -1720,13 +1679,13 @@ async def _push_single_contact(
         person_data = _transform_contact_to_google_person(contact)
 
         if contact["sync_action"] == "create":
-            await _create_contact_in_google(
+            await _create_and_link_person(
                 session,
                 client,
-                contact,
+                contact["id"],
                 person_data,
-                google_account_email,
                 user_id=user_id,
+                synced_at=contact["synced_version"],
             )
             metrics["created_count"] += 1
             metrics["pushed_count"] += 1
@@ -1744,6 +1703,11 @@ async def _push_single_contact(
 
         await session.commit()
 
+    except PersonNotNeededError as e:
+        await session.rollback()
+        logger.info(
+            "Skipped a Google create", contact_id=contact["id"], reason=e.reason
+        )
     except HttpError as e:
         await session.rollback()
         _handle_http_error(e, contact, metrics)
@@ -3889,21 +3853,18 @@ async def _push_contact_to_google_for_event(
     person_data = _transform_contact_to_google_person(contact)
 
     if sync_action == "create":
-        result = await client.create_contact(person_data)
-        await _record_push_link(
+        outcome = await _create_and_link_person(
             session,
             client,
             contact_id,
-            _created_outcome(result),
+            person_data,
             user_id=user_id,
             synced_at=contact.get("synced_version"),
         )
-        logger.info(
-            "Created contact in Google via event",
-            contact_id=contact_id,
-            resource_name=result["resourceName"],
-        )
-        return {"status": "created", "resource_name": result["resourceName"]}
+        return {
+            "status": "created",
+            "resource_name": outcome.person["resourceName"],
+        }
 
     elif sync_action == "update":
         outcome = await _update_or_recreate_contact_in_google(
@@ -3913,13 +3874,6 @@ async def _push_contact_to_google_for_event(
             external_id=external_id,  # type: ignore[arg-type]
             person_data=person_data,
             etag=version_hash,
-            user_id=user_id,
-        )
-        await _record_push_link(
-            session,
-            client,
-            contact_id,
-            outcome,
             user_id=user_id,
             synced_at=contact.get("synced_version"),
         )
@@ -4317,6 +4271,12 @@ async def process_contact_event(
 
                 await session.commit()
 
+            except PersonNotNeededError as e:
+                await session.rollback()
+                logger.info(
+                    "Skipped a Google create", contact_id=contact_id, reason=e.reason
+                )
+                results.append({"status": "skipped", "reason": e.reason})
             except Exception as e:
                 logger.error(
                     "Failed to process contact event for Google account",

@@ -453,8 +453,25 @@ Journal.
   has none, and a date only for a type it lacks. With nothing to add, the contact is not
   written, so no push follows.
 
-**Deploy order.** The Google and Immich workers read `merged_from_contact_id`, so deploy
-the backend (which runs migration 0151 at startup) with or before them, ideally with the
+**A person is created in Google at most once.** Google cannot be asked to ignore a repeated
+create, and creating a person cannot share a transaction with saving its link. So
+`create_person_once` (`integration_workers/google/person_creation.py`), the only caller of
+`create_contact`, commits a `contact_push_intents` row first and removes it in the commit
+that saves the link. While the row exists no other push creates that contact:
+
+| What happens to the create | The intent | The next push |
+|---|---|---|
+| Google refuses it (4xx), or sign-in fails before it is sent | removed | creates |
+| The link or its commit fails, and the new person is deleted again | removed | creates |
+| The response is lost, Google returns 5xx, the worker stops, or that delete fails | stays, for 24 hours | skips the contact |
+| The contact is deleted or merged away meanwhile | removed | the new person is deleted |
+
+The link is read again once the intent is held, because the push lock ends with each commit:
+a push that finished in between leaves only its link to show for it.
+
+**Deploy order.** The Google and Immich workers read `merged_from_contact_id`, and the Google
+worker writes `contact_push_intents`, so deploy
+the backend (which runs migrations 0151 to 0153 at startup) with or before them, ideally with the
 workers waiting on a healthy backend. A worker that starts first fails its contact
 queries until the column exists; nothing is lost, because a failed stream event is
 redelivered after a minute (up to five times) and the next cron push picks up the rest.

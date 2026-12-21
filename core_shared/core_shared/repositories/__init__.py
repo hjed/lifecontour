@@ -16,6 +16,10 @@ from core_shared.repositories.contact_merged_alias_repository import (
     ContactRecord,
     MergedContactAlias,
 )
+from core_shared.repositories.contact_push_intent_repository import (
+    ClosedIntent,
+    ContactPushIntentRepository,
+)
 from core_shared.repositories.integration_link_repository import (
     IntegrationLinkRepository,
 )
@@ -34,7 +38,9 @@ __all__ = [
     "ActiveCalendarChannel",
     "CalendarWatchRenewal",
     "CalendarWatchRepository",
+    "ClosedIntent",
     "ContactMergedAliasRepository",
+    "ContactPushIntentRepository",
     "ContactRecord",
     "ExternalRecord",
     "IntegrationLinkRepository",

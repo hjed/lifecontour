@@ -551,6 +551,7 @@ class TestPushContactToGoogleForEvent:
         ):
             yield
 
+    @pytest.mark.usefixtures("without_push_intents")
     @pytest.mark.asyncio
     async def test_push_create_calls_google_create(self) -> None:
         """_push_contact_to_google_for_event creates a contact in Google API."""
