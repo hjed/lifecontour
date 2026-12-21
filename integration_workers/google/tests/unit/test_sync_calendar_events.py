@@ -9,6 +9,8 @@ from core_shared.testing import make_arq_ctx, make_mock_redis
 
 # We need to import after setting up env vars (conftest handles this)
 
+pytestmark = pytest.mark.usefixtures("without_sync_job_rows")
+
 
 @pytest.fixture(autouse=True)
 def _no_merged_aliases():

@@ -119,6 +119,19 @@ export class FakeIntegrations {
     );
   }
 
+  /** Refuse every change to a person until the next {@link reset}. */
+  async refuseGoogleUpdates(): Promise<void> {
+    await ok(
+      await this.request.post(controlUrl('/faults'), {
+        data: {
+          operation: 'people.updateContact',
+          mode: 'fail_before_store',
+          count: 1000,
+        },
+      })
+    );
+  }
+
   async googleGroups(): Promise<FakeContactGroup[]> {
     return ok(await this.request.get(controlUrl('/google/groups')));
   }
@@ -203,6 +216,24 @@ export async function runGoogleSync(page: Page): Promise<void> {
     page,
     await startSync(page, '/api/integrations/google/contacts/sync', 'smart')
   );
+}
+
+export interface SyncSummary {
+  last_sync_time: string;
+  sync_count: number;
+  error_count: number;
+}
+
+/** What the integrations page shows about the user's Google syncs. */
+export async function googleSyncSummary(page: Page): Promise<SyncSummary> {
+  const { data } = await ok<{
+    data: Array<{ id: string; attributes: { sync_summary: SyncSummary } }>;
+  }>(await page.request.get('/api/integrations'));
+  const google = data.find(integration => integration.id === 'google');
+  if (!google) {
+    throw new Error('Google is not listed among the integrations');
+  }
+  return google.attributes.sync_summary;
 }
 
 /**
