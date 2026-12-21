@@ -2034,9 +2034,13 @@ async def _emit_contact_sync_events(
     created_count = 0
     updated_count = 0
 
+    # A deleted person has no fields, so it would import as a nameless contact,
+    # or blank the one it is linked to. The journal keeps its own contact.
+    present = [person for person in connections if not person.is_deleted]
+
     # Transform and serialize contacts, handling per-item failures
     serialized_contacts = _process_contacts_batch(
-        connections, transformer, google_account_email, metrics
+        present, transformer, google_account_email, metrics
     )
 
     batch_external_ids = [
@@ -2712,6 +2716,10 @@ async def sync_google_contacts(
                     google_account_email=google_account_email,
                     user_id=str(user_id),
                 )
+            )
+
+            await _delete_merged_away_people(
+                session, client, google_account_email, user_id=str(user_id)
             )
 
             # Determine sync strategy
@@ -3968,6 +3976,51 @@ async def _delete_contact_from_google_for_event(
     return {"status": "deleted", "external_id": external_id}
 
 
+async def _linked_google_people(
+    session: AsyncSession, contact_id: int, *, user_id: str
+) -> list[str]:
+    """Every Google person a contact is linked to; a merge can leave several."""
+    links = IntegrationLinkRepository(await session.connection())
+    return await links.contact_external_ids(contact_id, "google", user_id=user_id)
+
+
+async def _delete_merged_away_people(
+    session: AsyncSession,
+    client: GoogleAPIClient,
+    google_account_email: str,
+    *,
+    user_id: str,
+) -> None:
+    """Delete people whose ``ContactMerged`` deletion never succeeded.
+
+    Best effort: a person Google will not delete stays linked for the next run,
+    and never stops the others or the sync that follows.
+    """
+    links = IntegrationLinkRepository(await session.connection())
+    merged_away = await links.merged_away_external_ids("google", user_id=user_id)
+    for external_id, contact_id in merged_away.items():
+        try:
+            await _delete_contact_from_google_for_event(
+                session=session,
+                client=client,
+                contact_id=contact_id,
+                external_id=external_id,
+                google_account_email=google_account_email,
+                user_id=user_id,
+            )
+            await session.commit()
+        except Exception as e:  # noqa: BLE001
+            await session.rollback()
+            logger.error(
+                "Failed to delete a merged-away Google person, will retry next sync",
+                contact_id=contact_id,
+                external_id=external_id,
+                google_account_email=google_account_email,
+                error=str(e),
+                error_type=type(e).__name__,
+            )
+
+
 def _event_owner(event_data: dict[str, Any]) -> str | None:
     """Return the owner a contact event names, or ``None`` when it names none.
 
@@ -4170,7 +4223,14 @@ async def process_contact_event(
         # Look up sync metadata once — it's keyed by
         # (integration_source, internal_id) and is independent of which
         # Google account we push to.
-        sync_row = await _read_sync_link(session, contact_id)
+        sync_row = None
+        linked_people: list[str] = []
+        if event_type == "ContactDeleted":
+            linked_people = await _linked_google_people(
+                session, contact_id, user_id=owner
+            )
+        else:
+            sync_row = await _read_sync_link(session, contact_id)
 
         users = await _owner_google_accounts(session, owner)
 
@@ -4212,7 +4272,7 @@ async def process_contact_event(
                 )
 
                 if event_type == "ContactDeleted":
-                    if not sync_row:
+                    if not linked_people:
                         logger.info(
                             "No sync metadata for deleted contact, skipping",
                             contact_id=contact_id,
@@ -4223,14 +4283,17 @@ async def process_contact_event(
                         )
                         continue
 
-                    result = await _delete_contact_from_google_for_event(
-                        session=session,
-                        client=client,
-                        contact_id=contact_id,
-                        external_id=sync_row.external_id,
-                        google_account_email=google_account_email,
-                        user_id=user_id,
-                    )
+                    for person in linked_people:
+                        results.append(
+                            await _delete_contact_from_google_for_event(
+                                session=session,
+                                client=client,
+                                contact_id=contact_id,
+                                external_id=person,
+                                google_account_email=google_account_email,
+                                user_id=user_id,
+                            )
+                        )
                 else:
                     # ContactCreated or ContactUpdated
                     if sync_row:
@@ -4261,8 +4324,8 @@ async def process_contact_event(
                         group_name_to_resource=group_name_to_resource,
                         user_id=owner,
                     )
+                    results.append(result)
 
-                results.append(result)
                 await session.commit()
 
             except Exception as e:

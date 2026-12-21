@@ -102,6 +102,14 @@ export class FakeIntegrations {
     );
   }
 
+  /** Bring a deleted person back, as undoing the deletion in Google does. */
+  async restoreGooglePerson(resourceName: string): Promise<void> {
+    const id = resourceName.replace(/^people\//, '');
+    await ok(
+      await this.request.post(controlUrl(`/google/people/${id}/restore`))
+    );
+  }
+
   async googleGroups(): Promise<FakeContactGroup[]> {
     return ok(await this.request.get(controlUrl('/google/groups')));
   }

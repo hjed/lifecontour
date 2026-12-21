@@ -1,5 +1,11 @@
 import { test, expect } from './fixtures';
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import {
+  chooseMergeSource,
+  openMergeDialog,
+  waitUntilSearchable,
+} from './utils/contact-merge';
 
 /**
  * Browser E2E for the ITER13-003 web contact-merge flow (Phases 2 & 3).
@@ -53,63 +59,6 @@ async function deleteContactQuietly(page: Page, id: string): Promise<void> {
   await page.request.delete(`/api/contacts/${id}`).catch(() => undefined);
 }
 
-/**
- * Fill the merge dialog's combobox and click the matching source option.
- * Wrapped by the caller in `expect(...).toPass()` so the whole sequence retries
- * while MeiliSearch indexes the new contact (and to absorb debounce/blur races).
- */
-async function selectSourceInCombobox(dialog: Locator, query: string) {
-  const combobox = dialog.getByRole('combobox');
-  await combobox.clear();
-  await combobox.fill(query);
-
-  const option = dialog.locator('li[role="option"]').first();
-  await expect(option).toBeVisible({ timeout: 15000 });
-  await option.click();
-}
-
-/**
- * The contacts search endpoint is MeiliSearch-backed with async indexing, so a
- * freshly-created contact is not immediately findable. Poll the API until the
- * target contact appears before driving the (search-backed) combobox.
- */
-async function waitUntilSearchable(page: Page, query: string, id: string) {
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(
-          `/api/search/contacts?q=${encodeURIComponent(query)}&limit=20`
-        );
-        if (!res.ok()) return false;
-        const body = await res.json();
-        return (body.data ?? []).some((c: { id: string }) => c.id === id);
-      },
-      { timeout: 30000, intervals: [500, 1000, 2000] }
-    )
-    .toBe(true);
-}
-
-/**
- * Open the merge dialog from the detail page action area.
- *
- * The action button sits high on the page; Playwright scrolls it to the top to
- * click, where the `z-50` sticky app header overlaps it. A real user taps the
- * (visible) button fine — so activate it via the keyboard to avoid the
- * sticky-header hit-test artifact while still exercising keyboard operability.
- */
-async function openMergeDialog(page: Page): Promise<Locator> {
-  const mergeButton = page.getByRole('button', { name: /merge contact/i });
-  await expect(mergeButton).toBeVisible();
-  await mergeButton.focus();
-  await mergeButton.press('Enter');
-
-  const dialog = page
-    .getByRole('dialog')
-    .filter({ hasText: /Merge Another Contact/i });
-  await expect(dialog).toBeVisible();
-  return dialog;
-}
-
 test.describe('Contact Merge Workflow (web UI)', () => {
   test('resolves field conflicts then merges, deleting the source', async ({
     authenticatedPage,
@@ -144,17 +93,7 @@ test.describe('Contact Merge Workflow (web UI)', () => {
 
     const dialog = await openMergeDialog(page);
 
-    // Retry the combobox fill+select to absorb debounce/blur races.
-    await expect(async () => {
-      await selectSourceInCombobox(dialog, `Source${suffix}`);
-      await expect(dialog.getByText(/Selected to merge:/i)).toBeVisible({
-        timeout: 2000,
-      });
-    }).toPass({ timeout: 20000 });
-
-    // The search results dropdown is absolutely positioned over the footer;
-    // wait for it to close after selection so it can't intercept the Next click.
-    await expect(dialog.locator('li[role="option"]')).toHaveCount(0);
+    await chooseMergeSource(dialog, `Source${suffix}`);
     await dialog.getByRole('button', { name: /next/i }).click();
 
     const resolution = page
@@ -233,16 +172,7 @@ test.describe('Contact Merge Workflow (web UI)', () => {
 
     const dialog = await openMergeDialog(page);
 
-    await expect(async () => {
-      await selectSourceInCombobox(dialog, `Twin${suffix}`);
-      await expect(dialog.getByText(/Selected to merge:/i)).toBeVisible({
-        timeout: 2000,
-      });
-    }).toPass({ timeout: 20000 });
-
-    // The search results dropdown is absolutely positioned over the footer;
-    // wait for it to close after selection so it can't intercept the Next click.
-    await expect(dialog.locator('li[role="option"]')).toHaveCount(0);
+    await chooseMergeSource(dialog, `Twin${suffix}`);
 
     // No conflicts → advancing past the source step shows the confirm state.
     const confirm = page
