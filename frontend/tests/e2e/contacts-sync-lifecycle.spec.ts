@@ -247,7 +247,7 @@ test.describe('Contact sync lifecycle', () => {
 
     await fakes.refuseGoogleUpdates();
     await patchField(page, String(contact.id), 'last_name', 'Lovelace');
-    await runGoogleSync(page);
+    await runGoogleSync(page, '1 contact could not be sent to Google');
 
     const after = await googleSyncSummary(page);
     expect(after.error_count).toBe(before.error_count + 1);
