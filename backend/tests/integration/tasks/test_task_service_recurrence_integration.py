@@ -41,7 +41,7 @@ from app.core.settings.models import UserSettings
 from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from app.core.tasks.services.task_service import TaskService
 from app.infrastructure.unit_of_work import unit_of_work
-from tests.integration.concurrency_helpers import bounded
+from tests.integration.concurrency_helpers import bounded, overlap
 from tests.integration.tasks.task_seeding import (
     USER_ID,
     committed_task_list,
@@ -381,3 +381,53 @@ class TestTheCompletionAndItsCopyAreOneWrite:
                     list_id, owner
                 )
             assert [copy.recurrence_of_task_id for copy in copies] == [first, second]
+
+    @pytest.mark.slow
+    async def test_a_reorder_waiting_for_a_completion_orders_the_copy_too(
+        self, async_engine: AsyncEngine
+    ) -> None:
+        """The copy is made after the reorder began, and still counts as open."""
+        async with committed_task_list(async_engine) as (owner, list_id):
+            async with async_engine.begin() as setup:
+                top, recurring, bottom = [
+                    await create_list_task(
+                        setup,
+                        task_list_id=list_id,
+                        position=position,
+                        recurrence=EVERY_DAY if position == 1 else None,
+                        user_id=owner,
+                    )
+                    for position in range(3)
+                ]
+
+            async def complete(connection: AsyncConnection) -> None:
+                await service_on(
+                    connection, SqlUserSettingsRepository(connection)
+                ).set_status(
+                    user_id=owner,
+                    task_id=recurring,
+                    status=TaskStatus.DONE,
+                    transaction=connection,
+                )
+
+            async def move_bottom_to_top(connection: AsyncConnection) -> None:
+                await service_on(
+                    connection, SqlUserSettingsRepository(connection)
+                ).reorder_task(
+                    user_id=owner,
+                    task_id=bottom,
+                    after_task_id=None,
+                    transaction=connection,
+                )
+
+            await overlap(async_engine, complete, move_bottom_to_top)
+
+            async with async_engine.connect() as check:
+                order = await SqlTaskRepository(check).find_open_tasks_on_list(
+                    list_id, owner
+                )
+            assert [task.recurrence_of_task_id or task.id for task in order] == [
+                bottom,
+                top,
+                recurring,
+            ]
