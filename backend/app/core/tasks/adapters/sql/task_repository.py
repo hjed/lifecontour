@@ -1077,16 +1077,8 @@ class SqlTaskRepository(TaskRepository):
         """
         await self._share_list(task_list_id, user_id)
 
-        rows = (
-            await self.conn.execute(
-                _LOCK_OPEN_POSITIONS,
-                {"task_list_id": task_list_id, "user_id": user_id},
-            )
-        ).fetchall()
-        order = sorted(
-            ((int(row.id), int(row.position)) for row in rows),
-            key=lambda pair: (pair[1], pair[0]),
-        )
+        positions = await self._lock_open_positions(task_list_id, user_id)
+        order = sorted(positions.items(), key=lambda pair: (pair[1], pair[0]))
         # Plain edits lock only their task, so a named task may have closed or
         # left the list while this waited for the locks.
         open_ids = {open_id for open_id, _ in order}
@@ -1105,6 +1097,26 @@ class SqlTaskRepository(TaskRepository):
                 },
             )
         return await self.find_open_tasks_on_list(task_list_id, user_id)
+
+    async def _lock_open_positions(
+        self, task_list_id: int, user_id: str
+    ) -> dict[int, int]:
+        """Lock the list's open tasks; their positions, keyed by id.
+
+        Repeated until it finds no task it did not already hold: a statement
+        that waited for a recurring task's completion does not see the copy that
+        completion inserted, and only the next one does.
+        """
+        held: dict[int, int] = {}
+        while True:
+            rows = await self.conn.execute(
+                _LOCK_OPEN_POSITIONS,
+                {"task_list_id": task_list_id, "user_id": user_id},
+            )
+            found = {int(row.id): int(row.position) for row in rows}
+            if found.keys() == held.keys():
+                return found
+            held = found
 
     async def release_list_tasks(
         self, task_list_id: int, user_id: str
