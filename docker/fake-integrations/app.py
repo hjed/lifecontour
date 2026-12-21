@@ -14,7 +14,10 @@ Test-only routes live under ``/__control``.
 from __future__ import annotations
 
 import itertools
+import struct
+import time
 import uuid
+import zlib
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -76,9 +79,10 @@ class StoredPerson:
         }
 
 
-# Shared by every reset, so a sync token the worker kept from before a reset
-# still lists everything changed since, as Google's would.
-_CHANGE_SEQUENCE = itertools.count(1)
+# Shared by every reset and started from the clock, so a sync token the worker
+# kept from before a reset or a container restart still lists everything
+# changed since, as Google's would.
+_CHANGE_SEQUENCE = itertools.count(time.time_ns() // 1_000)
 
 
 @dataclass
@@ -132,10 +136,21 @@ class FakeImmich:
         return person
 
 
+def _png_chunk(kind: bytes, body: bytes) -> bytes:
+    return (
+        struct.pack(">I", len(body))
+        + kind
+        + body
+        + struct.pack(">I", zlib.crc32(kind + body))
+    )
+
+
 # A 1x1 transparent PNG, served as every Immich person's thumbnail.
-_THUMBNAIL = bytes.fromhex(
-    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
-    "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082"
+_THUMBNAIL = (
+    b"\x89PNG\r\n\x1a\n"
+    + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
+    + _png_chunk(b"IDAT", zlib.compress(b"\x00\x00\x00\x00\x00"))
+    + _png_chunk(b"IEND", b"")
 )
 
 
