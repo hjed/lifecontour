@@ -71,6 +71,7 @@ from core_shared.repositories import (
     ActiveCalendarChannel,
     CalendarWatchRenewal,
     CalendarWatchRepository,
+    ClosedIntent,
     ContactPushIntentRepository,
     IntegrationLinkRepository,
     KnownCreate,
@@ -1995,7 +1996,8 @@ class _Settled(Enum):
 async def _settle_unlinked_creates(
     session: AsyncSession,
     client: GoogleAPIClient,
-    unknown_people: list[str],
+    unknown_people: list[GooglePerson],
+    transformer: GoogleContactTransformer,
     *,
     user_id: str,
 ) -> dict[str, _Settled]:
@@ -2007,11 +2009,13 @@ async def _settle_unlinked_creates(
     """
     if not unknown_people:
         return {}
-    client_data = await client.get_client_data(unknown_people)
+    client_data = await client.get_client_data(
+        [person.resource_name for person in unknown_people]
+    )
     intents = {
-        person: intent_id
+        person.resource_name: intent_id
         for person in unknown_people
-        if (intent_id := creating_intent(client_data.get(person, [])))
+        if (intent_id := creating_intent(client_data.get(person.resource_name, [])))
     }
     if not intents:
         return {}
@@ -2019,23 +2023,20 @@ async def _settle_unlinked_creates(
         list(intents.values()), integration_source="google", user_id=user_id
     )
     settled: dict[str, _Settled] = {}
-    for person, intent_id in intents.items():
-        create = creates.get(intent_id)
-        if create is None:
+    for person in unknown_people:
+        intent_id = intents.get(person.resource_name)
+        create = creates.get(intent_id) if intent_id else None
+        if intent_id is None or create is None:
             continue
-        settled[person] = await _settle_unlinked_create(
-            session, client, person, create, user_id=user_id
+        outcome = await _settle_unlinked_create(
+            session, client, person, intent_id, create, transformer, user_id=user_id
         )
-        if settled[person] is _Settled.LINKED:
-            await _record_creating_intent(session, person, intent_id, user_id=user_id)
-        await ContactPushIntentRepository(session).close_intent(
-            intent_id, user_id=user_id
-        )
+        settled[person.resource_name] = outcome
         logger.info(
             "Settled a Google person whose create was not finished",
             contact_id=create.contact_id,
-            resource_name=person,
-            outcome=settled[person].value,
+            resource_name=person.resource_name,
+            outcome=outcome.value,
         )
     return settled
 
@@ -2043,40 +2044,82 @@ async def _settle_unlinked_creates(
 async def _settle_unlinked_create(
     session: AsyncSession,
     client: GoogleAPIClient,
-    person: str,
+    person: GooglePerson,
+    intent_id: UUID,
     create: KnownCreate,
+    transformer: GoogleContactTransformer,
     *,
     user_id: str,
 ) -> _Settled:
     """Link the person to its contact, or delete it when it is not wanted."""
-    if create.contact_id is None:
-        await client.delete_contact(resource_name=person)
-        return _Settled.DELETED
-
-    link = await _read_sync_link(session, create.contact_id)
-    if link is None:
-        await _upsert_sync_metadata(
-            session=session,
-            internal_id=create.contact_id,
-            external_id=person,
-            etag=None,
-            integration_source="google",
-            user_id=user_id,
-            # What the create sent: anything edited since is still owed a push.
-            synced_at=create.opened_at,
-        )
-        return _Settled.LINKED
-    if link.external_id == person:
+    name = person.resource_name
+    # Closed before anything is read: that holds off a deletion of the contact,
+    # and a push still saving the link, until this commits.
+    closed = await ContactPushIntentRepository(session).close_intent(
+        intent_id, user_id=user_id
+    )
+    unfinished = closed is ClosedIntent.CONTACT_WAITING
+    link = (
+        await _read_sync_link(session, create.contact_id)
+        if create.contact_id is not None and closed is not ClosedIntent.CONTACT_DELETED
+        else None
+    )
+    if link is not None and link.external_id == name:
         # The push that created it saved the link while this pull was running.
         return _Settled.LINKED
-    try:
-        await client.get_person(link.external_id)
-    except GoogleContactNotFoundError:
-        # Merging people in Google can replace the linked one with this one.
-        await _repoint_sync_link(session, link.external_id, person, user_id=user_id)
-        return _Settled.LINKED
-    await client.delete_contact(resource_name=person)
-    return _Settled.DELETED
+    if link is not None:
+        try:
+            await client.get_person(link.external_id)
+        except GoogleContactNotFoundError:
+            # Merging people in Google can replace the linked one with this one.
+            await _repoint_sync_link(session, link.external_id, name, user_id=user_id)
+        else:
+            await client.delete_contact(resource_name=name)
+            return _Settled.DELETED
+    elif not unfinished:
+        # The contact is gone, and any link it had with it.
+        await client.delete_contact(resource_name=name)
+        return _Settled.DELETED
+
+    if unfinished and create.contact_id is not None:
+        await _record_unfinished_push(
+            session, create.contact_id, person, create, transformer, user_id=user_id
+        )
+    await _record_creating_intent(session, name, intent_id, user_id=user_id)
+    return _Settled.LINKED
+
+
+async def _record_unfinished_push(
+    session: AsyncSession,
+    contact_id: int,
+    person: GooglePerson,
+    create: KnownCreate,
+    transformer: GoogleContactTransformer,
+    *,
+    user_id: str,
+) -> None:
+    """Record on the person's link the push whose answer was lost.
+
+    The contact may have been edited since, and those edits are newer than the
+    person. So the person's version is recorded as synced and its import as
+    pending: the backend then applies it only to a contact owed no push.
+    """
+    await _upsert_sync_metadata(
+        session=session,
+        internal_id=contact_id,
+        external_id=person.resource_name,
+        etag=person.etag,
+        integration_source="google",
+        user_id=user_id,
+        synced_at=create.opened_at,
+    )
+    held = synced_entries_of(person, transformer.address_fallback_country(person))
+    await IntegrationLinkRepository(session).patch_reference_data(
+        "google",
+        person.resource_name,
+        {SYNCED_ENTRIES_KEY: serialise_synced_entries(held), PENDING_IMPORT_KEY: True},
+        user_id=user_id,
+    )
 
 
 async def _emit_contact_sync_events(
@@ -2124,7 +2167,8 @@ async def _emit_contact_sync_events(
     settled = await _settle_unlinked_creates(
         session,
         client,
-        [p.resource_name for p in listed if p.resource_name not in known_external_ids],
+        [p for p in listed if p.resource_name not in known_external_ids],
+        transformer,
         user_id=str(user_id),
     )
     present = [
