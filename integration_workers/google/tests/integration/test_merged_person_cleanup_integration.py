@@ -5,6 +5,7 @@ Google confirms its deletion. Whatever is still linked, or still reported by
 Google, must never turn into a contact again.
 """
 
+import contextlib
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
@@ -81,8 +82,7 @@ async def _linked_people(db_session: AsyncSession) -> set[str]:
     return {row.external_id for row in rows}
 
 
-@pytest_asyncio.fixture
-async def _connected(db_session: AsyncSession) -> None:
+async def _connect(db_session: AsyncSession, account: str) -> None:
     await db_session.execute(
         text("""
             INSERT INTO user_google_auth (
@@ -91,17 +91,31 @@ async def _connected(db_session: AsyncSession) -> None:
                 expires_at, created_at, updated_at
             ) VALUES (:uid, :email, :token, :token, NOW(), NOW(), NOW())
         """),
-        {"uid": OWNER, "email": _ACCOUNT, "token": b"x"},
+        {"uid": OWNER, "email": account, "token": b"x"},
     )
     await db_session.commit()
+
+
+@pytest_asyncio.fixture
+async def _connected(db_session: AsyncSession) -> None:
+    await _connect(db_session, _ACCOUNT)
 
 
 async def _run(
     db_session: AsyncSession,
     client: AsyncMock,
     event: tuple[str, dict[str, Any]] | None,
+    *,
+    others: dict[str, AsyncMock] | None = None,
 ) -> None:
-    """Handle one contact event, or with none, run a contacts sync."""
+    """Handle one contact event, or with none, run a contacts sync.
+
+    ``others`` gives another connected account its own client.
+    """
+    clients = {_ACCOUNT: client, **(others or {})}
+
+    def client_for(*, google_account_email: str, **_: Any) -> AsyncMock:
+        return clients[google_account_email]
 
     @asynccontextmanager
     async def factory() -> AsyncIterator[AsyncSession]:
@@ -110,7 +124,7 @@ async def _run(
     ctx = {"session_factory": factory, "job_id": "merged-cleanup"}
     with (
         patch("worker.GoogleAuthService"),
-        patch("worker.GoogleAPIClient", return_value=client),
+        patch("worker.GoogleAPIClient", side_effect=client_for),
     ):
         if event is None:
             await sync_google_contacts(
@@ -190,6 +204,40 @@ class TestMergedPersonCleanup:
         assert await _linked_people(db_session) == {"people/stuck", "people/own"}
         client.list_connections.assert_awaited()
 
+    @pytest.mark.parametrize("trigger", ["sync", "merge", "delete"])
+    async def test_the_link_outlives_an_account_that_failed_to_delete(
+        self, db_session: AsyncSession, trigger: str
+    ) -> None:
+        """Google answers "not found" in an account that never had the person,
+        so one account's success says nothing about the other's."""
+        other = "other-account@example.com"
+        await _connect(db_session, other)
+        contact_id = await _contact_linked_to(
+            db_session, {"people/away": MERGED_AWAY_ID, "people/own": None}
+        )
+        event = {
+            "sync": None,
+            "merge": _merged(contact_id),
+            "delete": ("ContactDeleted", {"contact_id": contact_id}),
+        }[trigger]
+        failing = _client(undeletable=["people/away"])
+
+        with contextlib.suppress(RuntimeError):
+            await _run(db_session, _client(), event, others={other: failing})
+        # What a crash or a closed session would leave behind.
+        await db_session.rollback()
+
+        assert "people/away" in _deleted_people(failing)
+        assert "people/away" in await _linked_people(db_session)
+
+        # A failed deletion of the contact itself is retried by its own event.
+        retry = event if trigger == "delete" else None
+        recovered = _client()
+        await _run(db_session, _client(), retry, others={other: recovered})
+
+        assert _deleted_people(recovered) == ["people/away"]
+        assert "people/away" not in await _linked_people(db_session)
+
     async def test_a_secondary_standing_in_for_the_primary_is_kept(
         self, db_session: AsyncSession
     ) -> None:
@@ -239,9 +287,13 @@ class TestMergedPersonCleanup:
         )
 
         events = await db_session.execute(
-            text(
-                "SELECT event_data FROM outbox_events WHERE event_type LIKE 'contact.%'"
-            )
+            text("""
+                SELECT event_data FROM outbox_events
+                WHERE event_type LIKE 'contact.%'
+                  AND CAST(event_data AS jsonb)->>'external_id' LIKE 'people/%'
+                  AND CAST(event_data AS jsonb)->>'user_id' = :uid
+            """),
+            {"uid": OWNER},
         )
         sent = [str(row.event_data) for row in events]
         assert len(sent) == 1

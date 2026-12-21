@@ -2718,9 +2718,7 @@ async def sync_google_contacts(
                 )
             )
 
-            await _delete_merged_away_people(
-                session, client, google_account_email, user_id=str(user_id)
-            )
+            await _delete_merged_away_people(session, user_id=str(user_id))
 
             # Determine sync strategy
             if sync_type == "smart":
@@ -3942,36 +3940,41 @@ async def _push_contact_to_google_for_event(
 
 async def _delete_contact_from_google_for_event(
     session: AsyncSession,
-    client: GoogleAPIClient,
+    google_account_emails: list[str],
     contact_id: int | None,
     external_id: str,
-    google_account_email: str,
     *,
     user_id: str,
 ) -> dict[str, Any]:
-    """Delete a contact from Google, triggered by a domain event.
+    """Delete a person from Google, then drop and commit the removal of its link.
+
+    A link does not say which account holds the person, and Google answers "not
+    found" in the ones that do not. So the link goes only once every connected
+    account has answered; until then it is what a retry works from.
 
     Args:
         session: Database session
-        client: Google Contacts API client
+        google_account_emails: Every Google account the owner has connected
         contact_id: Internal contact ID (log context only; the merge path
             passes the absorbed source id)
         external_id: Google resource name
-        google_account_email: Google account email
-        user_id: The account's owner, whose link is removed
+        user_id: The accounts' owner, whose link is removed
 
     Returns:
         Result dict with status
     """
-    await client.delete_contact(resource_name=external_id)
+    for google_account_email in google_account_emails:
+        client = _create_google_client(session, user_id, google_account_email)
+        await client.delete_contact(resource_name=external_id)
 
     await _delete_sync_link(session, external_id, user_id=user_id)
+    await session.commit()
 
     logger.info(
         "Deleted contact from Google via event",
         contact_id=contact_id,
         external_id=external_id,
-        google_account_email=google_account_email,
+        google_account_emails=google_account_emails,
     )
     return {"status": "deleted", "external_id": external_id}
 
@@ -3984,13 +3987,7 @@ async def _linked_google_people(
     return await links.contact_external_ids(contact_id, "google", user_id=user_id)
 
 
-async def _delete_merged_away_people(
-    session: AsyncSession,
-    client: GoogleAPIClient,
-    google_account_email: str,
-    *,
-    user_id: str,
-) -> None:
+async def _delete_merged_away_people(session: AsyncSession, *, user_id: str) -> None:
     """Delete people whose ``ContactMerged`` deletion never succeeded.
 
     Best effort: a person Google will not delete stays linked for the next run,
@@ -3998,27 +3995,69 @@ async def _delete_merged_away_people(
     """
     links = IntegrationLinkRepository(await session.connection())
     merged_away = await links.merged_away_external_ids("google", user_id=user_id)
+    if not merged_away:
+        return
+    accounts = [
+        row.google_account_email
+        for row in await _owner_google_accounts(session, user_id)
+    ]
     for external_id, contact_id in merged_away.items():
         try:
             await _delete_contact_from_google_for_event(
                 session=session,
-                client=client,
+                google_account_emails=accounts,
                 contact_id=contact_id,
                 external_id=external_id,
-                google_account_email=google_account_email,
                 user_id=user_id,
             )
-            await session.commit()
         except Exception as e:  # noqa: BLE001
             await session.rollback()
             logger.error(
                 "Failed to delete a merged-away Google person, will retry next sync",
                 contact_id=contact_id,
                 external_id=external_id,
-                google_account_email=google_account_email,
                 error=str(e),
                 error_type=type(e).__name__,
             )
+
+
+async def _delete_people_of_contact(
+    session: AsyncSession,
+    contact_id: int,
+    google_account_emails: list[str],
+    *,
+    user_id: str,
+) -> dict[str, Any]:
+    """Delete every Google person a deleted contact was linked to."""
+    people = await _linked_google_people(session, contact_id, user_id=user_id)
+    if not people:
+        logger.info(
+            "No sync metadata for deleted contact, skipping", contact_id=contact_id
+        )
+        return {
+            "status": "success",
+            "results": [{"status": "skipped", "reason": "no_sync_metadata"}],
+        }
+    try:
+        results = [
+            await _delete_contact_from_google_for_event(
+                session=session,
+                google_account_emails=google_account_emails,
+                contact_id=contact_id,
+                external_id=person,
+                user_id=user_id,
+            )
+            for person in people
+        ]
+    except Exception as e:
+        logger.error(
+            "Failed to delete a contact from Google",
+            contact_id=contact_id,
+            error=str(e),
+            error_type=type(e).__name__,
+        )
+        raise
+    return {"status": "success", "results": results}
 
 
 def _event_owner(event_data: dict[str, Any]) -> str | None:
@@ -4099,49 +4138,25 @@ async def _process_contact_merged_event(
             )
             return {"status": "skipped", "reason": "no_google_integrations"}
 
-        results = []
-        for row in users:
-            user_id = row.user_id
-            google_account_email = row.google_account_email
-
-            try:
-                auth_service = GoogleAuthService(
+        try:
+            results = [
+                await _delete_contact_from_google_for_event(
                     session=session,
-                    encryption_key=settings.encryption_key.get_secret_value(),
-                    google_client_id=settings.google_client_id,
-                    google_client_secret=settings.google_client_secret.get_secret_value(),
+                    google_account_emails=[row.google_account_email for row in users],
+                    contact_id=source_contact_id,
+                    external_id=collision["source_external_id"],
+                    user_id=owner,
                 )
-                client = GoogleAPIClient(
-                    auth_service=auth_service,
-                    google_account_email=google_account_email,
-                    google_client_id=settings.google_client_id,
-                    google_client_secret=settings.google_client_secret.get_secret_value(),
-                    user_id=user_id,
-                    people_api_endpoint=settings.google_people_api_endpoint,
-                )
-
-                for collision in google_collisions:
-                    result = await _delete_contact_from_google_for_event(
-                        session=session,
-                        client=client,
-                        contact_id=source_contact_id,
-                        external_id=collision["source_external_id"],
-                        google_account_email=google_account_email,
-                        user_id=user_id,
-                    )
-                    results.append(result)
-
-                await session.commit()
-
-            except Exception as e:
-                logger.error(
-                    "Failed to reconcile ContactMerged for Google account",
-                    source_contact_id=source_contact_id,
-                    google_account_email=google_account_email,
-                    error=str(e),
-                    error_type=type(e).__name__,
-                )
-                raise
+                for collision in google_collisions
+            ]
+        except Exception as e:
+            logger.error(
+                "Failed to reconcile ContactMerged",
+                source_contact_id=source_contact_id,
+                error=str(e),
+                error_type=type(e).__name__,
+            )
+            raise
 
         return {"status": "success", "results": results}
 
@@ -4223,14 +4238,8 @@ async def process_contact_event(
         # Look up sync metadata once — it's keyed by
         # (integration_source, internal_id) and is independent of which
         # Google account we push to.
-        sync_row = None
-        linked_people: list[str] = []
-        if event_type == "ContactDeleted":
-            linked_people = await _linked_google_people(
-                session, contact_id, user_id=owner
-            )
-        else:
-            sync_row = await _read_sync_link(session, contact_id)
+        deleting = event_type == "ContactDeleted"
+        sync_row = None if deleting else await _read_sync_link(session, contact_id)
 
         users = await _owner_google_accounts(session, owner)
 
@@ -4242,12 +4251,17 @@ async def process_contact_event(
             )
             return {"status": "skipped", "reason": "no_google_integrations"}
 
+        if deleting:
+            return await _delete_people_of_contact(
+                session,
+                contact_id,
+                [row.google_account_email for row in users],
+                user_id=owner,
+            )
+
         # Tag names are account-independent, so they are read once; the
-        # name-to-group mapping they resolve to is per account. A delete needs
-        # neither, so the read is skipped for it.
-        tag_names: list[str] = []
-        if event_type != "ContactDeleted":
-            tag_names = await _load_tag_names_for_contact(session, contact_id)
+        # name-to-group mapping they resolve to is per account.
+        tag_names = await _load_tag_names_for_contact(session, contact_id)
 
         results = []
         for row in users:
@@ -4271,60 +4285,35 @@ async def process_contact_event(
                     people_api_endpoint=settings.google_people_api_endpoint,
                 )
 
-                if event_type == "ContactDeleted":
-                    if not linked_people:
-                        logger.info(
-                            "No sync metadata for deleted contact, skipping",
-                            contact_id=contact_id,
-                            google_account_email=google_account_email,
-                        )
-                        results.append(
-                            {"status": "skipped", "reason": "no_sync_metadata"}
-                        )
-                        continue
-
-                    for person in linked_people:
-                        results.append(
-                            await _delete_contact_from_google_for_event(
-                                session=session,
-                                client=client,
-                                contact_id=contact_id,
-                                external_id=person,
-                                google_account_email=google_account_email,
-                                user_id=user_id,
-                            )
-                        )
+                if sync_row:
+                    sync_action = "update"
+                    external_id = sync_row.external_id
+                    version_hash = sync_row.version_hash
                 else:
-                    # ContactCreated or ContactUpdated
-                    if sync_row:
-                        sync_action = "update"
-                        external_id = sync_row.external_id
-                        version_hash = sync_row.version_hash
-                    else:
-                        sync_action = "create"
-                        external_id = None
-                        version_hash = None
+                    sync_action = "create"
+                    external_id = None
+                    version_hash = None
 
-                    # Groups are per Google account, so the mapping is resolved
-                    # inside the loop even though the tag names are not.
-                    group_name_to_resource = await _resolve_group_mapping_for_tags(
-                        client=client,
-                        tag_names=_tags_needing_groups(tag_names),
-                        require_all_tags=True,
-                    )
+                # Groups are per Google account, so the mapping is resolved
+                # inside the loop even though the tag names are not.
+                group_name_to_resource = await _resolve_group_mapping_for_tags(
+                    client=client,
+                    tag_names=_tags_needing_groups(tag_names),
+                    require_all_tags=True,
+                )
 
-                    result = await _push_contact_to_google_for_event(
-                        session=session,
-                        client=client,
-                        contact_id=contact_id,
-                        sync_action=sync_action,
-                        google_account_email=google_account_email,
-                        external_id=external_id,
-                        version_hash=version_hash,
-                        group_name_to_resource=group_name_to_resource,
-                        user_id=owner,
-                    )
-                    results.append(result)
+                result = await _push_contact_to_google_for_event(
+                    session=session,
+                    client=client,
+                    contact_id=contact_id,
+                    sync_action=sync_action,
+                    google_account_email=google_account_email,
+                    external_id=external_id,
+                    version_hash=version_hash,
+                    group_name_to_resource=group_name_to_resource,
+                    user_id=owner,
+                )
+                results.append(result)
 
                 await session.commit()
 

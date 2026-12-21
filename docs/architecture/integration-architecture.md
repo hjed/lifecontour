@@ -427,7 +427,8 @@ gets a merged alias, and the aliases the merged-away contact held move with it, 
 chain of merges leaves the last contact answering for them all.
 
 **Clearing up in Google.** The worker's `ContactMerged` handler deletes each clashing
-person and drops its link only once Google confirms, or answers 404. If every delivery of
+person and drops its link only once Google confirms, or answers 404, in every account the
+owner has connected: a link does not record which account holds the person. If every delivery of
 the event fails, the next contacts sync retries whatever secondary links still sit beside
 a primary. Deleting a contact deletes every Google person it is linked to. The pull skips
 people Google reports as deleted (`metadata.deleted`): they carry no fields, so one would

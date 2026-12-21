@@ -141,10 +141,8 @@ test.describe('Merges and deletions survive a sync', () => {
       [away, awayPerson],
     ] as const) {
       await expect
-        .poll(async () => (await externalLinks(page, contact.id))[0], {
-          timeout: 30_000,
-        })
-        .toEqual({ source: 'immich', externalId: person.id });
+        .poll(() => externalLinks(page, contact.id), { timeout: 30_000 })
+        .toContainEqual({ source: 'immich', externalId: person.id });
     }
     await waitForInboundApplied(page);
 
