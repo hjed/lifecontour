@@ -18,14 +18,19 @@ import pytest
 import pytest_asyncio
 from core_shared.repositories.contact_push_intent_repository import (
     ContactPushIntentRepository,
+    PushedContent,
 )
+from core_shared.sync_base import SYNCED_ENTRIES_KEY, serialise_synced_entries
 from core_shared.testing.seeding import seed_contact
 from googleapiclient.errors import HttpError
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from google_client import GoogleContactNotFoundError
+from synced_entries import raw_synced_entries
 from worker import (
+    _load_full_contact,
     process_contact_event,
     push_local_contacts_to_google,
     sync_google_contacts,
@@ -67,7 +72,11 @@ class _Google:
 
     async def _list(self, **_: Any) -> dict[str, Any]:
         listed = [
-            {"resourceName": name, "etag": "e1", "names": person.get("names", [])}
+            {
+                **{key: value for key, value in person.items() if key != "clientData"},
+                "resourceName": name,
+                "etag": "e1",
+            }
             for name, person in self.people.items()
         ]
         return {"connections": listed, "nextSyncToken": "t"}
@@ -393,6 +402,65 @@ class TestThePullSettlesAnUnfinishedCreate:
         ).one()
         assert (link.version_hash, link.owed) == ("e1", True)
 
+    async def test_an_edit_made_while_the_create_was_built_is_still_owed(
+        self, db_session: AsyncSession, contact_id: int, path: str
+    ) -> None:
+        """The create sent what it read before the edit, however late it began."""
+        await db_session.execute(
+            text(
+                "UPDATE contacts SET updated_at = now() - interval '2 s' WHERE id = :cid"
+            ),
+            {"cid": contact_id},
+        )
+        await db_session.commit()
+
+        async def edited_once_read(session: AsyncSession, cid: int) -> Any:
+            loaded = await _load_full_contact(session, cid)
+            await session.execute(
+                text(
+                    "UPDATE contacts SET updated_at = now() - interval '1 s' "
+                    "WHERE id = :cid"
+                ),
+                {"cid": cid},
+            )
+            return loaded
+
+        google = _Google()
+        google.after_create = _raising(TimeoutError())
+        with patch("worker._load_full_contact", side_effect=edited_once_read):
+            await _interrupted_push(db_session, google, contact_id, path)
+
+        await _push(db_session, google, contact_id, "pull")
+
+        owed = await db_session.scalar(
+            text("""
+                SELECT sm.last_synced_at < c.updated_at
+                FROM sync_metadata sm JOIN contacts c ON c.id = sm.internal_id
+                WHERE c.id = :cid
+            """),
+            {"cid": contact_id},
+        )
+        assert owed is True
+
+    async def test_an_entry_added_in_google_before_the_person_was_found_is_kept(
+        self, db_session: AsyncSession, contact_id: int
+    ) -> None:
+        """The base is what the create sent, so the phone is Google's own edit."""
+        google = await self._unanswered(db_session, contact_id)
+        sent = dict(google.people["people/new1"])
+        google.people["people/new1"]["phoneNumbers"] = [{"value": "+61 400 000 000"}]
+
+        await _push(db_session, google, contact_id, "pull")
+
+        base = await db_session.scalar(
+            text("""
+                SELECT CAST(reference_data AS jsonb) -> :key
+                FROM sync_metadata WHERE internal_id = :cid
+            """),
+            {"key": SYNCED_ENTRIES_KEY, "cid": contact_id},
+        )
+        assert base == serialise_synced_entries(raw_synced_entries(sent, None))
+
     async def test_a_contact_deleted_while_its_person_is_linked_leaves_nothing(
         self, db_session: AsyncSession, contact_id: int
     ) -> None:
@@ -464,6 +532,30 @@ class TestThePullSettlesAnUnfinishedCreate:
         assert await _links(db_session, contact_id) == ["people/new1"]
         assert ("contact.created", "people/resent") not in await _imports(db_session)
 
+    async def test_a_second_person_found_after_its_contact_was_deleted_is_deleted(
+        self, db_session: AsyncSession, contact_id: int, path: str
+    ) -> None:
+        """The create finished, and the contact's deletion removed its link."""
+        google = _Google()
+        resent: dict[str, Any] = {}
+
+        async def resend_found_later() -> None:
+            resent.update(google.people["people/new1"])
+
+        google.after_create = resend_found_later
+        await _push(db_session, google, contact_id, path)
+        await db_session.execute(
+            text("DELETE FROM sync_metadata WHERE internal_id = :cid"),
+            {"cid": contact_id},
+        )
+        await _delete_contact(db_session, contact_id)
+        google.people = {"people/resent": resent}
+
+        await _push(db_session, google, contact_id, "pull")
+
+        assert google.people == {}
+        assert await _imports(db_session) == []
+
     async def test_the_person_of_a_contact_deleted_since_is_deleted(
         self, db_session: AsyncSession, contact_id: int
     ) -> None:
@@ -527,6 +619,54 @@ class TestThePullSettlesAnUnfinishedCreate:
         await _push(db_session, google, contact_id, "pull")
 
         assert google.people == {}
+
+
+class TestClosingAnIntentHoldsItsContact:
+    """A merge or deletion locks the contact first, then waits for the intent."""
+
+    async def test_the_contact_cannot_be_merged_or_deleted_until_it_commits(
+        self, async_engine: AsyncEngine
+    ) -> None:
+        async with async_engine.begin() as setup:
+            cid = await seed_contact(setup, user_id=OWNER, first_name="Held")
+            intent_id = await ContactPushIntentRepository(setup).open_intent(
+                contact_id=cid,
+                integration_source="google",
+                user_id=OWNER,
+                pushed=PushedContent(version=None, entries={}),
+            )
+        try:
+            async with (
+                async_engine.connect() as holder,
+                async_engine.connect() as rival,
+            ):
+                await holder.begin()
+                await rival.begin()
+                try:
+                    assert intent_id is not None
+                    await ContactPushIntentRepository(holder).close_intent(
+                        intent_id, user_id=OWNER
+                    )
+                    with pytest.raises(DBAPIError, match="could not obtain lock"):
+                        await rival.execute(
+                            text(
+                                "SELECT id FROM contacts WHERE id = :cid "
+                                "FOR UPDATE NOWAIT"
+                            ),
+                            {"cid": cid},
+                        )
+                finally:
+                    await holder.rollback()
+                    await rival.rollback()
+        finally:
+            async with async_engine.begin() as cleanup:
+                await cleanup.execute(
+                    text("DELETE FROM contact_push_intents WHERE contact_id = :cid"),
+                    {"cid": cid},
+                )
+                await cleanup.execute(
+                    text("DELETE FROM contacts WHERE id = :cid"), {"cid": cid}
+                )
 
 
 class _CommitLostError(Exception):

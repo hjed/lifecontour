@@ -456,26 +456,33 @@ Journal.
 **A person is created in Google at most once.** Google cannot be asked to ignore a repeated
 create, and creating a person cannot share a transaction with saving its link. So
 `create_person_once` (`integration_workers/google/person_creation.py`), the only caller of
-`create_contact`, commits a `contact_push_intents` row first and removes it in the commit
-that saves the link. While the row exists no other push creates that contact:
+`create_contact`, commits a `contact_push_intents` row first and closes it in the commit
+that saves the link. The row records what the create sent: the contact's version and its
+entries. While it is open no other push creates that contact. A closed row stays, as the
+record of the create:
 
 | What happens to the create | The intent | The next push |
 |---|---|---|
-| Google refuses it (4xx), or sign-in fails before it is sent | removed | creates |
-| The link or its commit fails, and the new person is deleted again | removed | creates |
+| Google refuses it (4xx), or sign-in fails before it is sent | closed | creates |
+| The link or its commit fails, and the new person is deleted again | closed | creates |
 | The response is lost, Google returns 5xx, the worker stops, or that delete fails | stays, for 24 hours | skips the contact |
-| The contact is deleted or merged away meanwhile | stays for good, as a record of the create | the new person is deleted |
+| The contact is deleted or merged away meanwhile | stays open for good | the new person is deleted |
+
+Closing an intent locks its contact first, as a merge or a deletion does. So a contact
+cannot be merged away or deleted between the moment its link is saved and the commit, which
+would leave the link on a contact that no longer exists.
 
 **The pull settles what an interrupted create left behind.** Each created person carries its
-intent's random id in `clientData`, which users never see, and the link remembers the id too
-(`created_by_intent` in `reference_data`). For the people no contact answers for, the pull
-reads `clientData` with one `people.getBatchGet` call per page. It is not in the listing's
-`personFields`, because Google rejects a sync token issued for different fields. Then, for a
-person whose id this database remembers:
+intent's random id in `clientData`, which users never see. For the people no contact answers
+for, the pull reads `clientData` with one `people.getBatchGet` call per page, and fails if
+Google could not read any of them. It is not in the listing's `personFields`, because Google
+rejects a sync token issued for different fields. Then, for a person whose id this database
+remembers, open or closed:
 
 | The contact it was created for | What the pull does |
 |---|---|
-| has no Google link | links the person, and applies it as an update unless the contact was edited since: those edits are pushed instead |
+| has no Google link, and the create is unfinished | links the person, recorded as the create sent it: edits made since, here or in Google, are still owed to the other side, and the person is applied as an update unless the contact was edited |
+| has no Google link, and the create finished | deletes the person: the link it saved was removed since |
 | is linked to another person that still exists | deletes the person: one create made both, as when the HTTP library resends a dropped request |
 | is linked to a person Google no longer has | moves the link to this one, as after merging people in Google |
 | was deleted | deletes the person, and any other from the same create that turns up later |
@@ -489,7 +496,7 @@ a push that finished in between leaves only its link to show for it.
 
 **Deploy order.** The Google and Immich workers read `merged_from_contact_id`, and the Google
 worker writes `contact_push_intents`, so deploy
-the backend (which runs migrations 0151 to 0153 at startup) with or before them, ideally with the
+the backend (which runs migrations 0151 to 0154 at startup) with or before them, ideally with the
 workers waiting on a healthy backend. A worker that starts first fails its contact
 queries until the column exists; nothing is lost, because a failed stream event is
 redelivered after a minute (up to five times) and the next cron push picks up the rest.
