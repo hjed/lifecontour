@@ -12,9 +12,16 @@ This processor implements production-grade resilience patterns:
 
 import json
 from collections.abc import Mapping, Sequence
-from typing import Any, cast
+from typing import Any, assert_never, cast
 
 import structlog
+from core_shared.contact_identity import (
+    Aliased,
+    ContactIdentityResolver,
+    PrimaryLink,
+    SecondaryLink,
+    Unknown,
+)
 from core_shared.models.contacts.entities import Contact, Tag
 from core_shared.models.contacts.serialization import (
     ContactDeserializationError,
@@ -23,6 +30,7 @@ from core_shared.models.contacts.serialization import (
 from core_shared.models.contacts.sync_scope import (
     apply_source_deletions,
     apply_sync_scope,
+    fill_empty_fields,
 )
 from core_shared.models.contacts.value_objects import Provenance
 from core_shared.models.outbox import OutboxEvent
@@ -231,6 +239,7 @@ class OutboxEventProcessor:
         self.connection = connection
         self.sync_metadata_repo = SyncMetadataRepository(connection)
         self.link_repo = IntegrationLinkRepository(connection)
+        self.identity_resolver = ContactIdentityResolver(connection)
         from app.core.contacts.adapters.sql.tag_repository import SqlTagRepository
 
         self.tag_repo = SqlTagRepository(connection)
@@ -829,33 +838,13 @@ class OutboxEventProcessor:
         external_id: str = payload.external_id
         contact_data = self._normalize_contact_data(payload.contact_data)
 
-        # IDEMPOTENCY CHECK: Ensure we don't create duplicate contacts.
-        # Read the canonical link store (sync_metadata) rather than
-        # external_references — the Google outbound push records the
-        # (google, resourceName) link only in sync_metadata, so reading it here
-        # is what closes the duplication loop on re-import.
+        # Only a record no contact answers for may become a new contact.
         try:
-            existing_link = await self.sync_metadata_repo.find_by_external_id(
+            owner = await self.identity_resolver.resolve(
+                user_id=payload.user_id,
                 integration_source=integration_source,
                 external_id=external_id,
-                user_id=payload.user_id,
             )
-            # Only treat it as already-processed when the link resolves to a real
-            # contact: ``sync_metadata.internal_id`` is nullable, so a partial row
-            # (e.g. an as-yet-unlinked uuid-keyed entry) must not short-circuit
-            # creation with ``contact_id=None``.
-            if existing_link is not None and existing_link.internal_id is not None:
-                logger.info(
-                    "Contact creation event already processed, skipping",
-                    contact_id=existing_link.internal_id,
-                    external_id=external_id,
-                    integration_source=integration_source,
-                )
-                return {
-                    "status": "skipped",
-                    "reason": "already_processed",
-                    "contact_id": existing_link.internal_id,
-                }
         except Exception as e:
             # If we can't check for existing references, this is a critical issue
             # We should not proceed with creation as it could create duplicates
@@ -868,6 +857,28 @@ class OutboxEventProcessor:
             raise OutboxEventProcessingError(
                 f"Cannot verify idempotency for contact creation: {str(e)}"
             ) from e
+
+        match owner:
+            case PrimaryLink(contact_id=owner_id):
+                logger.info(
+                    "Contact creation event already processed, skipping",
+                    contact_id=owner_id,
+                    external_id=external_id,
+                    integration_source=integration_source,
+                )
+                return {
+                    "status": "skipped",
+                    "reason": "already_processed",
+                    "contact_id": owner_id,
+                }
+            case SecondaryLink() | Aliased():
+                return await self._fill_absorbing_contact(
+                    owner, str(event.event_type), payload, contact_data
+                )
+            case Unknown():
+                pass
+            case _:
+                assert_never(owner)
 
         logger.info(
             "Processing contact creation",
@@ -1098,6 +1109,150 @@ class OutboxEventProcessor:
             return "unpushed_local_changes"
         return None
 
+    async def _lock_contact_link(
+        self,
+        contact_id: int,
+        integration_source: str,
+        external_id: str,
+        *,
+        user_id: str,
+    ) -> SyncMetadata:
+        """Lock a link, and refuse it unless it still names ``contact_id``.
+
+        The contact was found *through* this link, so a link that is gone or
+        names another contact moved after that peek - a merge repointed it, or
+        the integration was unlinked. Retrying resolves it afresh; carrying on
+        would write the wrong contact, or re-create a link the user removed.
+        """
+        link = await self.sync_metadata_repo.find_and_lock(
+            integration_source=integration_source,
+            external_id=external_id,
+            user_id=user_id,
+        )
+        if link is None or link.internal_id != contact_id:
+            raise OutboxEventProcessingError(
+                f"The {integration_source} link for {external_id} no longer "
+                f"names contact {contact_id}; retrying resolves it again"
+            )
+        return link
+
+    async def _fill_absorbing_contact(
+        self,
+        owner: SecondaryLink | Aliased,
+        event_type: str,
+        payload: ContactSyncEventData,
+        contact_data: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Add a merged-away record's values where the absorbing contact has none.
+
+        Never creates a contact, writes a new link, or changes a held value. A
+        secondary link records the version, so an unchanged record is skipped;
+        its synced base is left alone, because the contact does not hold what
+        the record did not get to add.
+        """
+        integration_source = _normalize_integration_source(payload.integration_source)
+        external_id = payload.external_id
+        version_hash = (
+            payload.etag
+            if payload.etag is not None
+            else calculate_contact_version_hash(contact_data)
+        )
+        linked = isinstance(owner, SecondaryLink)
+        skip_reason: str | None = None
+
+        async def _fill(stored: Contact) -> Contact | None:
+            nonlocal skip_reason
+            if linked:
+                link = await self._lock_contact_link(
+                    owner.contact_id,
+                    integration_source,
+                    external_id,
+                    user_id=payload.user_id,
+                )
+                skip_reason = self._update_skip_reason(
+                    link,
+                    stored,
+                    version_hash,
+                    payload.force_apply,
+                    payload.source_versions,
+                )
+                if skip_reason is not None:
+                    return None
+            try:
+                incoming = _deserialize_owned_contact(contact_data, payload.user_id)
+            except ContactDeserializationError as e:
+                raise PermanentOutboxEventProcessingError(str(e)) from e
+            incoming.id = owner.contact_id
+            # The avatar is served through the link, so it needs one, and an
+            # event queued before the merge names the merged-away contact.
+            if incoming.photo_url:
+                incoming.photo_url = (
+                    f"/api/contacts/{owner.contact_id}/avatar" if linked else None
+                )
+            if not fill_empty_fields(incoming, stored, payload.sync_scope):
+                return None
+            if incoming.tags:
+                incoming.tags = await self._resolve_contact_tags(
+                    contact_data, user_id=payload.user_id
+                )
+            return incoming
+
+        try:
+            async with self.connection.begin_nested():
+                filled = await self.contact_service.modify_contact(
+                    owner.contact_id,
+                    _fill,
+                    self.connection,
+                    changed_by=f"{integration_source}_sync",
+                    source=_map_provenance(integration_source),
+                    user_id=payload.user_id,
+                )
+                if linked and skip_reason is None:
+                    await self.sync_metadata_repo.upsert(
+                        user_id=payload.user_id,
+                        internal_id=owner.contact_id,
+                        integration_source=integration_source,
+                        external_id=external_id,
+                        version_hash=version_hash,
+                    )
+        except DuplicateEmailError as e:
+            logger.warning(
+                "Merged-away record's email belongs to another contact",
+                contact_id=owner.contact_id,
+                integration_source=integration_source,
+                external_id=external_id,
+            )
+            return {
+                "status": "conflict",
+                "reason": "duplicate_email",
+                "event_type": event_type,
+                "integration_source": integration_source,
+                "external_id": external_id,
+                "error": str(e),
+            }
+
+        logger.info(
+            "Routed a merged-away record to the contact that absorbed it",
+            contact_id=owner.contact_id,
+            ownership=type(owner).__name__,
+            integration_source=integration_source,
+            external_id=external_id,
+            filled=filled is not None,
+        )
+        outcome = {
+            "event_type": event_type,
+            "contact_id": owner.contact_id,
+            "integration_source": integration_source,
+            "external_id": external_id,
+        }
+        if filled is None:
+            return {
+                "status": "skipped",
+                "reason": skip_reason or "nothing_to_fill",
+                **outcome,
+            }
+        return {"status": "success", **outcome}
+
     async def _process_contact_updated(self, event: OutboxEvent) -> dict[str, Any]:
         """
         Process a contact update event with SELECT FOR UPDATE locking and idempotency.
@@ -1129,20 +1284,24 @@ class OutboxEventProcessor:
             else calculate_contact_version_hash(contact_data)
         )
 
-        # Which contact the link names - an unlocked peek, one statement on the
-        # link row alone, so it cannot straddle a merge the way a link read
+        # Which contact the record names - an unlocked peek, one statement, so
+        # it cannot straddle a merge the way a link read
         # followed by a contact read could. The locks come contact first, then
         # link, the order a contact merge takes them in (both contacts, then
         # it repoints their links): taken the other way round, an inbound
         # update overlapping a merge deadlocks. The link is read again under
         # its lock below and must still name this contact.
-        peeked_link = await self.sync_metadata_repo.find_by_external_id(
+        owner = await self.identity_resolver.resolve(
+            user_id=payload.user_id,
             integration_source=integration_source,
             external_id=external_id,
-            user_id=payload.user_id,
         )
 
-        if peeked_link is None or peeked_link.internal_id is None:
+        if isinstance(owner, SecondaryLink | Aliased):
+            return await self._fill_absorbing_contact(
+                owner, str(event.event_type), payload, contact_data
+            )
+        if isinstance(owner, Unknown):
             # Google's incremental sync emits contact.updated for contacts added
             # remotely after the initial full sync, so the backend may never have
             # seen them. Upsert via the create path instead of erroring; it owns
@@ -1153,7 +1312,7 @@ class OutboxEventProcessor:
                 external_id=external_id,
             )
             return await self._process_contact_created(event)
-        contact_id = peeked_link.internal_id
+        contact_id = owner.contact_id
 
         skipped: dict[str, Any] | None = None
         # The link's version as first locked, to tell whether a newer sync
@@ -1161,27 +1320,6 @@ class OutboxEventProcessor:
         locked_version: str | None = None
         existing_link: dict[str, Any] | None = None
         existing_reference_data: Any = None
-
-        async def _lock_link() -> SyncMetadata:
-            """Lock the link, and refuse it unless it still names this contact.
-
-            The peek found the contact *through* this link, so a link that is
-            gone or names another contact moved after the peek - a merge
-            repointed it, or the integration was unlinked. Retrying resolves
-            it afresh; carrying on would write the wrong contact, or re-create
-            a link the user removed.
-            """
-            link = await self.sync_metadata_repo.find_and_lock(
-                integration_source=integration_source,
-                external_id=external_id,
-                user_id=payload.user_id,
-            )
-            if link is None or link.internal_id != contact_id:
-                raise OutboxEventProcessingError(
-                    f"The {integration_source} link for {external_id} no longer "
-                    f"names contact {contact_id}; retrying resolves it again"
-                )
-            return link
 
         async def _merge_inbound(stored: Contact) -> Contact | None:
             """The contact to save: the event's fields over ``stored``, read locked.
@@ -1195,7 +1333,9 @@ class OutboxEventProcessor:
 
             # Locks the link, second, under the contact's lock - which a merge
             # also needs before it can repoint the link, so it cannot move again.
-            sync_metadata = await _lock_link()
+            sync_metadata = await self._lock_contact_link(
+                contact_id, integration_source, external_id, user_id=payload.user_id
+            )
             locked_version = sync_metadata.version_hash
 
             reason = self._update_skip_reason(
@@ -1286,7 +1426,9 @@ class OutboxEventProcessor:
             # got in meanwhile may have repointed it, and this write must not
             # point it back - nor, if another sync applied a newer version in
             # the gap, write this older event's state over its success.
-            relocked = await _lock_link()
+            relocked = await self._lock_contact_link(
+                contact_id, integration_source, external_id, user_id=payload.user_id
+            )
             if relocked.version_hash != locked_version:
                 logger.info(
                     "Duplicate-email conflict not recorded - a newer sync applied",

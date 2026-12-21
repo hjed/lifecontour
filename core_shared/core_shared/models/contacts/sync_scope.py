@@ -54,6 +54,16 @@ _SCALAR_FIELDS = frozenset(
         ContactSyncField.IS_FAVOURITE,
     }
 )
+# A contact always holds these: its name is one value, never completed from
+# another record's parts, and "not a favourite" is an answer, not a gap.
+_NEVER_EMPTY_FIELDS = frozenset(
+    {
+        ContactSyncField.FIRST_NAME,
+        ContactSyncField.LAST_NAME,
+        ContactSyncField.MIDDLE_NAME,
+        ContactSyncField.IS_FAVOURITE,
+    }
+)
 # Reconciled by the contact save only when not None, so an unowned one is None.
 _LIST_FIELDS = frozenset(ContactSyncField) - _SCALAR_FIELDS
 
@@ -108,6 +118,44 @@ def apply_sync_scope(
         *(d for d in incoming.important_dates if d.date_type in owned_types),
         *(d for d in stored.important_dates or [] if d.date_type not in owned_types),
     ]
+
+
+def fill_empty_fields(
+    incoming: Contact, stored: Contact, scope: ContactSyncScope | None
+) -> bool:
+    """Limit ``incoming``, in place, to what ``stored`` has no value for.
+
+    For a record a merge absorbed: the contact's own values win, and the record
+    only adds what is missing. Within ``scope``, a scalar or list is taken only
+    when the stored one is empty, and a date only for a type the contact lacks.
+
+    Returns whether anything is left to add.
+    """
+    apply_sync_scope(incoming, stored, scope)
+    filled = False
+
+    for scalar in _SCALAR_FIELDS:
+        held = getattr(stored, scalar.value)
+        if scalar in _NEVER_EMPTY_FIELDS or held:
+            setattr(incoming, scalar.value, held)
+        elif getattr(incoming, scalar.value):
+            filled = True
+
+    for list_field in _LIST_FIELDS:
+        if getattr(stored, list_field.value) or not getattr(incoming, list_field.value):
+            setattr(incoming, list_field.value, None)
+        else:
+            filled = True
+
+    held_dates = stored.important_dates or []
+    held_types = {held_date.date_type for held_date in held_dates}
+    new_dates = [
+        date
+        for date in incoming.important_dates or []
+        if date.date_type not in held_types
+    ]
+    incoming.important_dates = [*held_dates, *new_dates] if new_dates else None
+    return filled or bool(new_dates)
 
 
 def require_list_fields[V](

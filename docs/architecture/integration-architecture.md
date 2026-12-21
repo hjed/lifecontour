@@ -414,7 +414,25 @@ tells them apart:
 
 `contact_merged_aliases` records every external record a merge absorbed, and keeps it
 after the link row is deleted. `ContactMergedAliasRepository` is the only code that
-reads or writes it. Like the journal aliases above, it is recognition only.
+writes it; reads go through it or the resolver below. Like the journal aliases above, it
+is recognition only.
+
+**One check before any contact is created.** Every inbound path asks
+`ContactIdentityResolver` (`core_shared.contact_identity`) who answers for a record:
+
+| Answer | Meaning | What the event may do |
+|---|---|---|
+| `PrimaryLink` | the contact's own record, or the secondary standing in for it | apply in full, within its sync scope |
+| `SecondaryLink` | moved in by a merge, still linked | fill the contact's empty fields only |
+| `Aliased` | absorbed by a merge, link since removed | fill the contact's empty fields only; no link is written |
+| `Unknown` | no contact answers for it | match by email or name, else create |
+
+- The backend's `OutboxEventProcessor` is where this is enforced, for `contact.created`
+  and `contact.updated` alike.
+- `fill_empty_fields` decides what "empty" means. The Journal's values win: a name is one
+  value and is never completed from another record, a list is filled only when the contact
+  has none, and a date only for a type it lacks. With nothing to add, the contact is not
+  written, so no push follows.
 
 **Deploy order.** The Google and Immich workers read `merged_from_contact_id`, so deploy
 the backend (which runs migration 0151 at startup) with or before them, ideally with the
