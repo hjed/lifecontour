@@ -260,6 +260,13 @@ _LOCK_OPEN_POSITIONS = text(
     """
 ).bindparams(status=TaskStatus.NOT_DONE.value)
 
+_OPEN_IDS = text(
+    """
+    SELECT id FROM tasks
+    WHERE task_list_id = :task_list_id AND user_id = :user_id AND status = :status
+    """
+).bindparams(status=TaskStatus.NOT_DONE.value)
+
 # One statement for every moved row, as two arrays rather than a parameter per
 # row. ``updated_at`` is deliberately untouched: reordering is not an edit.
 _WRITE_POSITIONS = text(
@@ -1103,20 +1110,21 @@ class SqlTaskRepository(TaskRepository):
     ) -> dict[int, int]:
         """Lock the list's open tasks; their positions, keyed by id.
 
-        Repeated until it finds no task it did not already hold: a statement
-        that waited for a recurring task's completion does not see the copy that
-        completion inserted, and only the next one does.
+        A statement that waited for a recurring task's completion does not see
+        the copy that completion inserted, so the open tasks are read again and
+        the lock retaken if they differ. Rolling the savepoint back releases the
+        first locks: adding to them could take a lower id while holding a higher
+        one, and deadlock with another reorder.
         """
-        held: dict[int, int] = {}
+        params = {"task_list_id": task_list_id, "user_id": user_id}
         while True:
-            rows = await self.conn.execute(
-                _LOCK_OPEN_POSITIONS,
-                {"task_list_id": task_list_id, "user_id": user_id},
-            )
-            found = {int(row.id): int(row.position) for row in rows}
-            if found.keys() == held.keys():
-                return found
-            held = found
+            async with self.conn.begin_nested() as attempt:
+                rows = await self.conn.execute(_LOCK_OPEN_POSITIONS, params)
+                held = {int(row.id): int(row.position) for row in rows}
+                open_now = await self.conn.execute(_OPEN_IDS, params)
+                if set(open_now.scalars()) == held.keys():
+                    return held
+                await attempt.rollback()
 
     async def release_list_tasks(
         self, task_list_id: int, user_id: str

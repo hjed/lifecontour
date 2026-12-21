@@ -962,8 +962,9 @@ month and year steps need the domain's
   row, which is also its owner check. The two rows share a position, which `(position, id)` allows,
   and the original is closed. It takes no exclusive list lock: the completion already holds the list
   `FOR SHARE`, and upgrading would deadlock two completions on one list.
-- **A reorder re-reads for one.** The pass that waited for a completion does not see its copy, so a
-  reorder locks the list's open tasks again until a pass finds no new one.
+- **A reorder re-reads for one.** Locking the open tasks can wait for a completion and miss its
+  copy, so a reorder reads them again and, if they differ, rolls back to a savepoint and locks them
+  afresh. Keeping the first locks would break the ascending order and could deadlock two reorders.
 - **A list delete can miss a copy.** One that was waiting for the completed task releases the
   tasks it could see, and the `RESTRICT` foreign key then refuses the list (`23001`, or `23503`
   before PostgreSQL 18). `SqlTaskListRepository.delete` answers `TaskListBusyError`, the retryable
