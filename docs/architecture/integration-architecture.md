@@ -253,8 +253,7 @@ dual-write has been removed: every writer now persists the canonical link (plus
   the Strava worker resolves journals through `sync_metadata` rather than
   `journal_fitness_data.strava_activity_id`, which holds only one id: see
   [Strava Integration → Fitness merge modes](../journal-system-specification.md#strava-integration).
-- The Immich worker's name-match auto-link and merge-cleanup unlink write/delete only
-  `sync_metadata`.
+- The Immich worker's name-match auto-link writes only `sync_metadata`.
 - `AlbumSyncReadRepository.upsert_link` is the single writer of the album
   `sync_metadata` row (carrying `version_hash` + `reference_data` + the
   merge-protection anchor on `updated_at`); `find_link` and `delete` key on
@@ -494,11 +493,10 @@ Outbound pushes go to that owner only:
 - **No owner, no push.** An event that names no owner is acknowledged as
   `{"status": "skipped", "reason": "no_owner"}` with a warning (the Snipe-IT rule), before any
   database work. It is never fanned out to every connected account.
-- **Merges.** Each worker's `ContactMerged` handler is scoped the same way. Google deletes the
-  merged-away source's remote contact only in the owner's account(s) — the one destructive
-  outbound call. Immich (which has no remote delete) unlinks only the source contact's own
-  orphaned `sync_metadata` row (`internal_id` = the merged-away contact), never a row for the same
-  person id that points at any other contact.
+- **Merges.** Google's `ContactMerged` handler is scoped the same way: it deletes the merged-away
+  source's remote contact only in the owner's account(s) — the one destructive outbound call.
+  Immich has no remote delete and does not consume the event: the merged-away person stays
+  linked to the surviving contact as a secondary link.
 - **Tag renames and deletes.** `TagUpdated` / `TagDeleted` carry the tag's owner, and Google
   `process_tag_event` renames or deletes the contact group only in that owner's account(s); an
   event without an owner is skipped as above. Contact tags are per user, so another user's group

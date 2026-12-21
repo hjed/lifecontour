@@ -24,13 +24,6 @@ _CONTACT_LIFECYCLE_EVENT_TYPES = (
     "ContactBirthdayChanged",
 )
 
-# ``ContactMerged`` reconciles a same-service merge collision: because Immich
-# exposes no person-delete, the worker unlinks the source's orphaned local
-# reference rather than deleting a remote record. It carries no single
-# ``contact_id`` (it reconciles a survivor/source pair via
-# ``external_collisions``), so its payload is forwarded unchanged.
-_CONTACT_MERGED_EVENT_TYPE = "ContactMerged"
-
 
 class ImmichWorkerStreamConsumer(StreamConsumer):
     """Stream consumer for Immich integration event processing.
@@ -76,11 +69,8 @@ class ImmichWorkerStreamConsumer(StreamConsumer):
     def _build_routes(self) -> list[EventRoute]:
         """Declare the event-type → handler routes for this worker."""
         return [
-            *(
-                EventRoute(t, self._handle_contact_lifecycle)
-                for t in _CONTACT_LIFECYCLE_EVENT_TYPES
-            ),
-            EventRoute(_CONTACT_MERGED_EVENT_TYPE, self._handle_contact_merged),
+            EventRoute(t, self._handle_contact_lifecycle)
+            for t in _CONTACT_LIFECYCLE_EVENT_TYPES
         ]
 
     def _build_ctx(self, event: StreamEvent) -> dict[str, Any]:
@@ -95,16 +85,6 @@ class ImmichWorkerStreamConsumer(StreamConsumer):
         # Shallow copy to avoid mutating the original event data.
         event_data = dict(event.event_data) if event.event_data else {}
         event_data["contact_id"] = event.aggregate_id
-        await process_contact_event(
-            self._build_ctx(event), event.event_type, event_data
-        )
-
-    async def _handle_contact_merged(self, event: StreamEvent) -> None:
-        """Dispatch ``ContactMerged`` with its raw payload (no ``contact_id``)."""
-        self._log_received(event)
-        from worker import process_contact_event
-
-        event_data = dict(event.event_data) if event.event_data else {}
         await process_contact_event(
             self._build_ctx(event), event.event_type, event_data
         )
