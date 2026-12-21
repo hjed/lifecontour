@@ -36,6 +36,7 @@ from core_shared.models.contacts.value_objects import Provenance
 from core_shared.models.outbox import OutboxEvent
 from core_shared.models.outbox_events import (
     ContactSyncEventData,
+    SkippedAddress,
     SyncCompletedEventData,
 )
 from core_shared.models.sync_metadata import (
@@ -54,6 +55,7 @@ from core_shared.sync_base import (
     parse_source_versions,
     pending_import,
     recorded_synced_entries,
+    settle_pending_import,
     superseded_versions,
 )
 from pydantic import ValidationError
@@ -1057,7 +1059,9 @@ class OutboxEventProcessor:
                 f"{created_contact.id}: {e}"
             ) from e
 
-        await self._record_skipped_addresses(payload, created_contact.id)
+        await self._record_skipped_addresses(
+            payload, created_contact.id, payload.skipped_addresses
+        )
 
         logger.info(
             "Successfully processed contact creation from outbox event",
@@ -1146,9 +1150,9 @@ class OutboxEventProcessor:
         """Add a merged-away record's values where the absorbing contact has none.
 
         Never creates a contact, writes a new link, or changes a held value. A
-        secondary link records the version, so an unchanged record is skipped;
-        its synced base is left alone, because the contact does not hold what
-        the record did not get to add.
+        secondary link records the version and settles any owed import, so an
+        unchanged record is skipped; its synced base is left alone, because the
+        contact does not hold what the record did not get to add.
         """
         integration_source = _normalize_integration_source(payload.integration_source)
         external_id = payload.external_id
@@ -1157,11 +1161,19 @@ class OutboxEventProcessor:
             if payload.etag is not None
             else calculate_contact_version_hash(contact_data)
         )
+        outcome = {
+            "event_type": event_type,
+            "contact_id": owner.contact_id,
+            "integration_source": integration_source,
+            "external_id": external_id,
+        }
         linked = isinstance(owner, SecondaryLink)
         skip_reason: str | None = None
+        reference_data: str | None = None
+        skipped_addresses: list[SkippedAddress] = []
 
         async def _fill(stored: Contact) -> Contact | None:
-            nonlocal skip_reason
+            nonlocal skip_reason, reference_data, skipped_addresses
             if linked:
                 link = await self._lock_contact_link(
                     owner.contact_id,
@@ -1178,6 +1190,9 @@ class OutboxEventProcessor:
                 )
                 if skip_reason is not None:
                     return None
+                reference_data = settle_pending_import(link.reference_data)
+            if not stored.addresses:
+                skipped_addresses = payload.skipped_addresses
             try:
                 incoming = _deserialize_owned_contact(contact_data, payload.user_id)
             except ContactDeserializationError as e:
@@ -1214,37 +1229,28 @@ class OutboxEventProcessor:
                         integration_source=integration_source,
                         external_id=external_id,
                         version_hash=version_hash,
+                        reference_data=reference_data,
+                    )
+                    await self._record_skipped_addresses(
+                        payload, owner.contact_id, skipped_addresses
                     )
         except DuplicateEmailError as e:
             logger.warning(
-                "Merged-away record's email belongs to another contact",
-                contact_id=owner.contact_id,
-                integration_source=integration_source,
-                external_id=external_id,
+                "Merged-away record's email belongs to another contact", **outcome
             )
             return {
                 "status": "conflict",
                 "reason": "duplicate_email",
-                "event_type": event_type,
-                "integration_source": integration_source,
-                "external_id": external_id,
                 "error": str(e),
+                **outcome,
             }
 
         logger.info(
             "Routed a merged-away record to the contact that absorbed it",
-            contact_id=owner.contact_id,
             ownership=type(owner).__name__,
-            integration_source=integration_source,
-            external_id=external_id,
             filled=filled is not None,
+            **outcome,
         )
-        outcome = {
-            "event_type": event_type,
-            "contact_id": owner.contact_id,
-            "integration_source": integration_source,
-            "external_id": external_id,
-        }
         if filled is None:
             return {
                 "status": "skipped",
@@ -1529,7 +1535,9 @@ class OutboxEventProcessor:
             # Don't fail the entire operation if sync metadata update fails
             # The contact was updated successfully
 
-        await self._record_skipped_addresses(payload, updated_contact.id)
+        await self._record_skipped_addresses(
+            payload, updated_contact.id, payload.skipped_addresses
+        )
 
         logger.info(
             "Successfully updated contact from outbox event",
@@ -1548,11 +1556,14 @@ class OutboxEventProcessor:
         }
 
     async def _record_skipped_addresses(
-        self, payload: ContactSyncEventData, contact_id: int
+        self,
+        payload: ContactSyncEventData,
+        contact_id: int,
+        skipped_addresses: Sequence[SkippedAddress],
     ) -> None:
         """Record what this applied import left out of the contact (#1820).
 
-        Replaces the contact's skipped addresses from this source, so one fixed
+        Replaces the contact's skipped addresses from this record, so one fixed
         at the source clears and a dismissed one that is still skipped stays
         dismissed. Part of the event's unit of work: a failure retries it.
         """
@@ -1566,7 +1577,7 @@ class OutboxEventProcessor:
             kind=SKIPPED_ADDRESS,
             issues=[
                 (skipped.reason, skipped.model_dump(exclude={"reason"}))
-                for skipped in payload.skipped_addresses
+                for skipped in skipped_addresses
             ],
         )
 

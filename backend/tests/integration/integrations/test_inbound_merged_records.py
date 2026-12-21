@@ -11,7 +11,9 @@ import pytest
 from core_shared.models.contacts.important_date_types import ImportantDateType
 from core_shared.models.contacts.sync_scope import ContactSyncField, ContactSyncScope
 from core_shared.models.outbox import OutboxEvent
+from core_shared.models.outbox_events import SkippedAddress
 from core_shared.repositories import ContactMergedAliasRepository, ContactRecord
+from core_shared.sync_base import pending_import, recorded_synced_entries
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -36,6 +38,8 @@ async def _apply(
     source: str = "google",
     etag: str = "etag-new",
     force_apply: bool = False,
+    external_id: str = "merged-away",
+    skipped: list[SkippedAddress] | None = None,
     **contact_data: Any,
 ) -> dict[str, Any]:
     event = OutboxEvent.create_contact_sync_event(
@@ -46,12 +50,13 @@ async def _apply(
             **contact_data,
         },
         integration_source=source,
-        external_id="merged-away",
+        external_id=external_id,
         sync_type=sync_type,
         etag=etag,
         user_id=TEST_USER_ID,
         sync_scope=SCOPE,
         force_apply=force_apply,
+        skipped_addresses=skipped,
     )
     return await OutboxEventProcessor(build_contact_service(conn), conn).process_event(
         event
@@ -99,6 +104,23 @@ async def _links(conn: AsyncConnection, contact_id: int) -> dict[str, tuple[Any,
         {"c": contact_id},
     )
     return {row.external_id: (row[1], row[2]) for row in rows}
+
+
+def _skipped(street: str) -> SkippedAddress:
+    return SkippedAddress(
+        street_line_1=street, country_code="AU", reason="unrecognised_region"
+    )
+
+
+async def _warnings(conn: AsyncConnection, contact_id: int) -> dict[str, str]:
+    rows = await conn.execute(
+        text(
+            "SELECT external_id, payload->>'street_line_1' AS street "
+            "FROM contact_import_issues WHERE contact_id = :c"
+        ),
+        {"c": contact_id},
+    )
+    return {row.external_id: row.street for row in rows}
 
 
 @pytest.mark.integration
@@ -232,3 +254,77 @@ class TestInboundMergedRecords:
         assert await _contacts(clean_database) == [
             (contact_id, "Caterina", "de Sousa", "Initech", None)
         ]
+
+    async def test_an_owed_import_is_settled_and_the_synced_base_kept(
+        self, clean_database: AsyncConnection
+    ) -> None:
+        """Left owed, a worker would send the unchanged record on every sync."""
+        await _merged_contact(clean_database, linked=True)
+        await clean_database.execute(
+            text(
+                "UPDATE sync_metadata SET reference_data = :ref "
+                "WHERE external_id = 'merged-away'"
+            ),
+            {"ref": '{"pending_import": true, "synced_entries": {"name": ["k"]}}'},
+        )
+
+        result = await _apply(clean_database, "updated", etag="etag-old")
+
+        assert result["reason"] == "nothing_to_fill"
+        reference_data = await clean_database.scalar(
+            text(
+                "SELECT reference_data FROM sync_metadata "
+                "WHERE external_id = 'merged-away'"
+            )
+        )
+        assert pending_import(reference_data) is False
+        assert recorded_synced_entries(reference_data) == {"name": frozenset({"k"})}
+
+    async def test_each_record_keeps_its_own_skipped_address_warnings(
+        self, clean_database: AsyncConnection
+    ) -> None:
+        contact_id = await _merged_contact(clean_database, linked=True)
+
+        await _apply(
+            clean_database, "updated", external_id="own", skipped=[_skipped("1 Own St")]
+        )
+        await _apply(clean_database, "updated", skipped=[_skipped("2 Away St")])
+        assert await _warnings(clean_database, contact_id) == {
+            "own": "1 Own St",
+            "merged-away": "2 Away St",
+        }
+
+        await _apply(clean_database, "updated", etag="etag-3")
+        assert await _warnings(clean_database, contact_id) == {"own": "1 Own St"}
+
+    async def test_a_warning_from_a_record_no_longer_linked_clears(
+        self, clean_database: AsyncConnection
+    ) -> None:
+        """Nothing else would clear it: that record never imports again."""
+        contact_id = await _merged_contact(clean_database, linked=True)
+        await _apply(clean_database, "updated", skipped=[_skipped("2 Away St")])
+        await clean_database.execute(
+            text("DELETE FROM sync_metadata WHERE external_id = 'merged-away'")
+        )
+
+        await _apply(clean_database, "updated", external_id="own")
+
+        assert await _warnings(clean_database, contact_id) == {}
+
+    async def test_no_warning_for_an_address_the_contact_would_not_take(
+        self, clean_database: AsyncConnection
+    ) -> None:
+        """It has an address of its own, so the record's was never to be added."""
+        contact_id = await _merged_contact(clean_database, linked=True)
+        await clean_database.execute(
+            text(
+                "INSERT INTO contact_addresses "
+                "(contact_id, street_line_1, country_code) "
+                "VALUES (:c, '3 Kept St', 'AU')"
+            ),
+            {"c": contact_id},
+        )
+
+        await _apply(clean_database, "updated", skipped=[_skipped("2 Away St")])
+
+        assert await _warnings(clean_database, contact_id) == {}
