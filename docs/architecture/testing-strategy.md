@@ -554,8 +554,8 @@ The People fake serves the calls the worker makes:
 
 It applies the Google rules that sync correctness depends on: a 409 for a duplicate group name, and
 a 400 for a membership of a deprecated system group (`family`, `friends`, `coworkers`). Its change
-counter survives a reset, so a sync token the worker kept from an earlier test still lists every
-later change.
+counter survives a reset and starts from the clock, so a sync token the worker kept from an earlier
+test, or from before the fake's container restarted, still lists every later change.
 
 A paged `connections.list` is fixed when its first page is served: later pages read the same people
 in the same order, and its sync token marks that moment, so a person edited mid-pull comes back on

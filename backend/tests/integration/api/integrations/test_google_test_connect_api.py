@@ -76,9 +76,10 @@ async def test_connecting_again_keeps_one_account(
     seeding_settings: Settings,
 ) -> None:
     for _ in range(2):
-        await authenticated_client.post(
+        response = await authenticated_client.post(
             _TEST_CONNECT, json={"google_account_email": _ACCOUNT}
         )
+        assert response.status_code == 201
 
     count = await async_connection.execute(
         text("SELECT count(*) FROM user_google_auth")
