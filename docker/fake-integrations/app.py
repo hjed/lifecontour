@@ -404,6 +404,22 @@ async def create_contact(request: Request) -> dict[str, Any]:
     return person.as_json()
 
 
+@app.get("/v1/people:batchGet")
+async def batch_get_people(request: Request) -> dict[str, Any]:
+    _require_bearer(request)
+    _record(request, "people.getBatchGet")
+    responses = []
+    for name in request.query_params.getlist("resourceNames"):
+        person = state.people.get(name)
+        found = (
+            {"httpStatusCode": 404}
+            if person is None or person.deleted
+            else {"httpStatusCode": 200, "person": person.as_json()}
+        )
+        responses.append({"requestedResourceName": name, **found})
+    return {"responses": responses}
+
+
 @app.get("/v1/people/{person_id}")
 async def get_person(request: Request, person_id: str) -> dict[str, Any]:
     _require_bearer(request)

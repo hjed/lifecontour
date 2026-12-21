@@ -6,7 +6,7 @@ Migrated from backend/app/core/integrations/google/client.py
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 import structlog
@@ -399,6 +399,26 @@ class GoogleAPIClient:
             if e.resp.status == 404:
                 raise GoogleContactNotFoundError(resource_name) from e
             raise e
+
+    async def get_client_data(
+        self, resource_names: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """The hidden ``clientData`` of up to 200 people, by resource name.
+
+        Read apart from the listing, whose fields cannot change without
+        invalidating every sync token already issued.
+        """
+        service = await self._get_people_service()
+        result = (
+            service.people()
+            .getBatchGet(resourceNames=list(resource_names), personFields="clientData")
+            .execute()
+        )
+        return {
+            response["requestedResourceName"]: response["person"].get("clientData", [])
+            for response in result.get("responses", [])
+            if "person" in response
+        }
 
     async def create_contact(self, contact_data: dict[str, Any]) -> dict[str, Any]:
         """

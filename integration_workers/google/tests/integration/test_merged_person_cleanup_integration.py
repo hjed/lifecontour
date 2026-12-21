@@ -40,6 +40,7 @@ def _client(
         "nextSyncToken": "token-1",
     }
     client.list_contact_groups.return_value = {"contactGroups": []}
+    client.get_client_data.return_value = {}
     return client
 
 

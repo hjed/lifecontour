@@ -110,6 +110,15 @@ export class FakeIntegrations {
     );
   }
 
+  /** Store the next created person, but answer with a server error. */
+  async loseNextGoogleCreateResponse(): Promise<void> {
+    await ok(
+      await this.request.post(controlUrl('/faults'), {
+        data: { operation: 'people.createContact', mode: 'fail_after_store' },
+      })
+    );
+  }
+
   async googleGroups(): Promise<FakeContactGroup[]> {
     return ok(await this.request.get(controlUrl('/google/groups')));
   }

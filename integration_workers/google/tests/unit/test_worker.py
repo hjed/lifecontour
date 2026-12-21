@@ -94,6 +94,7 @@ class TestGoogleWorker:
     def mock_google_client(self):
         """Mock Google Contacts API client."""
         mock_client = AsyncMock()
+        mock_client.get_client_data.return_value = {}
         mock_client.list_connections.return_value = {
             "connections": [
                 {
@@ -313,6 +314,7 @@ class TestGoogleWorker:
         mock_session = AsyncMock()
         mock_session.add = MagicMock()
         mock_client = AsyncMock()
+        mock_client.get_client_data.return_value = {}
         mock_client.list_connections.return_value = {
             "connections": [
                 {"resourceName": "people/1", "etag": "etag-1"},
@@ -374,6 +376,7 @@ class TestGoogleWorker:
         mock_session = AsyncMock()
         mock_session.add = MagicMock()
         mock_client = AsyncMock()
+        mock_client.get_client_data.return_value = {}
         mock_client.list_connections.return_value = {
             "connections": [
                 {"resourceName": "people/new1", "etag": "etag-new1"},
@@ -428,6 +431,7 @@ class TestGoogleWorker:
         mock_session = AsyncMock()
         mock_session.add = MagicMock()
         mock_client = AsyncMock()
+        mock_client.get_client_data.return_value = {}
         mock_client.list_connections.return_value = {
             "connections": [
                 {"resourceName": "people/existing1", "etag": "etag-existing1"},
@@ -482,6 +486,7 @@ class TestGoogleWorker:
         mock_session = AsyncMock()
         mock_session.add = MagicMock()
         mock_client = AsyncMock()
+        mock_client.get_client_data.return_value = {}
         mock_client.list_connections.return_value = {
             "connections": [
                 {"resourceName": "people/new1", "etag": "etag-new1"},
@@ -557,6 +562,7 @@ class TestGoogleWorker:
         mock_session.execute.return_value = sync_token_result
 
         mock_client = AsyncMock()
+        mock_client.get_client_data.return_value = {}
         mock_client.list_connections.return_value = {
             "connections": [
                 {"resourceName": "people/1", "etag": "etag-1"},
@@ -649,6 +655,7 @@ class TestGoogleWorker:
         mock_session = AsyncMock()
         mock_session.add = MagicMock()
         mock_client = AsyncMock()
+        mock_client.get_client_data.return_value = {}
         mock_client.list_connections.return_value = {
             "connections": [{"resourceName": "people/1", "etag": "etag-1"}],
             "nextSyncToken": "sync-token-123",
@@ -689,6 +696,7 @@ class TestGoogleWorker:
         sync_token_result.scalar.return_value = "existing-sync-token"
         mock_session.execute.return_value = sync_token_result
         mock_client = AsyncMock()
+        mock_client.get_client_data.return_value = {}
         mock_client.list_connections.return_value = {
             "connections": [{"resourceName": "people/1", "etag": "etag-1"}]
         }

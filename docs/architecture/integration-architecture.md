@@ -466,6 +466,24 @@ that saves the link. While the row exists no other push creates that contact:
 | The response is lost, Google returns 5xx, the worker stops, or that delete fails | stays, for 24 hours | skips the contact |
 | The contact is deleted or merged away meanwhile | removed | the new person is deleted |
 
+**The pull settles what an interrupted create left behind.** Each created person carries its
+intent's random id in `clientData`, which users never see, and the link remembers the id too
+(`created_by_intent` in `reference_data`). For the people no contact answers for, the pull
+reads `clientData` with one `people.getBatchGet` call per page. It is not in the listing's
+`personFields`, because Google rejects a sync token issued for different fields. Then, for a
+person whose id this database remembers:
+
+| The contact it was created for | What the pull does |
+|---|---|
+| has no Google link | links the person and applies it as an update |
+| is linked to another person that still exists | deletes the person: one create made both, as when the HTTP library resends a dropped request |
+| is linked to a person Google no longer has | moves the link to this one, as after merging people in Google |
+| was deleted | deletes the person |
+
+A person with any other id, or several, is imported like one created in Google. A second
+installation, or a database restored from a backup, therefore never deletes people it does
+not remember. A failed deletion fails the sync, which keeps its sync token and tries again.
+
 The link is read again once the intent is held, because the push lock ends with each commit:
 a push that finished in between leaves only its link to show for it.
 

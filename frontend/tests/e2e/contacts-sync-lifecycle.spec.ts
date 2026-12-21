@@ -179,6 +179,59 @@ test.describe('Contact sync lifecycle', () => {
     expect(await contactsNamed(page, renamed)).toHaveLength(1);
   });
 
+  test('a contact whose Google create got no answer still has one person', async ({
+    authenticatedPage: page,
+  }) => {
+    const firstName = uniqueName('Unanswered');
+    await fakes.loseNextGoogleCreateResponse();
+    const contact = await new TestDataManager(page).createContact({
+      firstName,
+      lastName: 'Hopper',
+      exactName: true,
+    });
+    await expect
+      .poll(() => fakes.liveGooglePeopleNamed(firstName), { timeout: 30_000 })
+      .toHaveLength(1);
+
+    await runGoogleSync(page);
+    await runGoogleSync(page);
+
+    const people = await fakes.liveGooglePeopleNamed(firstName);
+    expect(people).toHaveLength(1);
+    expect(await contactsNamed(page, firstName)).toHaveLength(1);
+    expect(await externalLinks(page, String(contact.id))).toEqual([
+      { source: GOOGLE, externalId: people[0].resourceName },
+    ]);
+
+    const renamed = uniqueName('Answered');
+    await patchField(page, String(contact.id), 'first_name', renamed);
+    await runGoogleSync(page);
+    const [person] = await fakes.liveGooglePeopleNamed(renamed);
+    expect(person.resourceName).toBe(people[0].resourceName);
+  });
+
+  test('a contact deleted before Google answered its create does not come back', async ({
+    authenticatedPage: page,
+  }) => {
+    const firstName = uniqueName('Abandoned');
+    await fakes.loseNextGoogleCreateResponse();
+    const contact = await new TestDataManager(page).createContact({
+      firstName,
+      lastName: 'Hopper',
+      exactName: true,
+    });
+    await expect
+      .poll(() => fakes.liveGooglePeopleNamed(firstName), { timeout: 30_000 })
+      .toHaveLength(1);
+    const deleted = await page.request.delete(`/api/contacts/${contact.id}`);
+    expect(deleted.ok(), await deleted.text()).toBe(true);
+
+    await runGoogleSync(page);
+
+    expect(await contactsNamed(page, firstName)).toHaveLength(0);
+    expect(await fakes.liveGooglePeopleNamed(firstName)).toHaveLength(0);
+  });
+
   test('a person created in Google is imported once', async ({
     authenticatedPage: page,
   }) => {

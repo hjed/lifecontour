@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from enum import Enum
+from typing import Final
 from uuid import UUID
 
 from sqlalchemy import text
@@ -20,6 +23,22 @@ class ClosedIntent(Enum):
     CONTACT_WAITING = "contact_waiting"
     CONTACT_DELETED = "contact_deleted"
     ALREADY_CLOSED = "already_closed"
+
+
+#: The ``reference_data`` key naming the intent that created a link's record.
+CREATED_BY_INTENT_KEY: Final = "created_by_intent"
+
+
+@dataclass(frozen=True)
+class KnownCreate:
+    """A create this database remembers, finished or not.
+
+    ``contact_id`` is ``None`` when the contact was deleted before it finished.
+    ``opened_at`` is when it began, for one that never finished.
+    """
+
+    contact_id: int | None
+    opened_at: datetime | None = None
 
 
 class ContactPushIntentRepository:
@@ -75,3 +94,44 @@ class ContactPushIntentRepository:
         if row.contact_id is None:
             return ClosedIntent.CONTACT_DELETED
         return ClosedIntent.CONTACT_WAITING
+
+    async def find_creates(
+        self, intent_ids: Sequence[UUID], *, integration_source: str, user_id: str
+    ) -> dict[UUID, KnownCreate]:
+        """The creates among ``intent_ids`` that ``user_id``'s data remembers.
+
+        A finished one is remembered by the link it saved.
+        """
+        result = await self._conn.execute(
+            text("""
+                SELECT CAST(id AS text) AS intent_id, contact_id,
+                       created_at AS opened_at
+                FROM contact_push_intents
+                WHERE user_id = :user_id
+                  AND integration_source = :integration_source
+                  AND CAST(id AS text) = ANY(:intent_ids)
+                UNION ALL
+                SELECT intent_id, internal_id, NULL
+                FROM (
+                    SELECT internal_id,
+                           CASE WHEN reference_data IS JSON OBJECT
+                                THEN reference_data::jsonb ->> :link_key
+                           END AS intent_id
+                    FROM sync_metadata
+                    WHERE user_id = :user_id
+                      AND integration_source = :integration_source
+                      AND internal_id IS NOT NULL
+                ) link
+                WHERE intent_id = ANY(:intent_ids)
+            """),
+            {
+                "user_id": user_id,
+                "integration_source": integration_source,
+                "intent_ids": [str(intent_id) for intent_id in intent_ids],
+                "link_key": CREATED_BY_INTENT_KEY,
+            },
+        )
+        return {
+            UUID(row.intent_id): KnownCreate(row.contact_id, row.opened_at)
+            for row in result.fetchall()
+        }
