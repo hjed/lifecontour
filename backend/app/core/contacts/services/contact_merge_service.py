@@ -232,11 +232,10 @@ class ContactMergeService:
             source_id, survivor_id, transaction
         )
 
-        # 1c. Re-point the source's external links onto the survivor so the merge
-        #     does not orphan ``sync_metadata`` link rows (no
-        #     ON DELETE CASCADE). Same-service collisions are surfaced for remote
-        #     reconciliation by the integration workers. Local-only re-point — the
-        #     remote calls stay in the workers consuming ``ContactMerged``.
+        # 1c. Move the source's external links and merged aliases onto the
+        #     survivor, before step 3's delete would cascade to the aliases.
+        #     Clashing links are surfaced for the integration workers, which make
+        #     any remote call when they consume ``ContactMerged``.
         collisions = await self.sync_metadata_repo.repoint_contact_links(
             source_id, survivor_id, transaction, user_id=user_id
         )

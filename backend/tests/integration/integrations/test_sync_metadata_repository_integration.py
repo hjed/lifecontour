@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.core.integrations.adapters.sql.sync_metadata_repository import (
     SyncMetadataRepository,
 )
-from tests.integration.contact_seeding import TEST_USER_ID
+from tests.integration.contact_seeding import TEST_USER_ID, seed_contact
 
 OTHER_USER_ID = "other-user-456"
 
@@ -329,6 +329,7 @@ class TestSyncMetadataRepositoryOwnerScopedLookups:
         self, clean_database: AsyncConnection
     ) -> None:
         repo = SyncMetadataRepository(clean_database)
+        survivor_id = await seed_contact(clean_database)
         await _seed_link(
             repo, user_id=TEST_USER_ID, external_id="people/mine", internal_id=21
         )
@@ -342,18 +343,18 @@ class TestSyncMetadataRepositoryOwnerScopedLookups:
         )
 
         collisions = await repo.repoint_contact_links(
-            21, 22, clean_database, user_id=TEST_USER_ID
+            21, survivor_id, clean_database, user_id=TEST_USER_ID
         )
 
         assert collisions == []
         assert await _reference_data(clean_database, "people/mine") == [
-            (TEST_USER_ID, 22, '{"original": true}')
+            (TEST_USER_ID, survivor_id, '{"original": true}')
         ]
         assert await _reference_data(clean_database, "person-theirs") == [
             (OTHER_USER_ID, 21, '{"original": true}')
         ]
 
-    async def test_a_contact_merge_collision_drops_only_the_owners_link(
+    async def test_a_contact_merge_collision_leaves_another_owners_link_alone(
         self, clean_database: AsyncConnection
     ) -> None:
         repo = SyncMetadataRepository(clean_database)

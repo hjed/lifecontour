@@ -170,8 +170,11 @@ When **both** contacts are linked to the **same** service — each mapping to a 
 - Then delete the source contact's remote record where the service supports deletion (Google
   Contacts).
 - For services without a delete capability (Immich, whose persons cannot be deleted via the API),
-  keep the surviving contact's link and unlink the orphaned source record so it is no longer
-  associated with a local contact.
+  keep both links on the surviving contact. Its own stays the one that changes are sent to.
+
+A merge is final: the merged-away records stay recognised as the surviving contact, even after
+their link is removed, so no later sync may create a contact for them again. Such a record may
+only fill in details the surviving contact has none of.
 
 This is a best-effort reconciliation bounded by each service's capabilities.
 

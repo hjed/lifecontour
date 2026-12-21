@@ -19,6 +19,9 @@ from core_shared.sync_base import pending_import, recorded_synced_entries
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.core.integrations.adapters.sql.sync_metadata_repository import (
+    SyncMetadataRepository,
+)
 from app.core.integrations.outbox_event_processor import (
     OutboxEventProcessingError,
     OutboxEventProcessor,
@@ -365,3 +368,32 @@ class TestInboundMergedRecords:
         await _apply(clean_database, "updated", skipped=[_skipped("2 Away St")])
 
         assert await _warnings(clean_database, contact_id) == {}
+
+    @pytest.mark.parametrize("unlinked", [False, True], ids=["linked", "unlinked"])
+    async def test_importing_both_records_after_a_merge_creates_nothing(
+        self, clean_database: AsyncConnection, unlinked: bool
+    ) -> None:
+        """The reported bug, from the merge itself to the next import.
+
+        ``unlinked`` also deletes the merged-away link by hand.
+        """
+        kept = await seed_contact(clean_database, first_name="Caterina")
+        away = await seed_contact(clean_database, first_name="Cat")
+        await seed_contact_link(clean_database, kept, "own")
+        await seed_contact_link(clean_database, away, "merged-away")
+        await SyncMetadataRepository(clean_database).repoint_contact_links(
+            away, kept, clean_database, user_id=TEST_USER_ID
+        )
+        await clean_database.execute(
+            text("DELETE FROM contacts WHERE id = :c"), {"c": away}
+        )
+        if unlinked:
+            await clean_database.execute(
+                text("DELETE FROM sync_metadata WHERE external_id = 'merged-away'")
+            )
+
+        await _apply(clean_database, "created", job_title="Engineer")
+
+        assert await _contacts(clean_database) == [
+            (kept, "Caterina", None, None, "Engineer")
+        ]
