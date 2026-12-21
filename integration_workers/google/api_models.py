@@ -196,6 +196,11 @@ class GooglePerson(BaseModel):
     memberships: list[GoogleMembership] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+    @property
+    def is_deleted(self) -> bool:
+        """Whether Google only reports that the person is gone, with no fields."""
+        return self.metadata.get("deleted") is True
+
 
 class ListConnectionsResponse(BaseModel):
     """Google People API list connections response structure."""

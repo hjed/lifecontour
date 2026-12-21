@@ -41,12 +41,14 @@ def _mock_session_factory(
     sync_row: Any = None,
     users: list[Any] | None = None,
     tag_names: list[str] | None = None,
+    deleting: bool = False,
 ) -> tuple[MagicMock, AsyncMock]:
     """Build a mock session factory with the queries the handler runs.
 
     The code executes queries in this order:
       1. the per-contact push lock (advisory, result unused)
-      2. sync_metadata lookup (fetchone)
+      2. sync_metadata lookup (fetchone); a ContactDeleted reads its links
+         through ``_linked_google_people`` instead, so pass ``deleting``
       3. user_google_auth lookup (fetchall)
       4. the contact's tag names (fetchall), skipped for ContactDeleted
 
@@ -74,7 +76,7 @@ def _mock_session_factory(
 
     mock_session.execute.side_effect = [
         MagicMock(),  # 1st call: per-contact push lock
-        mock_sync_result,  # 2nd call: sync_metadata
+        *([] if deleting else [mock_sync_result]),  # 2nd call: sync_metadata
         mock_users_result,  # 3rd call: user_google_auth
         mock_tags_result,  # 4th call: contact tag names
     ]
@@ -243,16 +245,17 @@ class TestProcessContactDeleted:
         """ContactDeleted event deletes the contact from Google."""
         from worker import process_contact_event
 
-        mock_sync_row = MagicMock()
-        mock_sync_row.external_id = "people/c123"
-        mock_sync_row.version_hash = "etag-old"
-
         mock_factory, _ = _mock_session_factory(
-            sync_row=mock_sync_row,
+            deleting=True,
             users=[MagicMock(user_id="1", google_account_email="test@gmail.com")],
         )
 
         with (
+            patch(
+                "worker._linked_google_people",
+                new_callable=AsyncMock,
+                return_value=["people/c123"],
+            ),
             patch(
                 "worker._delete_contact_from_google_for_event",
                 new_callable=AsyncMock,
@@ -278,11 +281,16 @@ class TestProcessContactDeleted:
         from worker import process_contact_event
 
         mock_factory, _ = _mock_session_factory(
-            sync_row=None,
+            deleting=True,
             users=[MagicMock(user_id="1", google_account_email="test@gmail.com")],
         )
 
         with (
+            patch(
+                "worker._linked_google_people",
+                new_callable=AsyncMock,
+                return_value=[],
+            ),
             patch("worker.GoogleAuthService"),
             patch("worker.GoogleAPIClient", return_value=_google_client()),
         ):
@@ -968,16 +976,17 @@ class TestEventPushSendsTagMemberships:
         """A delete needs no groups, so it makes no contactGroups API calls."""
         from worker import process_contact_event
 
-        mock_sync_row = MagicMock()
-        mock_sync_row.external_id = "people/c123"
-        mock_sync_row.version_hash = "etag-old"
-
         mock_factory, _ = _mock_session_factory(
-            sync_row=mock_sync_row,
+            deleting=True,
             users=[MagicMock(user_id="1", google_account_email="test@gmail.com")],
         )
 
         with (
+            patch(
+                "worker._linked_google_people",
+                new_callable=AsyncMock,
+                return_value=["people/c123"],
+            ),
             patch(
                 "worker._resolve_group_mapping_for_tags", new_callable=AsyncMock
             ) as mock_resolve,

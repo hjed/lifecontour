@@ -426,6 +426,14 @@ arriving at a contact that holds only secondaries stays primary. Every moved rec
 gets a merged alias, and the aliases the merged-away contact held move with it, so a
 chain of merges leaves the last contact answering for them all.
 
+**Clearing up in Google.** The worker's `ContactMerged` handler deletes each clashing
+person and drops its link only once Google confirms, or answers 404. If every delivery of
+the event fails, the next contacts sync retries whatever secondary links still sit beside
+a primary. Deleting a contact deletes every Google person it is linked to. The pull skips
+people Google reports as deleted (`metadata.deleted`): they carry no fields, so one would
+import as a contact called "Unknown", and a contact deleted only in Google stays in the
+Journal.
+
 **One check before any contact is created.** Every inbound path asks
 `ContactIdentityResolver` (`core_shared.contact_identity`) who answers for a record:
 

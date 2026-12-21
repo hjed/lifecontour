@@ -12,6 +12,7 @@ Keeping both in one job is what makes the ordering structural: two ARQ jobs give
 no ordering guarantee, so a pull could still land first and clobber.
 """
 
+from collections.abc import Iterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -29,6 +30,13 @@ def _push_result(**overrides: Any) -> dict[str, Any]:
     }
     result.update(overrides)
     return result
+
+
+@pytest.fixture(autouse=True)
+def _no_merged_away_people() -> Iterator[None]:
+    """The sessions here are bare mocks; that clean-up has its own tests."""
+    with patch("worker._delete_merged_away_people", new_callable=AsyncMock):
+        yield
 
 
 class TestPushRunsBeforePull:

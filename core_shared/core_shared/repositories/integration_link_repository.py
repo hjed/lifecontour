@@ -124,6 +124,58 @@ class IntegrationLinkRepository:
         row = result.fetchone()
         return self._row_to_dict(row) if row else None
 
+    async def contact_external_ids(
+        self, contact_id: int, integration_source: str, *, user_id: str
+    ) -> list[str]:
+        """Every record a contact is linked to in one source, primary first."""
+        result = await self._conn.execute(
+            text(f"""
+                SELECT external_id
+                FROM sync_metadata
+                WHERE user_id = :user_id
+                  AND integration_source = :integration_source
+                  AND internal_entity_type = 'contact'
+                  AND internal_id = :contact_id
+                ORDER BY {PRIMARY_LINK_FIRST}
+            """),
+            {
+                "user_id": user_id,
+                "integration_source": integration_source,
+                "contact_id": contact_id,
+            },
+        )
+        return [row.external_id for row in result.fetchall()]
+
+    async def merged_away_external_ids(
+        self, integration_source: str, *, user_id: str
+    ) -> dict[str, int]:
+        """Merged-away records still linked beside the contact's own, by contact.
+
+        A secondary standing in for a missing primary is not one of them.
+        """
+        result = await self._conn.execute(
+            text("""
+                SELECT link.external_id, link.internal_id
+                FROM sync_metadata link
+                WHERE link.user_id = :user_id
+                  AND link.integration_source = :integration_source
+                  AND link.internal_entity_type = 'contact'
+                  AND link.merged_from_contact_id IS NOT NULL
+                  AND EXISTS (
+                      SELECT 1
+                      FROM sync_metadata own
+                      WHERE own.user_id = link.user_id
+                        AND own.integration_source = link.integration_source
+                        AND own.internal_entity_type = 'contact'
+                        AND own.internal_id = link.internal_id
+                        AND own.merged_from_contact_id IS NULL
+                  )
+                ORDER BY link.id
+            """),
+            {"user_id": user_id, "integration_source": integration_source},
+        )
+        return {row.external_id: row.internal_id for row in result.fetchall()}
+
     async def find_contact_with_birthday(
         self, contact_id: int
     ) -> dict[str, Any] | None:
