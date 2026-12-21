@@ -85,6 +85,7 @@ class TestContactPushIntentRepository:
     async def test_an_intent_outlives_its_contact(
         self, clean_database: AsyncConnection
     ) -> None:
+        """For good: the create may have left more records than one."""
         contact_id = await seed_contact(clean_database)
         intent_id = await _opened(clean_database, contact_id)
         await clean_database.execute(
@@ -93,8 +94,9 @@ class TestContactPushIntentRepository:
         repo = ContactPushIntentRepository(clean_database)
 
         assert await _open(clean_database, contact_id) is None
-        closed = await repo.close_intent(intent_id, user_id=TEST_USER_ID)
-        assert closed is ClosedIntent.CONTACT_DELETED
+        for _ in range(2):
+            closed = await repo.close_intent(intent_id, user_id=TEST_USER_ID)
+            assert closed is ClosedIntent.CONTACT_DELETED
 
     async def test_another_user_can_neither_open_nor_close_it(
         self, clean_database: AsyncConnection

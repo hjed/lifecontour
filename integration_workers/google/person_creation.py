@@ -95,12 +95,17 @@ async def create_person_once[T](
         raise
 
     try:
-        saved = await save_link(person, intent_id)
         closed = await ContactPushIntentRepository(session).close_intent(
             intent_id, user_id=user_id
         )
         if closed is ClosedIntent.CONTACT_DELETED:
             raise PersonNotNeededError(contact_id, "contact_deleted")
+        if closed is ClosedIntent.ALREADY_CLOSED and not await _is_linked(
+            session, person["resourceName"], user_id=user_id
+        ):
+            # A pull met another person this create made, and linked that one.
+            raise PersonNotNeededError(contact_id, "linked_meanwhile")
+        saved = await save_link(person, intent_id)
         await session.commit()
     except Exception:
         await _abandon(
@@ -133,6 +138,13 @@ async def _claim(
     return intent_id
 
 
+async def _is_linked(session: AsyncSession, person: str, *, user_id: str) -> bool:
+    link = await IntegrationLinkRepository(session).find_link_by_external(
+        _SOURCE, person, user_id=user_id
+    )
+    return link is not None
+
+
 async def _abandon(
     session: AsyncSession,
     client: GoogleAPIClient,
@@ -143,18 +155,19 @@ async def _abandon(
 ) -> None:
     """Undo a failed create, so the next push can try again.
 
-    A commit can land and still fail here, when only its reply is lost. The
-    intent is then gone and the ``person`` linked, so it stays. If anything
-    here fails the intent stays instead. Never replaces the caller's error.
+    A commit can land and still fail here, when only its reply is lost: the
+    ``person`` is then linked, so it stays. If anything here fails the intent
+    stays instead. Never replaces the caller's error.
     """
     try:
         await session.rollback()
-        closed = await ContactPushIntentRepository(session).close_intent(
+        await ContactPushIntentRepository(session).close_intent(
             intent_id, user_id=user_id
         )
-        if closed is ClosedIntent.ALREADY_CLOSED:
-            return
         if person is not None:
+            if await _is_linked(session, person, user_id=user_id):
+                await session.rollback()
+                return
             await client.delete_contact(person)
         await session.commit()
     except Exception as e:  # noqa: BLE001
