@@ -952,6 +952,9 @@ NAMED_EXCLUSIONS: dict[str, str] = {
     # The agent's block arrangement (ITER21-001 Phase 25): a reorder too, so
     # never announced either. Also permanent.
     "arrange_open_tasks": "reordering emits no event (spec: Contacts, events and history)",
+    # Temporary: no service calls it yet. Completing a recurring task will, and
+    # announces the copy as created.
+    "insert_recurring_copy": "not reached by any service yet",
 }
 
 
@@ -1231,12 +1234,17 @@ class TestEveryPortWriteIsAccountedFor:
 
         It held one entry for several phases: the merge re-point, the write the
         journal domain performs on task rows, until it published. It now holds
-        only the two reorders, for good (the spec gives them no event); joining
+        the two reorders, for good (the spec gives them no event), and the
+        recurring copy's insert until a completion calls it; joining
         and leaving a list left once their services published. A test
         allowing "a few" exclusions would let the next one be added as easily as
         these were, so the set is pinned.
         """
-        assert set(NAMED_EXCLUSIONS) == {"move_within_list", "arrange_open_tasks"}
+        assert set(NAMED_EXCLUSIONS) == {
+            "move_within_list",
+            "arrange_open_tasks",
+            "insert_recurring_copy",
+        }
 
     @pytest.mark.asyncio
     async def test_a_merge_repoints_a_task_and_says_so(

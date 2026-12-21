@@ -200,6 +200,9 @@ _LOCK_FOR_DELETE = text(
 _DELETE = text("DELETE FROM task_lists WHERE id = :id AND user_id = :user_id")
 # PostgreSQL's ``lock_not_available``, raised by ``NOWAIT``.
 _LOCK_NOT_AVAILABLE = "55P03"
+# A task is still on the list: ``restrict_violation``, which PostgreSQL before 18
+# reports as ``foreign_key_violation``.
+_STILL_REFERENCED = ("23001", "23503")
 
 _FIND_BY_IDS = text(
     f"""
@@ -449,13 +452,16 @@ class SqlTaskListRepository(TaskListRepository):
         params = {"id": task_list_id, "user_id": user_id}
         try:
             locked = (await self.conn.execute(_LOCK_FOR_DELETE, params)).fetchone()
+            if locked is None:
+                raise TaskListNotFoundError(task_list_id)
+            await self.conn.execute(_DELETE, params)
         except DBAPIError as error:
-            if getattr(error.orig, "sqlstate", None) == _LOCK_NOT_AVAILABLE:
+            if getattr(error.orig, "sqlstate", None) in (
+                _LOCK_NOT_AVAILABLE,
+                *_STILL_REFERENCED,
+            ):
                 raise TaskListBusyError(task_list_id) from error
             raise
-        if locked is None:
-            raise TaskListNotFoundError(task_list_id)
-        await self.conn.execute(_DELETE, params)
 
     async def unassociate_journal(self, journal_id: int, user_id: str) -> list[int]:
         """Clear every one of the owner's lists on the journal; their ids, ascending."""

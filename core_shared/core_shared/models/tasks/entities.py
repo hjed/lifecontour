@@ -48,8 +48,8 @@ class Task:
             Required unless the task is on a list.
         task_list_id: The list the task lives on, if any
         position: Place on its list, 0 at the top. Only on a list task, and
-            ``None`` until the repository places a new one (at the bottom) on
-            insert, the same way ``TaskList.position`` and ``id`` are. A list's
+            ``None`` until the repository places a new one on insert — at the
+            bottom, or in its original's place for a recurring copy — the same way ``TaskList.position`` and ``id`` are. A list's
             tasks order by ``(position, id)``.
         due_date: A calendar day in the user's timezone, with no time of day;
             list tasks only, never beside a due journal

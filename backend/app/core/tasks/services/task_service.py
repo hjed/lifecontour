@@ -571,6 +571,8 @@ class TaskService:
                 icon=created.icon,
                 creating_journal_id=created.creating_journal_id,
                 due_journal_id=created.due_journal_id,
+                recurrence=created.recurrence,
+                recurrence_of_task_id=created.recurrence_of_task_id,
                 contact_ids=linked,
                 source=source,
                 changed_by=changed_by,

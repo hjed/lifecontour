@@ -215,6 +215,33 @@ _INSERT_LIST_TASK = text(
     """
 )
 
+# A recurring task's copy takes its original's list and position, read from the
+# original's own row, which is also what proves the original is the owner's. No
+# list lock: the bottom is not computed, and the caller holds the list
+# ``FOR SHARE``, so taking it exclusively here would be the lock upgrade two
+# completions on one list deadlock on. Every parameter is cast because a
+# ``SELECT`` list gives asyncpg no column to deduce its type from.
+_INSERT_RECURRING_COPY = text(
+    f"""
+    INSERT INTO tasks (
+        user_id, text, status, due_journal_id, task_list_id, position, due_date,
+        flagged, icon, recurrence_mode, recurrence_interval_count,
+        recurrence_interval_unit, recurrence_series_id, recurrence_of_task_id
+    )
+    SELECT original.user_id, CAST(:text AS TEXT), CAST(:status AS VARCHAR),
+           CAST(:due_journal_id AS INTEGER), original.task_list_id,
+           original.position, CAST(:due_date AS DATE),
+           CAST(:flagged AS BOOLEAN), CAST(:icon AS VARCHAR),
+           CAST(:recurrence_mode AS VARCHAR),
+           CAST(:recurrence_interval_count AS INTEGER),
+           CAST(:recurrence_interval_unit AS VARCHAR),
+           CAST(:recurrence_series_id AS UUID), original.id
+    FROM tasks original
+    WHERE original.id = :original_id AND original.user_id = :user_id
+    RETURNING {_TASK_COLUMNS}
+    """
+).bindparams(status=TaskStatus.NOT_DONE.value)
+
 _FIND_MEMBERSHIP = text(
     "SELECT task_list_id FROM tasks WHERE id = :task_id AND user_id = :user_id"
 )
@@ -529,6 +556,29 @@ class SqlTaskRepository(TaskRepository):
                 },
             )
         return _row_to_task(result.fetchone())
+
+    async def insert_recurring_copy(self, copy: Task) -> Task:
+        """Insert a completed task's copy on its original's list, in its place."""
+        original_id = copy.recurrence_of_task_id
+        if original_id is None:
+            raise ValueError("a recurring copy must name the task it came from")
+        result = await self.conn.execute(
+            _INSERT_RECURRING_COPY,
+            {
+                "original_id": original_id,
+                "user_id": copy.user_id,
+                "text": copy.text,
+                "due_journal_id": copy.due_journal_id,
+                "due_date": copy.due_date,
+                "flagged": copy.flagged,
+                "icon": _icon_value(copy),
+                **recurrence_columns(copy.recurrence),
+            },
+        )
+        row = result.fetchone()
+        if row is None:
+            raise TaskNotFoundError(original_id)
+        return _row_to_task(row)
 
     async def _update(self, task: Task, task_id: int) -> Task:
         """Update an existing task in place.

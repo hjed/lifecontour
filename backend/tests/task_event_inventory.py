@@ -24,6 +24,7 @@ from core_shared.models.tasks import (
     TaskIcon,
     TaskJournalDetachment,
     TaskJournalRepointing,
+    TaskRecurrence,
     TaskStatus,
 )
 
@@ -48,6 +49,8 @@ _SAMPLE_ARGUMENTS: dict[Any, Any] = {
     # two kinds of create.
     int | None: None,
     datetime.date | None: None,
+    # A create's recurrence setting, absent unless the task recurs.
+    TaskRecurrence | None: None,
     # A merge's summary for one task. It has to record *something* — the value
     # object refuses one that records nothing — so the sample names the plainest
     # outcome rather than an all-default instance.

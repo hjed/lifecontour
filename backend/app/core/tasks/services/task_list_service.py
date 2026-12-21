@@ -308,9 +308,10 @@ class TaskListService:
         second delete waits holding nothing and then finds the list gone. The
         list is then read under a *share* lock, which keeps
         out every writer that would add a task to it (they lock the list
-        exclusively) while letting task edits and reorders — which share-lock it
-        too — go on. The repository then locks the list's tasks in id order and
-        releases them, and the list row is deleted last, which the ``RESTRICT``
+        exclusively, a recurring task's copy aside) while letting task edits and
+        reorders — which share-lock it too — go on. The repository then locks
+        the list's tasks in id order and releases them, and the list row is
+        deleted last, which the ``RESTRICT``
         foreign key requires. That last step takes the list exclusively without
         waiting: another holder then may be queued behind a task this delete
         holds, so waiting could deadlock, and the delete refuses any holder
@@ -328,7 +329,9 @@ class TaskListService:
             TaskListNotFoundError: No such list, or it belongs to someone else.
             TaskListArchivedError: The list is archived, and so read-only.
             TaskListBusyError: Another request held the list when the delete
-                came to remove it; reading it again and retrying succeeds.
+                came to remove it, or completed a recurring task on it
+                meanwhile, whose copy the delete never saw; reading it again and
+                retrying succeeds.
         """
         await self.task_list_repo.serialize_deletes(task_list_id)
         stored = await self.task_list_repo.find_by_id_for_share(task_list_id, user_id)

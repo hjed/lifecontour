@@ -706,6 +706,23 @@ class TestDelete:
         with pytest.raises(TaskListNotFoundError):
             await repository.delete(999_999, USER_ID)
 
+    async def test_a_list_still_holding_a_task_is_busy(
+        self,
+        repository: SqlTaskListRepository,
+        async_connection: AsyncConnection,
+    ) -> None:
+        """A task that joined after the caller released the list's tasks."""
+        saved = await save_list(repository, "Groceries")
+        assert saved.id is not None
+        await create_list_task(async_connection, task_list_id=saved.id)
+
+        with pytest.raises(TaskListBusyError):
+            async with async_connection.begin_nested():
+                await repository.delete(saved.id, USER_ID)
+
+        count = await async_connection.execute(_COUNT_BY_ID, {"list_id": saved.id})
+        assert count.scalar_one() == 1
+
     async def test_the_delete_statement_locks_the_list_without_waiting(
         self,
         repository: SqlTaskListRepository,

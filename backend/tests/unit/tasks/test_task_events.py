@@ -27,13 +27,20 @@ import json
 from datetime import date, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import pytest
 from core_shared.models.history import Provenance
 from core_shared.models.tasks import (
+    IntervalRecurrence,
+    NoDateRecurrence,
+    RecurrenceInterval,
+    RecurrenceIntervalUnit,
+    SeriesRecurrence,
     TaskIcon,
     TaskJournalDetachment,
     TaskJournalRepointing,
+    TaskRecurrence,
     TaskStatus,
 )
 
@@ -49,6 +56,7 @@ from app.core.tasks.models.events import (
     TaskListMembershipChanged,
     TaskUpdated,
     journal_field_name,
+    recurrence_event_value,
 )
 from tests.unit.tasks.task_doubles import (
     ABSORBED_JOURNAL_ID,
@@ -106,6 +114,8 @@ def make_created(
         icon=None,
         creating_journal_id=CREATING_JOURNAL_ID,
         due_journal_id=DUE_JOURNAL_ID,
+        recurrence=None,
+        recurrence_of_task_id=None,
         contact_ids=[] if contact_ids is None else contact_ids,
         source=source,
         changed_by=changed_by,
@@ -300,6 +310,36 @@ def make_deleted(
     )
 
 
+class TestRecurrenceEventValue:
+    """The one string a recurrence setting travels and is kept in history as."""
+
+    @pytest.mark.parametrize(
+        ("recurrence", "value"),
+        [
+            (None, None),
+            (NoDateRecurrence(), "no_date"),
+            (
+                IntervalRecurrence(
+                    interval=RecurrenceInterval(
+                        count=2, unit=RecurrenceIntervalUnit.WEEK
+                    )
+                ),
+                "interval:2:week",
+            ),
+            (
+                SeriesRecurrence(
+                    series_id=UUID("3f1b8f0e-8a53-4c7e-9a55-0d6f4f1f2a10")
+                ),
+                "series:3f1b8f0e-8a53-4c7e-9a55-0d6f4f1f2a10",
+            ),
+        ],
+    )
+    def test_each_mode_has_its_own_form(
+        self, recurrence: TaskRecurrence | None, value: str | None
+    ) -> None:
+        assert recurrence_event_value(recurrence) == value
+
+
 class TestTaskCreated:
     """The event a successful create publishes."""
 
@@ -347,6 +387,8 @@ class TestTaskCreated:
             "icon": None,
             "creating_journal_id": CREATING_JOURNAL_ID,
             "due_journal_id": DUE_JOURNAL_ID,
+            "recurrence": None,
+            "recurrence_of_task_id": None,
             "contact_ids": [],
             "source": Provenance.SYSTEM.value,
             "changed_by": "system",
@@ -372,6 +414,8 @@ class TestTaskCreated:
             icon=None,
             creating_journal_id=None,
             due_journal_id=None,
+            recurrence=None,
+            recurrence_of_task_id=None,
             contact_ids=[],
         )
 
@@ -397,6 +441,8 @@ class TestTaskCreated:
                 status=TaskStatus.NOT_DONE,
                 creating_journal_id=CREATING_JOURNAL_ID,
                 due_journal_id=DUE_JOURNAL_ID,
+                recurrence=None,
+                recurrence_of_task_id=None,
                 contact_ids=[],
             )
 
@@ -413,6 +459,8 @@ class TestTaskCreated:
             icon=TaskIcon.STAR,
             creating_journal_id=None,
             due_journal_id=None,
+            recurrence=None,
+            recurrence_of_task_id=None,
             contact_ids=[],
         )
 
@@ -434,6 +482,45 @@ class TestTaskCreated:
                 due_date=None,
                 creating_journal_id=CREATING_JOURNAL_ID,
                 due_journal_id=DUE_JOURNAL_ID,
+                recurrence=None,
+                recurrence_of_task_id=None,
+                contact_ids=[],
+            )
+
+    def test_a_recurring_copy_carries_its_setting_and_its_original(self) -> None:
+        event = TaskCreated(
+            task_id=TASK_ID,
+            user_id=USER_ID,
+            text=ORIGINAL_TEXT,
+            status=TaskStatus.NOT_DONE,
+            task_list_id=TASK_LIST_ID,
+            due_date=None,
+            flagged=False,
+            icon=None,
+            creating_journal_id=None,
+            due_journal_id=None,
+            recurrence=NoDateRecurrence(),
+            recurrence_of_task_id=TASK_ID - 1,
+            contact_ids=[],
+        )
+
+        assert event.event_data["recurrence"] == "no_date"
+        assert event.event_data["recurrence_of_task_id"] == TASK_ID - 1
+
+    def test_the_recurrence_must_be_stated_rather_than_defaulted(self) -> None:
+        """No default: ``None`` would be a lie for a recurring task's copy."""
+        with pytest.raises(TypeError):
+            TaskCreated(  # type: ignore[call-arg]
+                task_id=TASK_ID,
+                user_id=USER_ID,
+                text=ORIGINAL_TEXT,
+                status=TaskStatus.NOT_DONE,
+                task_list_id=TASK_LIST_ID,
+                due_date=None,
+                flagged=False,
+                icon=None,
+                creating_journal_id=None,
+                due_journal_id=None,
                 contact_ids=[],
             )
 
@@ -490,6 +577,8 @@ class TestTaskCreated:
                 icon=None,
                 creating_journal_id=CREATING_JOURNAL_ID,
                 due_journal_id=DUE_JOURNAL_ID,
+                recurrence=None,
+                recurrence_of_task_id=None,
             )
 
     def test_defaults_to_system_provenance(self) -> None:
@@ -504,6 +593,8 @@ class TestTaskCreated:
             icon=None,
             creating_journal_id=CREATING_JOURNAL_ID,
             due_journal_id=DUE_JOURNAL_ID,
+            recurrence=None,
+            recurrence_of_task_id=None,
             contact_ids=[],
         )
 

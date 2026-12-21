@@ -56,8 +56,9 @@ class TaskRepository(ABC):
     :meth:`move_within_list`, :meth:`arrange_open_tasks`,
     :meth:`remove_from_list`), never by an update
     through :meth:`save`, so an edit carrying a stale position cannot undo a
-    reorder. The one exception is the *insert* of a task on a list, which
-    :meth:`save` places at the bottom of that list under the list's lock.
+    reorder. The exceptions are the *inserts* of a task on a list: :meth:`save`
+    places one at the bottom of that list under the list's lock, and
+    :meth:`insert_recurring_copy` puts one in its original's place.
 
     **Lock order.** Membership writes and any later write that spans a whole
     list lock the **list row first and then task rows, each in ascending id**.
@@ -73,6 +74,9 @@ class TaskRepository(ABC):
       cannot form a cycle. (An exclusive list lock here did deadlock against
       them.)
     - Creates on a list take it ``FOR NO KEY UPDATE`` holding no task lock.
+    - A recurring task's copy (:meth:`insert_recurring_copy`) is the one insert
+      that does not: the completion making it holds the original task and the
+      list ``FOR SHARE``, and it computes no position.
     - A removal (:meth:`remove_from_list`) takes its list ``FOR SHARE`` and
       then the task row, as a reorder does: it places nothing, so it never
       needs the list exclusively, and it never holds a task while waiting for
@@ -94,7 +98,9 @@ class TaskRepository(ABC):
       list at that point may be queued behind one of those tasks, so waiting
       could deadlock; the delete refuses any holder with ``TaskListBusyError``
       (retryable) instead. Deletes of one list are serialised before all this,
-      so two never refuse each other.
+      so two never refuse each other. A recurring copy inserted while the
+      delete waited for its original is refused the same way: the delete did
+      not see it, and the foreign key will not let the list go.
 
     Re-locking a row the same transaction holds is free. A journal merge
     re-points task anchors by journal without a list lock, so a merge
@@ -121,6 +127,26 @@ class TaskRepository(ABC):
                 belongs to ``task.user_id``.
             TaskListNotFoundError: On the insert path, when the task's list is
                 not one of ``task.user_id``'s.
+        """
+
+    @abstractmethod
+    async def insert_recurring_copy(self, copy: Task) -> Task:
+        """Insert the copy a completed recurring task leaves, in its place.
+
+        The copy is stored not done, on the list and at the position its
+        original's row holds, whatever the entity carries.
+
+        Args:
+            copy: The unsaved copy, naming its original in
+                ``recurrence_of_task_id``. The caller holds the original's row
+                lock and its list ``FOR SHARE``.
+
+        Returns:
+            The persisted copy, carrying its id, timestamps, list and position.
+
+        Raises:
+            TaskNotFoundError: When the original is not one of
+                ``copy.user_id``'s tasks.
         """
 
     @abstractmethod
@@ -1288,5 +1314,6 @@ class TaskListRepository(ABC):
 
         Raises:
             TaskListNotFoundError: When no list with that id belongs to the user.
-            TaskListBusyError: When another transaction holds the list.
+            TaskListBusyError: When another transaction holds the list, or a
+                task joined it after its tasks were released.
         """
