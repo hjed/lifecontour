@@ -8,9 +8,10 @@ day are four ``UPDATE``\\ s and no generations, and a summary is never
 regenerated underneath a user because **nothing that could generate one is
 injected here**.
 
-It reads four things and writes one: the journal (for the days it occupies), the
-task (for the due journal a payload does not name), the contact's dates (to tell
-a birthday this week from one in November), and the user's timezone (because a
+It reads five things and writes one: the journal (for the days it occupies), the
+task (for the due journal a payload does not name), the task's list (for the
+journal that puts its undated tasks on today's briefing), the contact's dates (to
+tell a birthday this week from one in November), and the user's timezone (because a
 day is local, never UTC's). The day arithmetic itself lives in
 :mod:`app.core.journal.services.daily_summary_invalidation_targets`, which is
 pure.
@@ -50,6 +51,7 @@ from app.core.journal.services.daily_summary_invalidation_targets import (
     targets_for_task_due_span,
 )
 from app.core.journal.services.journal_date_resolver import today_in
+from app.core.journal.services.todays_briefing_reach import TodaysBriefingReach
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -61,7 +63,7 @@ if TYPE_CHECKING:
         JournalDailySummaryRepository,
     )
     from app.core.journal.services.journal_date_resolver import JournalDateResolver
-    from app.core.tasks.models.repositories import TaskRepository
+    from app.core.tasks.models.repositories import TaskListRepository, TaskRepository
 
 logger = structlog.get_logger()
 
@@ -130,10 +132,19 @@ TASK_JOURNAL_LINKS_REMOVED_EVENT = "TaskJournalLinksRemoved"
 TASK_LIST_UPDATED_EVENT = "TaskListUpdated"
 
 #: The ``TaskListUpdated`` keys that change what a summary says about the
-#: list's tasks: a task line names its list, and an archived list's tasks are
-#: on no summary. The icon is never rendered. The journal association does not
-#: reach a summary yet, and joins this set when it does.
-TASK_LIST_SUMMARY_FIELDS = frozenset({"name", "archived_at"})
+#: list's **dated** tasks: a task line names its list, and an archived list's
+#: tasks are on no summary.
+TASK_LIST_DATED_TASK_FIELDS = frozenset({"name", "archived_at"})
+
+#: The ``TaskListUpdated`` keys that change a summary at all. The association
+#: joins the two above because it puts the list's undated tasks on today's
+#: briefing. The icon is never rendered.
+TASK_LIST_SUMMARY_FIELDS = TASK_LIST_DATED_TASK_FIELDS | {"associated_journal_id"}
+
+#: Task events that can move a **list** task's due journal, and so take it off
+#: its list's undated line or put it there. Their payload names the journals and
+#: not the list, so the task is read for it.
+LIST_TASK_DUE_JOURNAL_EVENTS = frozenset({"TaskUpdated", "TaskJournalLinksRepointed"})
 
 #: Important-date events. ``ImportantDateAdded`` is a new date;
 #: ``ImportantDateUpdated`` is a date edited in place — by the per-date endpoint,
@@ -228,6 +239,19 @@ async def invalidate_days_of_journal(
     )
 
 
+def _readable_ids(values: Iterable[Any]) -> list[int]:
+    """The ids among a payload's values, skipping what is absent or unreadable."""
+    ids: list[int] = []
+    for value in values:
+        if value is None:
+            continue
+        try:
+            ids.append(int(value))
+        except TypeError, ValueError:
+            logger.debug("Unreadable id on the event", value=value)
+    return ids
+
+
 class DailySummaryInvalidationService:
     """Turns a domain event into the days whose summaries are now stale.
 
@@ -243,12 +267,15 @@ class DailySummaryInvalidationService:
         date_resolver: JournalDateResolver,
         summary_repo: JournalDailySummaryRepository,
         task_repo: TaskRepository,
+        task_list_repo: TaskListRepository,
         contact_repo: ContactRepository,
     ) -> None:
         self.journal_repo = journal_repo
         self.date_resolver = date_resolver
         self.summary_repo = summary_repo
         self.task_repo = task_repo
+        self.task_list_repo = task_list_repo
+        self.briefing_reach = TodaysBriefingReach(journal_repo, task_list_repo)
         self.contact_repo = contact_repo
 
     async def invalidate_for_event(
@@ -423,8 +450,9 @@ class DailySummaryInvalidationService:
         A task read is also what reveals a **list** task: one overdue in an
         ended journal stays on today's briefing for a week, and one with a due
         date is on it from a week overdue to the window's end — so ticking off
-        an overdue chore refreshes today. A list task's edit that names its due
-        journals is not read: its new due date comes from the same payload.
+        an overdue chore refreshes today. The list matters for an undated task
+        too: while its journal surfaces it, any change to one of its tasks may
+        change the line today's briefing gives it, so today is marked.
 
         **Both sides of a change are answered.** A due-date edit's ``(old,
         new)`` pair marks the days of the date the task left as well as the one
@@ -439,10 +467,11 @@ class DailySummaryInvalidationService:
 
         journal_ids = self._due_journal_ids(event_type, event_data)
         due_dates = self._due_date_pair(event_data)
+        task_list_ids = self._task_list_ids(event_type, event_data)
         # Only a list task's plain edit moves its due journal in a
         # ``TaskUpdated``.
         on_a_list = bool(journal_ids) and event_type == "TaskUpdated"
-        if not journal_ids:
+        if not journal_ids or event_type in LIST_TASK_DUE_JOURNAL_EVENTS:
             task_id = event_data.get("task_id")
             if task_id is None:
                 return frozenset()
@@ -453,13 +482,11 @@ class DailySummaryInvalidationService:
                 # are still answered below.
                 logger.debug("Task no longer exists", task_id=task_id)
             else:
-                # An undated list task has no day for the change to touch.
-                journal_ids = (
-                    [] if task.due_journal_id is None else [task.due_journal_id]
-                )
-                on_a_list = task.task_list_id is not None or self._left_a_list(
-                    event_data
-                )
+                if task.task_list_id is not None:
+                    task_list_ids.add(task.task_list_id)
+                on_a_list = on_a_list or bool(task_list_ids)
+                if not journal_ids and task.due_journal_id is not None:
+                    journal_ids = [task.due_journal_id]
                 if task.due_date is not None:
                     due_dates.add(task.due_date)
 
@@ -479,7 +506,9 @@ class DailySummaryInvalidationService:
                 # A merge's absorbed journal is deleted by the merge itself, so
                 # this is expected rather than exceptional — and the day it was
                 # on is covered by its own ``JournalDeleted``, which carries the
-                # days it occupied.
+                # days it occupied. Those are not today, though, and nothing
+                # left can say whether it had put the task on today's briefing.
+                targets.add(InvalidationTarget.for_day(str(user_id), today))
                 continue
             targets |= targets_for_task_due_span(
                 str(user_id),
@@ -488,6 +517,10 @@ class DailySummaryInvalidationService:
                 window=window,
                 stays_overdue=on_a_list,
             )
+        if await self.briefing_reach.any_list_is_surfaced(
+            str(user_id), task_list_ids, tz=tz, today=today
+        ):
+            targets.add(InvalidationTarget.for_day(str(user_id), today))
         return frozenset(targets)
 
     @staticmethod
@@ -515,15 +548,19 @@ class DailySummaryInvalidationService:
         return days
 
     @staticmethod
-    def _left_a_list(event_data: Mapping[str, Any]) -> bool:
-        """Whether a membership change took the task off a list it was on."""
+    def _task_list_ids(event_type: str, event_data: Mapping[str, Any]) -> set[int]:
+        """The lists a payload names: a new task's, or both sides of a move."""
+        if event_type == "TaskCreated":
+            return set(_readable_ids([event_data.get("task_list_id")]))
         changed_fields = event_data.get("changed_fields") or {}
         pair = (
             changed_fields.get("task_list_id")
             if isinstance(changed_fields, dict)
             else None
         )
-        return isinstance(pair, list | tuple) and pair[0] is not None
+        if not isinstance(pair, list | tuple):
+            return set()
+        return set(_readable_ids(pair))
 
     @staticmethod
     def _due_journal_ids(event_type: str, event_data: Mapping[str, Any]) -> list[int]:
@@ -535,8 +572,7 @@ class DailySummaryInvalidationService:
         its absence means the task's due journal did not change.
         """
         if event_type == "TaskCreated":
-            due_journal_id = event_data.get("due_journal_id")
-            return [int(due_journal_id)] if due_journal_id is not None else []
+            return _readable_ids([event_data.get("due_journal_id")])
 
         changed_fields = event_data.get("changed_fields") or {}
         if not isinstance(changed_fields, dict):
@@ -544,7 +580,7 @@ class DailySummaryInvalidationService:
         pair = changed_fields.get("due_journal_id")
         if not isinstance(pair, list | tuple):
             return []
-        return [int(journal_id) for journal_id in pair if journal_id is not None]
+        return _readable_ids(pair)
 
     async def _targets_for_detached_task(
         self, event_data: Mapping[str, Any]
@@ -571,12 +607,11 @@ class DailySummaryInvalidationService:
     async def _targets_for_list_change(
         self, event_data: Mapping[str, Any]
     ) -> frozenset[InvalidationTarget]:
-        """The days of every dated task on a list archived, unarchived or renamed.
+        """The days a list's own change makes stale.
 
-        Each task is answered as a list task's change is: today while it is
-        open and on the briefing, and the past days it was due — by due date or
-        due journal — whatever its status. The due journals are read in one
-        batch.
+        Two answers: today, when the line the briefing gives its undated tasks
+        may have changed, and the days of its dated tasks when it was archived,
+        unarchived or renamed.
         """
         changed_fields = event_data.get("changed_fields") or {}
         user_id = event_data.get("user_id")
@@ -589,14 +624,77 @@ class DailySummaryInvalidationService:
         ):
             return frozenset()
 
-        tasks = await self.task_repo.find_dated_tasks_on_list(
-            int(task_list_id), str(user_id)
-        )
-        if not tasks:
-            return frozenset()
-
         tz = await self.date_resolver.timezone_for(str(user_id))
         today = today_in(tz, _utc_now())
+        targets: frozenset[InvalidationTarget] = frozenset()
+        if await self._changed_its_briefing_line(
+            str(user_id), int(task_list_id), changed_fields, tz=tz, today=today
+        ):
+            targets |= {InvalidationTarget.for_day(str(user_id), today)}
+        if TASK_LIST_DATED_TASK_FIELDS & set(changed_fields):
+            targets |= await self._targets_for_dated_tasks_on(
+                str(user_id), int(task_list_id), tz=tz, today=today
+            )
+        return targets
+
+    async def _changed_its_briefing_line(
+        self,
+        user_id: str,
+        task_list_id: int,
+        changed_fields: Mapping[str, Any],
+        *,
+        tz: ZoneInfo,
+        today: datetime.date,
+    ) -> bool:
+        """Whether a list's change may alter its line on today's briefing.
+
+        **What takes the line away is never tested against the journal's days**:
+        an association removed, or an associated list archived. The event is read
+        after the fact, when the journal may have moved out of the week or its
+        tasks been ticked off, so neither could show the line was never there.
+        What adds or rewords it is tested, because only the current state counts.
+        """
+        old_journal_id, new_journal_id = self._pair_in(
+            changed_fields, "associated_journal_id"
+        )
+        if old_journal_id is not None:
+            return True
+        if await self.briefing_reach.any_journal_surfaces_lists(
+            user_id, _readable_ids([new_journal_id]), tz=tz, today=today
+        ):
+            return True
+        if not TASK_LIST_DATED_TASK_FIELDS & set(changed_fields):
+            return False
+
+        _, archived_at = self._pair_in(changed_fields, "archived_at")
+        if archived_at is None:
+            return await self.briefing_reach.any_list_is_surfaced(
+                user_id, {task_list_id}, tz=tz, today=today
+            )
+        task_list = (
+            await self.task_list_repo.find_by_ids([task_list_id], user_id)
+        ).get(task_list_id)
+        return task_list is None or task_list.associated_journal_id is not None
+
+    @staticmethod
+    def _pair_in(changed_fields: Mapping[str, Any], field: str) -> tuple[Any, Any]:
+        """A field's ``(old, new)`` pair, or ``(None, None)`` when it has none."""
+        pair = changed_fields.get(field)
+        if not isinstance(pair, list | tuple) or len(pair) != 2:
+            return None, None
+        return pair[0], pair[1]
+
+    async def _targets_for_dated_tasks_on(
+        self, user_id: str, task_list_id: int, *, tz: ZoneInfo, today: datetime.date
+    ) -> frozenset[InvalidationTarget]:
+        """The days of every dated task on a list.
+
+        Each task is answered as a list task's change is: today while it is
+        open and on the briefing, and the past days it was due — by due date or
+        due journal — whatever its status. The due journals are read in one
+        batch.
+        """
+        tasks = await self.task_repo.find_dated_tasks_on_list(task_list_id, user_id)
         window = upcoming_window(today, DEFAULT_UPCOMING_DAYS_AHEAD)
         journal_ids = sorted(
             {task.due_journal_id for task in tasks if task.due_journal_id is not None}
@@ -605,7 +703,7 @@ class DailySummaryInvalidationService:
             {
                 journal.id: day_span_of(journal.event_date_range, tz)
                 for journal in await self.journal_repo.find_by_ids_for_user(
-                    str(user_id), journal_ids
+                    user_id, journal_ids
                 )
             }
             if journal_ids
@@ -617,7 +715,7 @@ class DailySummaryInvalidationService:
             not_done = task.status is TaskStatus.NOT_DONE
             if task.due_date is not None:
                 targets |= targets_for_list_task_due_date(
-                    str(user_id),
+                    user_id,
                     task.due_date,
                     today=today,
                     window=window,
@@ -626,7 +724,7 @@ class DailySummaryInvalidationService:
             span = spans.get(task.due_journal_id)
             if span is not None:
                 targets |= targets_for_task_due_span(
-                    str(user_id),
+                    user_id,
                     span,
                     today=today,
                     window=window,

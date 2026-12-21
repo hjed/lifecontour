@@ -97,6 +97,9 @@ class SummaryInvalidationConsumer(DeadLetterConsumerMixin, StreamConsumer):
         from app.core.settings.adapters.sql.user_settings_repository import (
             SqlUserSettingsRepository,
         )
+        from app.core.tasks.adapters.sql.task_list_repository import (
+            SqlTaskListRepository,
+        )
         from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 
         return DailySummaryInvalidationService(
@@ -104,6 +107,7 @@ class SummaryInvalidationConsumer(DeadLetterConsumerMixin, StreamConsumer):
             date_resolver=JournalDateResolver(SqlUserSettingsRepository(connection)),
             summary_repo=SqlJournalDailySummaryRepository(connection),
             task_repo=SqlTaskRepository(connection),
+            task_list_repo=SqlTaskListRepository(connection),
             contact_repo=SqlContactRepository(connection),
         )
 

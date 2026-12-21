@@ -19,7 +19,8 @@ lists: not-done tasks whose due journal *overlaps* ``[today, today + 7]`` and
 has not ended (a journal-only task lapses only once its journal's last day is
 over), list tasks with a due date in that window, and list tasks overdue for
 up to ``OVERDUE_DASHBOARD_DAYS`` — by their due date or their due journal's
-last day. A past day's prompt lists what was due on *that day*: the tasks due
+last day. It also counts a list's undated tasks while the list's journal is in
+that window (:func:`surfaces_on_todays_briefing`). A past day's prompt lists what was due on *that day*: the tasks due
 in its journals, which is the overlap set again, and list tasks whose due date
 was that day. So a due span behind the user invalidates the days it covers, one
 ahead of the user invalidates **today**, one under way invalidates both, a list
@@ -164,6 +165,18 @@ def reaches_todays_briefing(
         span.first_day <= window.last_day
         and (today - span.last_day).days <= OVERDUE_DASHBOARD_DAYS
     )
+
+
+def surfaces_on_todays_briefing(
+    span: DaySpan, *, today: datetime.date, window: UpcomingWindow
+) -> bool:
+    """Whether a journal over this span puts its lists on today's briefing.
+
+    From the window's last day until the journal ends. Unlike
+    :func:`reaches_todays_briefing` there is no look back: a list's undated
+    tasks are never overdue.
+    """
+    return span.first_day <= window.last_day and span.last_day >= today
 
 
 def targets_for_task_due_span(

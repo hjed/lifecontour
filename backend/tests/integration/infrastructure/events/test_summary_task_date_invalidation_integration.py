@@ -37,12 +37,14 @@ from app.core.journal.adapters.sql.journal_repository import SqlJournalRepositor
 from app.core.journal.services.daily_summary_models import DailySummaryInput
 from app.core.journal.services.daily_summary_service import DailySummaryService
 from app.core.journal.services.journal_date_resolver import today_in
+from app.core.journal.services.journal_merge_service import journal_merge_service_on
 from app.core.settings.adapters.sql.user_settings_repository import (
     SqlUserSettingsRepository,
 )
 from app.core.settings.timezone_utils import resolve_timezone
 from app.core.tasks.services.task_list_patch import TaskListPatch
 from app.core.tasks.services.task_service import TaskService
+from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 from app.infrastructure.events.summary_invalidation_consumer import (
     SummaryInvalidationConsumer,
 )
@@ -55,6 +57,7 @@ from tests.integration.infrastructure.events.consumer_harness import (
 from tests.integration.tasks.task_seeding import (
     create_journal,
     create_list_task,
+    seed_task_list,
     seed_task_list_id,
     service_on,
 )
@@ -62,6 +65,7 @@ from tests.journal_service_factory import build_journal_service
 from tests.task_list_service_factory import build_task_list_service
 
 USER_ID = "user-task-invalidation"
+OTHER_USER_ID = "user-task-invalidation-other"
 GROUP_NAME = "summary-invalidation"
 CONSUMER_MODULE = "app.infrastructure.events.summary_invalidation_consumer"
 
@@ -145,11 +149,11 @@ def _created_id(task: Task) -> int:
 
 
 async def _seed_generated_summary(
-    repo: SqlJournalDailySummaryRepository, day: date
+    repo: SqlJournalDailySummaryRepository, day: date, user_id: str = USER_ID
 ) -> None:
     await repo.upsert(
         JournalDailySummary(
-            user_id=USER_ID,
+            user_id=user_id,
             summary_date=day,
             summary_text="The prose the user is looking at.",
             journal_count=2,
@@ -181,9 +185,9 @@ async def _relay_and_invalidate(
 
 
 async def _status_on(
-    repo: SqlJournalDailySummaryRepository, day: date
+    repo: SqlJournalDailySummaryRepository, day: date, user_id: str = USER_ID
 ) -> SummaryStatus | None:
-    row = await repo.find_by_user_and_date(USER_ID, day)
+    row = await repo.find_by_user_and_date(user_id, day)
     return row.status if row else None
 
 
@@ -509,6 +513,46 @@ class TestADueJournalChanging:
 
         assert await _status_on(summary_repo, today) == SummaryStatus.PENDING
 
+    @pytest.mark.asyncio
+    async def test_merging_its_journal_into_a_distant_one_marks_today_stale(
+        self,
+        journal_repository: SqlJournalRepository,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        """The merge deletes the journal that had put the task on the briefing."""
+        absorbed = await create_journal(
+            journal_repository, title="Permit", days_offset=3, user_id=USER_ID
+        )
+        survivor = await create_journal(
+            journal_repository, title="Permits", days_offset=30, user_id=USER_ID
+        )
+        distant = await journal_repository.find_by_id(survivor)
+        assert distant is not None
+        await create_list_task(
+            async_connection,
+            task_list_id=await seed_task_list_id(async_connection, user_id=USER_ID),
+            due_journal_id=absorbed,
+            user_id=USER_ID,
+        )
+        await _seed_generated_summary(summary_repo, _today())
+
+        await journal_merge_service_on(
+            async_connection, OutboxEventPublisher(async_connection)
+        ).merge_journals(
+            survivor,
+            absorbed,
+            async_connection,
+            overrides={"event_date_range": distant.event_date_range},
+        )
+        await _relay_and_invalidate(
+            stream_client, test_stream_name, async_connection, "test-merge-due"
+        )
+
+        assert await _status_on(summary_repo, _today()) == SummaryStatus.PENDING
+
 
 @pytest.mark.integration
 class TestAListTaskLeavingTheBriefing:
@@ -669,6 +713,142 @@ class TestAListChanging:
         )
 
         assert await _status_on(summary_repo, today) == SummaryStatus.GENERATED
+
+
+@pytest.mark.integration
+class TestAListSurfacedByItsJournal:
+    """A packing list for a trip this week is on today's briefing, undated."""
+
+    @pytest.fixture
+    async def trip(self, journal_repository: SqlJournalRepository) -> int:
+        return await create_journal(
+            journal_repository, title="Hut trip", days_offset=3, user_id=USER_ID
+        )
+
+    @pytest.fixture
+    async def packing(self, async_connection: AsyncConnection, trip: int) -> int:
+        """The trip's list, holding one undated task."""
+        task_list = await seed_task_list(
+            async_connection, "Packing", user_id=USER_ID, associated_journal_id=trip
+        )
+        assert task_list.id is not None
+        await create_list_task(
+            async_connection, task_list_id=task_list.id, user_id=USER_ID
+        )
+        return task_list.id
+
+    @pytest.mark.asyncio
+    async def test_associating_and_unlinking_mark_only_the_owners_today(
+        self,
+        trip: int,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        """Yesterday's summary and another user's today stay as they are."""
+        today = _today()
+        yesterday = today - timedelta(days=1)
+        list_id = await seed_task_list_id(async_connection, user_id=USER_ID)
+        await create_list_task(async_connection, task_list_id=list_id, user_id=USER_ID)
+        await _seed_generated_summary(summary_repo, yesterday)
+        await _seed_generated_summary(summary_repo, today, OTHER_USER_ID)
+
+        for association in (trip, None):
+            await _seed_generated_summary(summary_repo, today)
+
+            await build_task_list_service(async_connection).update_task_list(
+                user_id=USER_ID,
+                task_list_id=list_id,
+                patch=TaskListPatch(associated_journal_id=association),
+                transaction=async_connection,
+            )
+            await _relay_and_invalidate(
+                stream_client, test_stream_name, async_connection, "test-association"
+            )
+
+            assert await _status_on(summary_repo, today) == SummaryStatus.PENDING
+
+        assert await _status_on(summary_repo, yesterday) == SummaryStatus.GENERATED
+        assert (
+            await _status_on(summary_repo, today, OTHER_USER_ID)
+            == SummaryStatus.GENERATED
+        )
+
+    @pytest.mark.asyncio
+    async def test_ticking_off_an_undated_task_marks_today(
+        self,
+        packing: int,
+        task_service: TaskService,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        task_id = await create_list_task(
+            async_connection, task_list_id=packing, position=1, user_id=USER_ID
+        )
+        await _seed_generated_summary(summary_repo, _today())
+
+        await task_service.update_task(
+            user_id=USER_ID,
+            task_id=task_id,
+            status=TaskStatus.DONE,
+            transaction=async_connection,
+        )
+        await _relay_and_invalidate(
+            stream_client, test_stream_name, async_connection, "test-tick"
+        )
+
+        assert await _status_on(summary_repo, _today()) == SummaryStatus.PENDING
+
+    @pytest.mark.asyncio
+    async def test_archiving_and_unarchiving_mark_today(
+        self,
+        packing: int,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        list_service = build_task_list_service(async_connection)
+
+        for change in (
+            list_service.archive_task_list,
+            list_service.unarchive_task_list,
+        ):
+            await _seed_generated_summary(summary_repo, _today())
+
+            await change(
+                user_id=USER_ID, task_list_id=packing, transaction=async_connection
+            )
+            await _relay_and_invalidate(
+                stream_client, test_stream_name, async_connection, "test-archive-list"
+            )
+
+            assert await _status_on(summary_repo, _today()) == SummaryStatus.PENDING
+
+    @pytest.mark.usefixtures("packing")
+    @pytest.mark.asyncio
+    async def test_deleting_the_journal_marks_today(
+        self,
+        trip: int,
+        summary_repo: SqlJournalDailySummaryRepository,
+        async_connection: AsyncConnection,
+        stream_client: StreamClient,
+        test_stream_name: str,
+    ) -> None:
+        """The list survives, unassociated, and leaves the briefing."""
+        await _seed_generated_summary(summary_repo, _today())
+
+        await build_journal_service(async_connection).delete_journal(
+            trip, async_connection, changed_by="ui", source=Provenance.UI
+        )
+        await _relay_and_invalidate(
+            stream_client, test_stream_name, async_connection, "test-delete-trip"
+        )
+
+        assert await _status_on(summary_repo, _today()) == SummaryStatus.PENDING
 
 
 @pytest.mark.integration
