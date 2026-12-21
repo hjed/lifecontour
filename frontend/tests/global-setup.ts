@@ -203,7 +203,9 @@ function hasExpectedBackendConfig(
 
     return (
       result.includes(`FRONTEND_URL=${frontendUrl}`) &&
-      result.includes(`WEBHOOK_BASE_URL=${BACKEND_TEST_URL}`)
+      result.includes(`WEBHOOK_BASE_URL=${BACKEND_TEST_URL}`) &&
+      result.includes('ENABLE_TEST_INTEGRATION_SEEDING=true') &&
+      /^GOOGLE_ENCRYPTION_KEY=.+$/m.test(result)
     );
   } catch {
     return false;
