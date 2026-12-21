@@ -169,34 +169,35 @@ export async function disconnectImmich(page: Page): Promise<void> {
 }
 
 /**
- * Run a Google contacts sync to completion, fail on a sync error, and wait
- * until the backend has applied every contact change the sync pulled.
+ * Wait for a sync job to complete with ``expectedError`` as its message, then
+ * for the backend to apply what it pulled: inbound contacts land after the job
+ * reports done.
  */
-/**
- * Wait for a sync job to complete without error, then for the backend to
- * apply what it pulled: inbound contacts land after the job reports done.
- */
-async function awaitSyncApplied(page: Page, jobId: string): Promise<void> {
-  let errorMessage: string | null | undefined;
+async function awaitSyncApplied(
+  page: Page,
+  jobId: string,
+  expectedError: string | null
+): Promise<void> {
+  let errorMessage: string | null = null;
   await expect
     .poll(
       async () => {
         const job = await ok<{
           data: {
-            attributes: { status: string; error_message?: string | null };
+            attributes: { status: string; errorMessage: string | null };
           };
         }>(
           await page.request.get(
             `/api/integrations/google/contacts/sync/${jobId}`
           )
         );
-        errorMessage = job.data.attributes.error_message;
+        errorMessage = job.data.attributes.errorMessage;
         return job.data.attributes.status;
       },
       { timeout: 30_000 }
     )
     .toBe('completed');
-  expect(errorMessage ?? null).toBeNull();
+  expect(errorMessage).toBe(expectedError);
   await waitForInboundApplied(page);
 }
 
@@ -211,10 +212,19 @@ async function startSync(
   return started.data.id;
 }
 
-export async function runGoogleSync(page: Page): Promise<void> {
+/**
+ * Run a Google contacts sync to completion, and wait until the backend has
+ * applied every contact change it pulled. Fails on a sync error, or on any but
+ * ``expectedError`` when the sync should leave something behind.
+ */
+export async function runGoogleSync(
+  page: Page,
+  expectedError: string | null = null
+): Promise<void> {
   await awaitSyncApplied(
     page,
-    await startSync(page, '/api/integrations/google/contacts/sync', 'smart')
+    await startSync(page, '/api/integrations/google/contacts/sync', 'smart'),
+    expectedError
   );
 }
 
