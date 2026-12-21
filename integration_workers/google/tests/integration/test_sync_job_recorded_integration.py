@@ -200,10 +200,8 @@ class TestCalendarSyncIsRecorded:
         assert job.started_at is not None
         assert job.completed_at is not None
 
-    async def test_a_calendar_that_failed_is_reported(
-        self, db_session: AsyncSession, client: AsyncMock
-    ) -> None:
-        await db_session.execute(
+    async def _synced_calendar(self, session: AsyncSession) -> None:
+        await session.execute(
             text("""
                 INSERT INTO calendars (id, user_id, name, color, created_at,
                                        updated_at, google_calendar_id,
@@ -213,6 +211,32 @@ class TestCalendarSyncIsRecorded:
             """),
             {"user_id": _OWNER},
         )
+
+    async def test_a_sync_cancelled_while_running_stays_cancelled(
+        self, db_session: AsyncSession, client: AsyncMock
+    ) -> None:
+        await self._synced_calendar(db_session)
+
+        async def cancel(*_: Any, **__: Any) -> None:
+            await SyncJobRepository(await db_session.connection()).update_status(
+                job_id=_JOB, status="cancelled"
+            )
+            await db_session.commit()
+
+        sync_calendar = AsyncMock()
+        with (
+            patch("worker._refresh_calendar_access_roles", cancel),
+            patch("worker._sync_calendar_inbound", sync_calendar),
+        ):
+            job = await self._sync(db_session, client)
+
+        assert job.status == "cancelled"
+        sync_calendar.assert_not_called()
+
+    async def test_a_calendar_that_failed_is_reported(
+        self, db_session: AsyncSession, client: AsyncMock
+    ) -> None:
+        await self._synced_calendar(db_session)
         with (
             patch("worker._refresh_calendar_access_roles"),
             patch("worker._sync_calendar_inbound", side_effect=RuntimeError("gone")),
