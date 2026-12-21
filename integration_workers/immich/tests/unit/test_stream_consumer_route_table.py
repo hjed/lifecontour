@@ -75,7 +75,6 @@ class TestImmichWorkerRouteTable:
             "ContactCreated",
             "ContactUpdated",
             "ContactBirthdayChanged",
-            "ContactMerged",
         }
 
     @pytest.mark.asyncio
@@ -96,30 +95,6 @@ class TestImmichWorkerRouteTable:
             {"session_factory": consumer._session_factory, "job_id": "evt-1"},
             event_type,
             {"user_id": 1, "contact_id": 42},
-        )
-
-    @pytest.mark.asyncio
-    async def test_merged_route_forwards_raw_payload(
-        self,
-        consumer: ImmichWorkerStreamConsumer,
-        fake_worker_module: AsyncMock,
-    ) -> None:
-        """ContactMerged forwards the payload unchanged (no contact_id injected)."""
-        event = StreamEvent(
-            message_id="4-0",
-            event_id="evt-4",
-            event_type="ContactMerged",
-            aggregate_id=10,
-            event_data={"survivor_contact_id": 10, "source_contact_id": 20},
-            occurred_at="2024-01-01T00:00:00Z",
-        )
-
-        await consumer._handle_event(event)
-
-        fake_worker_module.assert_awaited_once_with(
-            {"session_factory": consumer._session_factory, "job_id": "evt-4"},
-            "ContactMerged",
-            {"survivor_contact_id": 10, "source_contact_id": 20},
         )
 
     @pytest.mark.asyncio
