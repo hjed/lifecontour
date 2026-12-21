@@ -25,6 +25,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from core_shared.contact_identity import ContactIdentityResolver, PrimaryLink
 from core_shared.repositories.merged_alias_repository import (
     ExternalRecord,
     MergedAliasRepository,
@@ -209,9 +210,10 @@ class TestContactOutboxEmission:
         assert result.linked == 1
 
         # The external reference was created for the matched contact.
-        ref = await sync_service._find_external_reference(person_id)
-        assert ref is not None
-        assert ref.internal_entity_id == contact_id
+        owner = await ContactIdentityResolver(async_connection).resolve(
+            user_id=USER_ID, integration_source="immich", external_id=person_id
+        )
+        assert owner == PrimaryLink(contact_id)
 
         rows = await _fetch_outbox_rows(async_connection, "contact.updated", person_id)
         assert len(rows) == 1

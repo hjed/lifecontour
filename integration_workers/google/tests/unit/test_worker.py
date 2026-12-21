@@ -345,7 +345,7 @@ class TestGoogleWorker:
                 "worker.OutboxEvent.create_contact_sync_event", return_value=MagicMock()
             ),
             patch(
-                "worker._find_existing_external_ids",
+                "worker._find_known_external_ids",
                 new_callable=AsyncMock,
                 return_value=set(),
             ),
@@ -401,7 +401,7 @@ class TestGoogleWorker:
             patch("worker._save_sync_token", new_callable=AsyncMock),
             patch("worker.OutboxEvent.create_contact_sync_event", mock_create_event),
             patch(
-                "worker._find_existing_external_ids",
+                "worker._find_known_external_ids",
                 new_callable=AsyncMock,
                 return_value=set(),
             ),
@@ -455,7 +455,7 @@ class TestGoogleWorker:
             patch("worker._save_sync_token", new_callable=AsyncMock),
             patch("worker.OutboxEvent.create_contact_sync_event", mock_create_event),
             patch(
-                "worker._find_existing_external_ids",
+                "worker._find_known_external_ids",
                 new_callable=AsyncMock,
                 return_value={"people/existing1"},
             ),
@@ -520,7 +520,7 @@ class TestGoogleWorker:
             patch("worker._save_sync_token", new_callable=AsyncMock),
             patch("worker.OutboxEvent.create_contact_sync_event", mock_create_event),
             patch(
-                "worker._find_existing_external_ids",
+                "worker._find_known_external_ids",
                 new_callable=AsyncMock,
                 return_value={"people/existing1"},
             ),
@@ -663,7 +663,7 @@ class TestGoogleWorker:
             patch("worker._save_sync_token", new_callable=AsyncMock),
             patch("worker.OutboxEvent.create_contact_sync_event", mock_create_event),
             patch(
-                "worker._find_existing_external_ids",
+                "worker._find_known_external_ids",
                 new_callable=AsyncMock,
                 return_value=set(),
             ),

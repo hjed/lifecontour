@@ -1,7 +1,7 @@
 """
 Integration tests for ImmichSyncService integration-link DB operations.
 
-These exercise the raw SQL in ``_find_external_reference`` and
+These exercise who a synced person resolves to and the raw SQL in
 ``_upsert_sync_metadata`` against a real PostgreSQL database via asyncpg.
 
 Since ITER15-001 the worker writes the canonical link to ``sync_metadata`` only
@@ -14,6 +14,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from core_shared.repositories import ContactMergedAliasRepository, ContactRecord
 from core_shared.testing.seeding import seed_contact
 from sqlalchemy import text
 
@@ -37,35 +38,6 @@ def sync_service(async_connection: Any) -> ImmichSyncService:
         user_id="test-user-immich",
         integration_source="immich",
     )
-
-
-class TestExternalReferenceDbOperations:
-    """Real-database tests for the integration-link SQL."""
-
-    @pytest.mark.asyncio
-    async def test_find_external_reference_reads_sync_metadata(
-        self,
-        sync_service: ImmichSyncService,
-    ) -> None:
-        """The link lookup resolves from the canonical sync_metadata store.
-
-        It is absent before the link exists and is found once the
-        ``sync_metadata`` link is written (no ``external_references`` row needed).
-        """
-        contact_id = 555
-        person_id = "11111111-2222-3333-4444-555555555555"
-
-        assert await sync_service._find_external_reference(person_id) is None
-
-        await sync_service._upsert_sync_metadata(
-            external_id=person_id,
-            internal_id=contact_id,
-            version_hash="vh-find",
-        )
-
-        found = await sync_service._find_external_reference(person_id)
-        assert found is not None
-        assert found.internal_entity_id == contact_id
 
 
 class TestCreateVsUpdateReadsSyncMetadata:
@@ -266,7 +238,11 @@ class TestLookupsAreTheSyncingUsers:
             async_connection, integration_source="immich", external_id="person-x"
         )
 
-        assert await sync_service._find_external_reference("person-x") is None
+        outcome = await sync_service.sync_people_batch(
+            [ImmichPerson(id="person-x", name="Nobody Yet").model_dump()]
+        )
+
+        assert (outcome.created, outcome.updated) == (1, 0)
         assert await sync_service._find_sync_metadata("person-x") is None
 
     @pytest.mark.asyncio
@@ -278,3 +254,62 @@ class TestLookupsAreTheSyncingUsers:
         )
 
         assert await sync_service._find_album_sync_metadata("album-x") is None
+
+
+MERGED_AWAY_ID = 919_191
+
+
+class TestAMergedAwayPersonNeverMakesAContact:
+    """A merge survives the next sync however the two people are spelled.
+
+    The person's name does not match the contact that absorbed it, so name
+    matching would call it new. The link or alias must answer first.
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("linked", [True, False], ids=["secondary", "alias-only"])
+    async def test_it_updates_the_absorbing_contact(
+        self, sync_service: ImmichSyncService, async_connection: Any, linked: bool
+    ) -> None:
+        contact_id = await seed_contact(
+            async_connection,
+            first_name="Cat",
+            last_name="Sousa",
+            user_id=CONTACT_OWNER,
+        )
+        await ContactMergedAliasRepository(async_connection).record_aliases(
+            contact_id=contact_id,
+            merged_contact_id=MERGED_AWAY_ID,
+            user_id=CONTACT_OWNER,
+            records=[ContactRecord("immich", "person-merged")],
+        )
+        await sync_service._upsert_sync_metadata(
+            external_id="person-own", internal_id=contact_id, version_hash="vh"
+        )
+        if linked:
+            await sync_service._upsert_sync_metadata(
+                external_id="person-merged", internal_id=contact_id, version_hash="vh"
+            )
+            await async_connection.execute(
+                text(
+                    "UPDATE sync_metadata SET merged_from_contact_id = :merged "
+                    "WHERE external_id = 'person-merged'"
+                ),
+                {"merged": MERGED_AWAY_ID},
+            )
+
+        outcome = await sync_service.sync_people_batch(
+            [ImmichPerson(id="person-merged", name="Caterina  De Sousa").model_dump()]
+        )
+
+        assert outcome.errors == 0, outcome.error_details
+        assert (outcome.created, outcome.linked, outcome.updated) == (0, 0, 1)
+        events = (
+            await async_connection.execute(
+                text(
+                    "SELECT event_type FROM outbox_events "
+                    "WHERE event_data::text LIKE '%person-merged%'"
+                )
+            )
+        ).fetchall()
+        assert [event.event_type for event in events] == ["contact.updated"]

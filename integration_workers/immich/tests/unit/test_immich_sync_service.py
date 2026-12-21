@@ -81,6 +81,15 @@ def _make_fetchone_result(**kwargs: object) -> MagicMock:
     return result
 
 
+def _make_primary_link(person_id: str, *, contact_id: int) -> MagicMock:
+    """Create a mock execute result naming the person's linked contact."""
+    result = MagicMock()
+    result.fetchall.return_value = [
+        MagicMock(external_id=person_id, contact_id=contact_id, ownership="primary")
+    ]
+    return result
+
+
 def _make_fetchone_none() -> MagicMock:
     """Create a mock execute result where fetchone() returns None."""
     result = MagicMock()
@@ -343,11 +352,11 @@ class TestSyncPeopleFlow:
         version_hash = service.calculate_version_hash(person)
 
         # Call sequence for "already linked, unchanged":
-        # 1. _find_external_reference -> found
+        # 1. resolve the owner -> found
         # 2. _find_sync_metadata -> same hash
         mock_connection.execute = AsyncMock(
             side_effect=[
-                _make_fetchone_result(id=1, internal_entity_id=42),  # ext ref
+                _make_primary_link("p1", contact_id=42),
                 _make_fetchone_result(
                     version_hash=version_hash, reference_data=None
                 ),  # sync meta
@@ -369,7 +378,7 @@ class TestSyncPeopleFlow:
         person = _make_person("p1", "John Smith")
 
         # Call sequence for "already linked, version changed":
-        # 1. _find_external_reference -> found (contact_id=42)
+        # 1. resolve the owner -> found (contact_id=42)
         # 2. _find_sync_metadata -> stale hash
         # 3. _emit_outbox_event -> INSERT into outbox_events
         # 4. _upsert_sync_metadata -> upsert
@@ -377,7 +386,7 @@ class TestSyncPeopleFlow:
 
         mock_connection.execute = AsyncMock(
             side_effect=[
-                _make_fetchone_result(id=1, internal_entity_id=42),  # ext ref
+                _make_primary_link("p1", contact_id=42),
                 _make_fetchone_result(
                     version_hash="old-stale-hash", reference_data=None
                 ),  # sync meta
@@ -416,7 +425,7 @@ class TestSyncPeopleFlow:
         generic_result = MagicMock()
 
         # Call sequence for "auto-link":
-        # 1. _find_external_reference -> not found (reads sync_metadata)
+        # 1. resolve the owner -> not found (reads sync_metadata)
         # 2. _upsert_sync_metadata -> upsert (the canonical link)
         # 3. _emit_outbox_event -> INSERT into outbox_events
         mock_connection.execute = AsyncMock(
@@ -477,7 +486,7 @@ class TestSyncPeopleFlow:
         generic_result = MagicMock()
         mock_connection.execute = AsyncMock(
             side_effect=[
-                _make_fetchone_none(),  # _find_external_reference -> not found
+                _make_fetchone_none(),  # resolve the owner -> not found
                 generic_result,  # _upsert_sync_metadata -> INSERT/upsert
                 generic_result,  # _emit_outbox_event -> INSERT outbox_events
             ]
@@ -522,7 +531,7 @@ class TestSyncPeopleFlow:
         ]
 
         # Call sequence for "conflict":
-        # 1. _find_external_reference -> not found
+        # 1. resolve the owner -> not found
         # 2. _create_pending_entity_mapping -> INSERT
         mock_connection.execute = AsyncMock(
             side_effect=[
@@ -554,7 +563,7 @@ class TestSyncPeopleFlow:
         generic_result = MagicMock()
 
         # Call sequence for "create":
-        # 1. _find_external_reference -> not found
+        # 1. resolve the owner -> not found
         # 2. _emit_outbox_event -> INSERT into outbox_events
         mock_connection.execute = AsyncMock(
             side_effect=[
@@ -609,7 +618,7 @@ class TestSyncPeopleFlow:
         # Person 2: clean "create" flow (find -> none, outbox insert).
         mock_connection.execute = AsyncMock(
             side_effect=[
-                RuntimeError("boom"),  # person 1 _find_external_reference
+                RuntimeError("boom"),  # person 1 resolve the owner
                 _make_fetchone_none(),  # person 2 ext ref not found
                 generic_result,  # person 2 outbox event insert
             ]
@@ -706,7 +715,7 @@ class TestPhotoUrlSync:
 
         mock_connection.execute = AsyncMock(
             side_effect=[
-                _make_fetchone_result(id=1, internal_entity_id=42),  # ext ref
+                _make_primary_link("p1", contact_id=42),
                 _make_fetchone_result(
                     version_hash="old-stale-hash", reference_data=None
                 ),  # sync meta

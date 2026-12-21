@@ -24,6 +24,11 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
+from core_shared.contact_identity import (
+    Aliased,
+    ContactIdentityResolver,
+    Unknown,
+)
 from core_shared.contact_name_matcher import ContactNameMatcher
 from core_shared.immich_album_hash import compute_album_version_hash
 from core_shared.models.contacts.entities import Contact, ImportantDate
@@ -150,6 +155,7 @@ class ImmichSyncService:
         self._user_id = user_id
         self._integration_source = integration_source
         self._server_url = server_url
+        self._identity_resolver = ContactIdentityResolver(connection)
         self._contacts_cache: list[Contact] | None = None
 
     # -- Public API -------------------------------------------------------
@@ -670,10 +676,28 @@ class ImmichSyncService:
 
         version_hash = self.calculate_version_hash(person)
 
-        # 1. Check for existing ExternalReference
-        existing_ref = await self._find_external_reference(person.id)
+        # 1. A contact that already answers for the person is updated, whatever
+        # the person is now called: names are only matched for unknown people.
+        owner = await self._identity_resolver.resolve(
+            user_id=self._user_id,
+            integration_source=self._integration_source,
+            external_id=person.id,
+        )
 
-        if existing_ref:
+        if isinstance(owner, Aliased):
+            # A merge absorbed the person and its link is gone. Without a link
+            # there is no avatar to serve, and no version to compare.
+            await self._emit_outbox_event(
+                sync_type="updated",
+                external_id=person.id,
+                contact_data=self._build_contact_data(person, contact_id=None),
+                version_hash=version_hash,
+                synced_entries=pulled_base(person, recorded=None, kind=PullKind.LINKED),
+            )
+            result.updated += 1
+            return
+
+        if not isinstance(owner, Unknown):
             # Person is already linked — check if update needed
             existing_meta = await self._find_sync_metadata(person.id)
             if (
@@ -686,9 +710,7 @@ class ImmichSyncService:
 
             # Version changed, or a push left Immich's copy for this pull to
             # import — emit contact.updated outbox event
-            contact_data = self._build_contact_data(
-                person, existing_ref.internal_entity_id
-            )
+            contact_data = self._build_contact_data(person, owner.contact_id)
             await self._emit_outbox_event(
                 sync_type="updated",
                 external_id=person.id,
@@ -905,39 +927,6 @@ class ImmichSyncService:
         return event_id
 
     # -- Database operations (integration-specific) -----------------------
-
-    async def _find_external_reference(self, person_id: str) -> Any | None:
-        """Look up the syncing user's person→contact link from the canonical store.
-
-        Reads ``sync_metadata`` (the consolidated link store, ITER15-001) and
-        aliases ``internal_id`` to ``internal_entity_id`` so callers that read
-        ``row.internal_entity_id`` are unchanged.
-        """
-        # ``internal_id`` is nullable; a row without one is not a usable contact
-        # link, so exclude it (callers treat any returned row as an existing link).
-        query = text("""
-            SELECT id, internal_id AS internal_entity_id
-            FROM sync_metadata
-            WHERE user_id = :user_id
-              AND integration_source = :integration_source
-              AND internal_entity_type = :internal_entity_type
-              AND external_entity_type = :external_entity_type
-              AND external_id = :external_id
-              AND internal_id IS NOT NULL
-            ORDER BY id DESC
-            LIMIT 1
-        """)
-        result = await self._conn.execute(
-            query,
-            {
-                "user_id": self._user_id,
-                "integration_source": self._integration_source,
-                "internal_entity_type": self._INTERNAL_ENTITY_TYPE,
-                "external_entity_type": self._EXTERNAL_ENTITY_TYPE,
-                "external_id": person_id,
-            },
-        )
-        return result.fetchone()
 
     async def _find_sync_metadata(self, external_id: str) -> Any | None:
         """Look up the syncing user's SyncMetadata by external ID.
