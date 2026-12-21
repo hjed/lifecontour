@@ -957,6 +957,15 @@ month and year steps need the domain's
   a task's copies.
 - **Owner scoping** is in the services and repositories: both foreign keys are single-column, as for
   `task_list_id`.
+- **A copy is inserted in its original's place**, not at the bottom.
+  `SqlTaskRepository.insert_recurring_copy` selects the list and position from the original's own
+  row, which is also its owner check. The two rows share a position, which `(position, id)` allows,
+  and the original is closed. It takes no exclusive list lock: the completion already holds the list
+  `FOR SHARE`, and upgrading would deadlock two completions on one list.
+- **So a list delete can miss a copy.** One that was waiting for the completed task releases the
+  tasks it could see, and the `RESTRICT` foreign key then refuses the list (`23001`, or `23503`
+  before PostgreSQL 18). `SqlTaskListRepository.delete` answers `TaskListBusyError`, the retryable
+  409 it gives for any other holder, and the whole delete rolls back.
 - The downgrade refuses while any task recurs or records its original.
 
 ### Photo Integration (Iteration 4)

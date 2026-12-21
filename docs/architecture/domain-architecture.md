@@ -357,7 +357,8 @@ the *creating* journal where it arose and the *due* journal where it matters.
   publishes `changed_fields = {"contact:{id}": (None, id)}` and unlinking publishes the pair the
   other way round; a create announces the people it linked as `contact_ids` on `TaskCreated`, and
   the flag and icon it set as `flagged` and `icon` (no default on either, so a create cannot omit
-  them). The
+  them). `TaskCreated` also carries `recurrence` and `recurrence_of_task_id`, required for the same
+  reason. The
   direction is positional and nothing else carries it, because `_rows_from_changed_fields` reads
   `change[0]` as the old value and never looks at the key. The key names the **contact**, following
   the collection prefixes `journal_write_service` uses for nested rows (`plan:doc`,
@@ -1284,6 +1285,35 @@ list-task date rules share.
 
 The interval count has no upper bound in the value object; the surface that sets it bounds it so
 `after(today)` stays inside `date.max`.
+
+### Completing a recurring task
+
+Completion is the only trigger. `TaskService.update_task` is the one method that can mark a task
+done, so the list page, the dashboard, the journal page, REST and MCP `set_task_status` all recur
+alike. When a task **enters** *done*, the same unit of work:
+
+1. saves it and publishes its `TaskUpdated`; it keeps its recurrence setting;
+2. asks `next_recurring_copy(completed, completed_on)` (`core_shared/models/tasks/recurring_copy.py`)
+   for the copy: text, flag, icon and setting kept; creating journal, old date and id left behind;
+   undated in *no date* mode, `interval.after(completed_on)` in *interval* mode, where
+   `completed_on` is today in the user's timezone. *Series* mode makes no copy yet;
+3. stores it with `TaskRepository.insert_recurring_copy`, in its original's list and position (see
+   [Database Design](database-design.md#recurring-tasks-iter21-006));
+4. links the original's contacts, in ascending id — the order a contact merge locks them in — and
+   publishes the copy's `TaskCreated` with the caller's provenance.
+
+Resending *done*, alone or beside another edit, makes no second copy. **Cancelling ends the
+recurrence**: the setting is cleared and named in the same `TaskUpdated` as
+`recurrence: (value, None)`.
+
+Events carry a setting as one string (`recurrence_event_value`): `no_date`, `interval:2:week` or
+`series:{uuid}`, because history keeps each side of a change as text. The copy's `TaskCreated` is
+the lasting record of the chain: `recurrence_of_task_id` on the row is nulled when the original is
+deleted.
+
+The daily summary needs no rule of its own: the copy's `TaskCreated` marks today stale when it is
+due within the briefing's week, as any create does. An undated copy, or one due later, is on no
+briefing.
 
 ### A list's tasks
 

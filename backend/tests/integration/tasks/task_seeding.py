@@ -118,8 +118,8 @@ _INSERT_INTERMEDIATE = text("""
     VALUES (:task_id, :journal_id)
 """)
 _INSERT_CONTACT_LINK = text("""
-    INSERT INTO task_contacts (task_id, contact_id)
-    VALUES (:task_id, :contact_id)
+    INSERT INTO task_contacts (task_id, contact_id, created_at)
+    VALUES (:task_id, :contact_id, COALESCE(:linked_at, now()))
 """)
 _INSERT_CALENDAR = text("""
     INSERT INTO calendars (user_id, name, color)
@@ -282,7 +282,13 @@ async def link_intermediate_journal(
     )
 
 
-async def link_contact(conn: AsyncConnection, *, task_id: int, contact_id: int) -> None:
+async def link_contact(
+    conn: AsyncConnection,
+    *,
+    task_id: int,
+    contact_id: int,
+    linked_at: datetime | None = None,
+) -> None:
     """Link a contact to a task by inserting the row directly.
 
     Used to establish a *starting position* — a task that already has a link —
@@ -290,7 +296,8 @@ async def link_contact(conn: AsyncConnection, *, task_id: int, contact_id: int) 
     arrangement part of what is being asserted.
     """
     await conn.execute(
-        _INSERT_CONTACT_LINK, {"task_id": task_id, "contact_id": contact_id}
+        _INSERT_CONTACT_LINK,
+        {"task_id": task_id, "contact_id": contact_id, "linked_at": linked_at},
     )
 
 

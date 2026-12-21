@@ -1,0 +1,383 @@
+"""Integration tests: completing a recurring task makes its next copy.
+
+Driven through ``TaskService`` against real PostgreSQL. What the copy keeps and
+how it is dated is the domain rule's (``test_recurring_copy.py``); these prove
+that a completion stores it, links its people and announces it, that nothing
+else makes one, and that a failure leaves the task open.
+
+Nothing in the product can set a recurrence yet, so every test seeds it.
+"""
+
+from datetime import UTC, date, datetime, timedelta
+from unittest.mock import AsyncMock
+
+import pytest
+from core_shared.models.history import Provenance
+from core_shared.models.tasks import (
+    IntervalRecurrence,
+    NoDateRecurrence,
+    RecurrenceInterval,
+    RecurrenceIntervalUnit,
+    Task,
+    TaskIcon,
+    TaskListArchivedError,
+    TaskRecurrence,
+    TaskStatus,
+)
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from app.core.contacts.adapters.sql.contact_repository import SqlContactRepository
+from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
+from app.core.journal.services.daily_summary_invalidation_service import (
+    DailySummaryInvalidationService,
+)
+from app.core.journal.services.daily_summary_repository import (
+    JournalDailySummaryRepository,
+)
+from app.core.settings.adapters.sql.user_settings_repository import (
+    SqlUserSettingsRepository,
+)
+from app.core.settings.models import UserSettings
+from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
+from app.core.tasks.services.task_service import TaskService
+from app.infrastructure.unit_of_work import unit_of_work
+from tests.integration.concurrency_helpers import bounded
+from tests.integration.tasks.task_seeding import (
+    USER_ID,
+    committed_task_list,
+    create_contact,
+    create_journal,
+    create_list_task,
+    intermediate_journal_ids,
+    link_contact,
+    link_intermediate_journal,
+    linked_contact_ids,
+    seed_task_list_id,
+    service_on,
+    stored_status,
+    task_events,
+)
+
+pytestmark = pytest.mark.integration
+
+
+def _every(count: int, unit: RecurrenceIntervalUnit) -> IntervalRecurrence:
+    return IntervalRecurrence(interval=RecurrenceInterval(count=count, unit=unit))
+
+
+EVERY_DAY = _every(1, RecurrenceIntervalUnit.DAY)
+
+
+async def _seed_recurring(
+    conn: AsyncConnection,
+    recurrence: TaskRecurrence | None = EVERY_DAY,
+    *,
+    status: TaskStatus = TaskStatus.NOT_DONE,
+) -> tuple[int, int]:
+    """A task on a list of its own; ``(task_list_id, task_id)``."""
+    list_id = await seed_task_list_id(conn)
+    task_id = await create_list_task(
+        conn, task_list_id=list_id, recurrence=recurrence, status=status
+    )
+    return list_id, task_id
+
+
+async def _set_status(
+    service: TaskService, conn: AsyncConnection, task_id: int, status: TaskStatus
+) -> Task:
+    return await service.set_status(
+        user_id=USER_ID, task_id=task_id, status=status, transaction=conn
+    )
+
+
+async def _open_tasks(conn: AsyncConnection, list_id: int) -> list[Task]:
+    return await SqlTaskRepository(conn).find_open_tasks_on_list(list_id, USER_ID)
+
+
+class TestCompletingMakesTheNextCopy:
+    async def test_the_copy_inherits_the_edited_task_and_its_people(
+        self,
+        service: TaskService,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """A reword in the same call is what the copy says; journals stay behind."""
+        list_id = await seed_task_list_id(async_connection)
+        creating_id = await create_journal(journal_repository, days_offset=-3)
+        mentioned_id = await create_journal(journal_repository, days_offset=-2)
+        above = await create_list_task(async_connection, task_list_id=list_id)
+        task_id = await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            position=1,
+            creating_journal_id=creating_id,
+            flagged=True,
+            icon=TaskIcon.STAR,
+            recurrence=NoDateRecurrence(),
+        )
+        below = await create_list_task(
+            async_connection, task_list_id=list_id, position=2
+        )
+        await link_intermediate_journal(
+            async_connection, task_id=task_id, journal_id=mentioned_id
+        )
+        people = [await create_contact(async_connection) for _ in range(2)]
+        for contact_id in reversed(people):
+            await link_contact(async_connection, task_id=task_id, contact_id=contact_id)
+
+        completed = await service.update_task(
+            user_id=USER_ID,
+            task_id=task_id,
+            text="water the ferns",
+            status=TaskStatus.DONE,
+            transaction=async_connection,
+        )
+
+        assert completed.id == task_id
+        assert completed.status is TaskStatus.DONE
+        assert completed.recurrence == NoDateRecurrence()
+        first, copy, last = await _open_tasks(async_connection, list_id)
+        assert (first.id, last.id) == (above, below)
+        assert copy.id is not None
+        assert copy == Task(
+            id=copy.id,
+            user_id=USER_ID,
+            text="water the ferns",
+            task_list_id=list_id,
+            position=1,
+            flagged=True,
+            icon=TaskIcon.STAR,
+            recurrence=NoDateRecurrence(),
+            recurrence_of_task_id=task_id,
+            created_at=copy.created_at,
+            updated_at=copy.updated_at,
+        )
+        assert sorted(await linked_contact_ids(async_connection, copy.id)) == people
+        assert await intermediate_journal_ids(async_connection, copy.id) == []
+
+    async def test_an_interval_counts_from_the_users_own_completion_day(
+        self,
+        service: TaskService,
+        async_connection: AsyncConnection,
+        user_settings_repository: SqlUserSettingsRepository,
+    ) -> None:
+        """14:00 UTC on the 20th is already the 21st in Sydney."""
+        await user_settings_repository.save(
+            UserSettings(user_id=USER_ID, timezone="Australia/Sydney")
+        )
+        list_id, task_id = await _seed_recurring(
+            async_connection, _every(2, RecurrenceIntervalUnit.WEEK)
+        )
+
+        await service.update_task(
+            user_id=USER_ID,
+            task_id=task_id,
+            status=TaskStatus.DONE,
+            transaction=async_connection,
+            now=datetime(2026, 11, 20, 14, 0, tzinfo=UTC),
+        )
+
+        (copy,) = await _open_tasks(async_connection, list_id)
+        assert copy.due_date == date(2026, 12, 5)
+
+    async def test_the_completion_then_the_copy_are_announced_as_the_callers(
+        self, service: TaskService, async_connection: AsyncConnection
+    ) -> None:
+        """Its people are linked lowest id first, whichever was named first: the
+        order a contact merge locks them in."""
+        list_id, task_id = await _seed_recurring(async_connection)
+        people = [await create_contact(async_connection) for _ in range(2)]
+        for day, contact_id in enumerate(reversed(people), start=1):
+            await link_contact(
+                async_connection,
+                task_id=task_id,
+                contact_id=contact_id,
+                linked_at=datetime(2026, 11, day, tzinfo=UTC),
+            )
+
+        await service.set_status(
+            user_id=USER_ID,
+            task_id=task_id,
+            status=TaskStatus.DONE,
+            transaction=async_connection,
+            source=Provenance.MCP,
+            changed_by="mcp",
+        )
+
+        (copy,) = await _open_tasks(async_connection, list_id)
+        updated, created = await task_events(async_connection)
+        assert (updated.event_type, updated.aggregate_id) == ("TaskUpdated", task_id)
+        assert updated.payload["changed_fields"] == {"status": ["not_done", "done"]}
+        assert (created.event_type, created.aggregate_id) == ("TaskCreated", copy.id)
+        assert created.payload["recurrence"] == "interval:1:day"
+        assert created.payload["recurrence_of_task_id"] == task_id
+        assert created.payload["contact_ids"] == people
+        assert created.payload["source"] == Provenance.MCP.value
+        assert created.payload["changed_by"] == "mcp"
+
+    async def test_the_copys_created_event_refreshes_todays_summary(
+        self,
+        service: TaskService,
+        async_connection: AsyncConnection,
+        task_repository: SqlTaskRepository,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """Due tomorrow, so it joins the week today's briefing covers."""
+        list_id, task_id = await _seed_recurring(async_connection)
+        await _set_status(service, async_connection, task_id, TaskStatus.DONE)
+        (copy,) = await _open_tasks(async_connection, list_id)
+        (created,) = await task_events(async_connection, task_id=copy.id)
+        summaries = AsyncMock(spec=JournalDailySummaryRepository)
+
+        await DailySummaryInvalidationService(
+            journal_repo=journal_repository,
+            date_resolver=service.date_resolver,
+            summary_repo=summaries,
+            task_repo=task_repository,
+            contact_repo=SqlContactRepository(async_connection),
+        ).invalidate_for_event(created.event_type, created.payload)
+
+        assert copy.due_date is not None
+        today = copy.due_date - timedelta(days=1)
+        summaries.invalidate_for_range.assert_awaited_once_with(USER_ID, today, today)
+
+
+class TestNothingElseMakesACopy:
+    @pytest.mark.parametrize("text", [None, "reworded after the fact"])
+    async def test_a_task_already_done_does_not_recur_again(
+        self, service: TaskService, async_connection: AsyncConnection, text: str | None
+    ) -> None:
+        """Resending the status writes nothing alone, and an edit beside a text."""
+        list_id, task_id = await _seed_recurring(
+            async_connection, status=TaskStatus.DONE
+        )
+
+        await service.update_task(
+            user_id=USER_ID,
+            task_id=task_id,
+            text=text,
+            status=TaskStatus.DONE,
+            transaction=async_connection,
+        )
+
+        assert await _open_tasks(async_connection, list_id) == []
+
+    async def test_a_task_that_does_not_recur_leaves_no_copy(
+        self, service: TaskService, async_connection: AsyncConnection
+    ) -> None:
+        list_id, task_id = await _seed_recurring(async_connection, None)
+
+        await _set_status(service, async_connection, task_id, TaskStatus.DONE)
+
+        assert await _open_tasks(async_connection, list_id) == []
+
+    @pytest.mark.parametrize("current", [TaskStatus.NOT_DONE, TaskStatus.DONE])
+    async def test_cancelling_ends_the_recurrence(
+        self,
+        service: TaskService,
+        async_connection: AsyncConnection,
+        current: TaskStatus,
+    ) -> None:
+        """One event says both, and a task completed afterwards stays the last."""
+        list_id, task_id = await _seed_recurring(async_connection, status=current)
+
+        cancelled = await _set_status(
+            service, async_connection, task_id, TaskStatus.CANCELLED
+        )
+
+        assert cancelled.recurrence is None
+        (event,) = await task_events(async_connection)
+        assert event.payload["changed_fields"] == {
+            "status": [current.value, "cancelled"],
+            "recurrence": ["interval:1:day", None],
+        }
+
+        await _set_status(service, async_connection, task_id, TaskStatus.DONE)
+        assert await _open_tasks(async_connection, list_id) == []
+
+    async def test_an_archived_lists_task_is_refused(
+        self, service: TaskService, async_connection: AsyncConnection
+    ) -> None:
+        list_id = await seed_task_list_id(async_connection, archived=True)
+        task_id = await create_list_task(
+            async_connection, task_list_id=list_id, recurrence=EVERY_DAY
+        )
+
+        with pytest.raises(TaskListArchivedError):
+            await _set_status(service, async_connection, task_id, TaskStatus.DONE)
+
+        (still_open,) = await _open_tasks(async_connection, list_id)
+        assert still_open.id == task_id
+
+
+class _ContactsCannotBeLinked(SqlTaskRepository):
+    """Fails after the copy's row is written."""
+
+    async def add_contacts(
+        self, task_id: int, contact_ids: list[int], user_id: str
+    ) -> list[int]:
+        raise RuntimeError("the link write failed")
+
+
+class TestTheCompletionAndItsCopyAreOneWrite:
+    async def test_a_failed_copy_leaves_the_task_open(
+        self,
+        async_connection: AsyncConnection,
+        user_settings_repository: SqlUserSettingsRepository,
+    ) -> None:
+        list_id, task_id = await _seed_recurring(async_connection)
+        await link_contact(
+            async_connection,
+            task_id=task_id,
+            contact_id=await create_contact(async_connection),
+        )
+        service = service_on(
+            async_connection, user_settings_repository, repo=_ContactsCannotBeLinked
+        )
+
+        with pytest.raises(RuntimeError, match="link write failed"):
+            await _set_status(service, async_connection, task_id, TaskStatus.DONE)
+
+        assert await stored_status(async_connection, task_id) == "not_done"
+        (only,) = await _open_tasks(async_connection, list_id)
+        assert only.id == task_id
+        assert await task_events(async_connection) == []
+
+    @pytest.mark.slow
+    async def test_two_completions_on_one_list_do_not_wait_for_each_other(
+        self, async_engine: AsyncEngine
+    ) -> None:
+        """Each holds the list shared, so a copy that locked it would deadlock."""
+        async with committed_task_list(async_engine) as (owner, list_id):
+            async with async_engine.begin() as setup:
+                first, second = [
+                    await create_list_task(
+                        setup,
+                        task_list_id=list_id,
+                        position=position,
+                        recurrence=EVERY_DAY,
+                        user_id=owner,
+                    )
+                    for position in range(2)
+                ]
+
+            async def complete(connection: AsyncConnection, task_id: int) -> None:
+                await service_on(
+                    connection, SqlUserSettingsRepository(connection)
+                ).set_status(
+                    user_id=owner,
+                    task_id=task_id,
+                    status=TaskStatus.DONE,
+                    transaction=connection,
+                )
+
+            async with async_engine.connect() as one, async_engine.connect() as two:
+                async with unit_of_work(one):
+                    await bounded(complete(one, first))
+                    await bounded(complete(two, second))
+
+            async with async_engine.connect() as check:
+                copies = await SqlTaskRepository(check).find_open_tasks_on_list(
+                    list_id, owner
+                )
+            assert [copy.recurrence_of_task_id for copy in copies] == [first, second]
