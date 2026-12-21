@@ -5601,17 +5601,62 @@ surface.
   `due().day` counts a due journal's first day as well as a due date.
 - *Phase 9:* pre-fill the interval from that field when recurrence is switched on.
 
-#### Phase 3: Completion creates the next copy
+#### Phase 3: Completion creates the next copy ✅ DONE
 
+**Status:** ✅ Done — two stacked PRs.
 **Prerequisites:** Phase 2.
-**Estimated diff:** ~160 production → **~1,200 tracked**
+**Estimated diff:** ~160 production → **~1,200 tracked** · **Actual:** ~290 production →
+**~1,395 tracked** (foundation ~535, behaviour ~860), docstrings and tests making up most of it.
 
 **Acceptance Criteria:**
 
-- [ ] No-date and interval modes; same list and position; inheritance; cancel ends it.
-- [ ] Proven through every completion entry point.
-- [ ] The copy's created event refreshes the summary.
-- [ ] Tests seed the recurrence setting directly: nothing can set it yet, so the behaviour is inert until Phase 8.
+- [x] No-date and interval modes; same list and position; inheritance; cancel ends it.
+- [x] Proven through every completion entry point.
+- [x] The copy's created event refreshes the summary.
+- [x] Tests seed the recurrence setting directly: nothing can set it yet, so the behaviour is inert until Phase 8.
+
+**Delivered:**
+- `next_recurring_copy(completed, completed_on)` in `core_shared`: what the copy keeps and how it is
+  dated. Series mode answers `None` until Phase 4.
+- `TaskRepository.insert_recurring_copy`: the original's list and position, read from its own row.
+- `TaskService.update_task` makes the copy when a task enters *done*, and clears the setting when it
+  is cancelled. It is the only path to *done*, so REST `PATCH /api/tasks/{id}` (list page, dashboard,
+  journal page) and MCP `set_task_status` both recur.
+- `TaskCreated` carries `recurrence` and `recurrence_of_task_id`; `recurrence_event_value` is the
+  setting's text form in events.
+- `TaskListRepository.delete` answers `TaskListBusyError` for a list that still holds a task.
+- The rules are in [Domain Architecture → Completing a recurring task](../architecture/domain-architecture.md#completing-a-recurring-task)
+  and [Database Design → Recurring tasks](../architecture/database-design.md#recurring-tasks-iter21-006).
+  No migration, endpoint, MCP tool or UI change.
+
+**Tests:** unit `test_recurring_copy.py`, `test_task_events.py`,
+`test_task_list_repository_delete.py`; integration
+`test_task_service_recurrence_integration.py` (both modes, inheritance, Sydney day boundary, resends,
+cancel, rollback, overlapping completions, summary refresh), `test_task_list_service_integration.py`
+(a list delete overlapping a completion), `test_task_repository_recurrence_integration.py`,
+`test_task_list_repository_integration.py`, `test_task_event_completeness_integration.py`,
+`api/test_task_recurrence_endpoints.py`, `mcp/test_task_recurrence_mcp.py`. No E2E: nothing in the UI
+can create a recurring task until Phase 9.
+
+**Decisions (recorded during implementation):**
+- **A separate insert**, not a flag on `save()`, whose exclusive list lock would deadlock two
+  completions on one list.
+- **The copy shares its original's position**; the original is closed, and `(position, id)` breaks the
+  tie if it is reopened.
+- **The trigger is entering *done***, so resending the status makes no second copy.
+- **Cancel clears the stored setting** and publishes it; a completed original keeps its own.
+- **The response is still the completed task**; the web client refetches its lists on a status change.
+- **An undated copy, or one due beyond the week, marks no summary stale**: it is on no briefing.
+
+**Notes for later phases:**
+- *Phase 4:* fill in the series branch of `next_recurring_copy`; the insert already writes
+  `due_journal_id`.
+- *Phase 5:* until undo lands, complete → reopen → complete makes a second copy, and a reopened
+  original ties with its copy's position.
+- *Phase 8:* reuse `recurrence_event_value` for the task-updated event. `set_task_status`'s
+  description must tell agents that completing a recurring task made a copy. Project
+  `recurrence_of_task_id` from `TaskCreated` into history **before this phase ships**, or the first
+  copies will have no chain to show in Phase 10.
 
 #### Phase 4: Next journal in a series
 

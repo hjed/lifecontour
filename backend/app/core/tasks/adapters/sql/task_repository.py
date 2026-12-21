@@ -1361,12 +1361,12 @@ class SqlTaskRepository(TaskRepository):
         speculative-insert locks in row order, which ``unnest`` takes from the
         array, so two transactions linking overlapping contact sets to the
         *same* task in opposite orders could deadlock. Unreachable today: the
-        only batched caller is ``TaskService.create_task``, whose task id was
-        assigned a statement earlier and so cannot be the subject of a
+        batched callers are the creates and a recurring task's copy, whose task
+        id was assigned a statement earlier and so cannot be the subject of a
         concurrent call, and the single-contact link surface sends one id.
         Sorting would close it and would also break the first-mention order
-        ``create_task`` promises, so the trade is left to whichever phase adds a
-        second batched caller.
+        ``create_task`` promises, so the trade is left to whichever phase batches
+        links onto an existing task.
         """
         wanted = list(dict.fromkeys(contact_ids))
         if not wanted:

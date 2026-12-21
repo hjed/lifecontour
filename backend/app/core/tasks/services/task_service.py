@@ -49,6 +49,7 @@ from core_shared.models.tasks import (
     TaskValidationError,
     ensure_due_date_allowed,
     is_status_transition_allowed,
+    next_recurring_copy,
 )
 from sqlalchemy.exc import IntegrityError
 
@@ -68,6 +69,7 @@ from app.core.tasks.models.events import (
     TaskListMembershipChanged,
     TaskUpdated,
     contact_field_name,
+    recurrence_event_value,
 )
 from app.infrastructure.unit_of_work import savepoint, transactional
 from app.shared.patch import UNSET, Unset
@@ -698,7 +700,15 @@ class TaskService:
         a ``TaskJournalLinked`` with ``origin=RETARGET`` behind the link's own
         write, and only when a link row was written. A journal-only task's
         retarget publishes what :meth:`retarget_due_journal` does, then a
-        ``TaskUpdated`` only for any text, flag or icon change beside it. The pairs are what the method already decided — the old value
+        ``TaskUpdated`` only for any text, flag or icon change beside it.
+
+        **A recurring task's status does more.** Moving it to *done* leaves its
+        next copy, not done, in its place on the list — inheriting whatever else
+        this call changed — and publishes the copy's ``TaskCreated`` after the
+        ``TaskUpdated``. Moving it to *cancelled* clears its recurrence, named
+        in the same ``changed_fields``. The completed task is what is returned.
+
+        The pairs are what the method already decided — the old value
         comes from the locking read, which is the only place it still exists
         once the row is saved — so the payload names a change the service made
         rather than a field the caller mentioned.
@@ -736,7 +746,8 @@ class TaskService:
                 a list task never reopens on a date change.
             source: Where the change came from, recorded on the event
             changed_by: The actor, as the other domains write it
-            now: The instant "today" is judged at, defaulting to the real
+            now: The instant "today" is judged at — for a date being set, and as
+                a recurring task's completion day — defaulting to the real
                 clock. **Never bind this from client input**, for the reason
                 :meth:`create_list_task` gives.
 
@@ -775,6 +786,8 @@ class TaskService:
                 dated after today in the user's timezone.
             TaskReopenNotAcknowledgedError: When a *done* journal-only task's
                 due journal is moved without the acknowledgement.
+            ContactNotFoundError: When a contact of a recurring task being
+                completed is deleted while its copy is being made. Retryable.
         """
         _refuse_both_date_anchors(due_date, due_journal_id)
 
@@ -854,6 +867,12 @@ class TaskService:
             # ``TaskStatus`` is a ``StrEnum`` and serialises to the same
             # ``"done"``, so the comment that used to stand here was wrong.
             changed_fields["status"] = (task.status.value, status.value)
+            if status is TaskStatus.CANCELLED and updated.recurrence is not None:
+                changed_fields["recurrence"] = (
+                    recurrence_event_value(updated.recurrence),
+                    None,
+                )
+                updated = replace(updated, recurrence=None)
 
         # Flag and icon apply to every task, journal-only ones included, and in
         # any status: nothing here reads a journal or a list rule. Neither moves
@@ -912,7 +931,7 @@ class TaskService:
         if updated is task:
             return task
 
-        return await self._write_update(
+        saved = await self._write_update(
             task_id=task_id,
             user_id=user_id,
             updated=updated,
@@ -921,6 +940,48 @@ class TaskService:
             source=source,
             changed_by=changed_by,
             transaction=transaction,
+        )
+        if saved.status is TaskStatus.DONE and task.status is not TaskStatus.DONE:
+            await self._create_next_copy(
+                saved,
+                now=now,
+                source=source,
+                changed_by=changed_by,
+                transaction=transaction,
+            )
+        return saved
+
+    async def _create_next_copy(
+        self,
+        completed: Task,
+        *,
+        now: datetime.datetime | None,
+        source: Provenance,
+        changed_by: str,
+        transaction: AsyncConnection,
+    ) -> None:
+        """Make the next copy of a recurring task that has just been completed.
+
+        The caller holds the task's row and its list ``FOR SHARE``. Contacts are
+        linked in ascending id, the order a contact merge locks them in.
+        """
+        if completed.recurrence is None:
+            return
+        assert completed.id is not None, "a persisted task has an id"
+        tz = await self.date_resolver.timezone_for(completed.user_id)
+        moment = now if now is not None else datetime.datetime.now(tz)
+        copy = next_recurring_copy(completed, today_in(tz, moment))
+        if copy is None:
+            return
+        contacts = await self.task_repo.list_contact_ids(
+            completed.id, completed.user_id
+        )
+        await self._link_and_announce_created(
+            await self.task_repo.insert_recurring_copy(copy),
+            sorted(contacts),
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
         )
 
     @transactional

@@ -10,8 +10,10 @@ widened it:** *every task write path publishes at least one event, and a write
 that leaves a due journal — a retarget, or a plain edit replacing or clearing
 it — publishes exactly two when it retains that journal: the link, then its own
 event, in that order.* The "at least one" is not a licence for two elsewhere:
-**no other write path may publish more than one**, and that half is what stops
-the exception spreading, so it is asserted per path rather than in aggregate.
+**no other write path may publish more than one for a task** (completing a
+recurring task writes two tasks, and publishes one for each), and that half is
+what stops the exception spreading, so it is asserted per path rather than in
+aggregate.
 
 **Written against the write paths, not against** ``TaskService``\\ **'s method
 list**, which is the requirement the iteration document is explicit about and the
@@ -51,7 +53,7 @@ from datetime import date
 
 import pytest
 from core_shared.models.history import Provenance
-from core_shared.models.tasks import TaskIcon, TaskStatus
+from core_shared.models.tasks import NoDateRecurrence, TaskIcon, TaskStatus
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.contacts.adapters.sql.contact_relationship_repository import (
@@ -383,6 +385,18 @@ async def _seed_undated_list_task(fixtures: _Fixtures) -> Seeded:
     )
 
 
+async def _seed_recurring_task(fixtures: _Fixtures) -> Seeded:
+    task_list = await seed_task_list(fixtures.connection)
+    assert task_list.id is not None
+    return Seeded(
+        task_id=await create_list_task(
+            fixtures.connection,
+            task_list_id=task_list.id,
+            recurrence=NoDateRecurrence(),
+        )
+    )
+
+
 async def _act_set_due_date(fixtures: _Fixtures, seeded: Seeded) -> None:
     await fixtures.service.update_task(
         user_id=USER_ID,
@@ -653,6 +667,9 @@ async def _act_delete_the_list(fixtures: _Fixtures, seeded: Seeded) -> None:
     )
 
 
+# The one path that writes two tasks, so publishes one event for each.
+RECURRING_COMPLETION = "completing a recurring task"
+
 WRITE_PATHS: list[WritePath] = [
     WritePath(
         name="create",
@@ -750,6 +767,14 @@ WRITE_PATHS: list[WritePath] = [
         seed=_seed_bare_task,
         act=_act_set_status,
         expects=["updated:status"],
+    ),
+    WritePath(
+        name=RECURRING_COMPLETION,
+        ports=frozenset({"save", "insert_recurring_copy"}),
+        seed=_seed_recurring_task,
+        act=_act_set_status,
+        # Two tasks, one event each: the one completed, then its copy.
+        expects=["updated:status", "created"],
     ),
     WritePath(
         name="retarget",
@@ -952,9 +977,6 @@ NAMED_EXCLUSIONS: dict[str, str] = {
     # The agent's block arrangement (ITER21-001 Phase 25): a reorder too, so
     # never announced either. Also permanent.
     "arrange_open_tasks": "reordering emits no event (spec: Contacts, events and history)",
-    # Temporary: no service calls it yet. Completing a recurring task will, and
-    # announces the copy as created.
-    "insert_recurring_copy": "not reached by any service yet",
 }
 
 
@@ -1072,7 +1094,11 @@ class TestEveryWritePathPublishes:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "path",
-        [path for path in WRITE_PATHS if path.name not in RETAINING_PATHS],
+        [
+            path
+            for path in WRITE_PATHS
+            if path.name not in RETAINING_PATHS | {RECURRING_COMPLETION}
+        ],
         ids=lambda path: path.name,
     )
     async def test_only_a_write_that_retains_a_journal_publishes_two_events(
@@ -1085,8 +1111,9 @@ class TestEveryWritePathPublishes:
 
         A write that leaves a due journal — a retarget, or a plain edit that
         replaces or clears one — publishes the link it retains and then its
-        own event. Nothing else may publish more than one. Asserted against
-        what each path **actually published** rather than against its declared
+        own event. Nothing else may publish more than one event for a task
+        (completing a recurring task publishes one for each of its two).
+        Asserted against what each path **actually published** rather than against its declared
         ``expects``, because a change that made a second path publish twice
         would ordinarily arrive with its expectation updated to match — and
         would sail past a test that only read the list.
@@ -1234,17 +1261,12 @@ class TestEveryPortWriteIsAccountedFor:
 
         It held one entry for several phases: the merge re-point, the write the
         journal domain performs on task rows, until it published. It now holds
-        the two reorders, for good (the spec gives them no event), and the
-        recurring copy's insert until a completion calls it; joining
+        only the two reorders, for good (the spec gives them no event); joining
         and leaving a list left once their services published. A test
         allowing "a few" exclusions would let the next one be added as easily as
         these were, so the set is pinned.
         """
-        assert set(NAMED_EXCLUSIONS) == {
-            "move_within_list",
-            "arrange_open_tasks",
-            "insert_recurring_copy",
-        }
+        assert set(NAMED_EXCLUSIONS) == {"move_within_list", "arrange_open_tasks"}
 
     @pytest.mark.asyncio
     async def test_a_merge_repoints_a_task_and_says_so(

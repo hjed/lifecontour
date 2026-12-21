@@ -24,6 +24,7 @@ from core_shared.models.history import Provenance
 from core_shared.models.tasks import (
     MAX_TASK_LIST_NAME_LENGTH,
     LapseReason,
+    NoDateRecurrence,
     TaskIcon,
     TaskList,
     TaskListArchivedError,
@@ -1651,6 +1652,52 @@ class TestConcurrentDeletes:
             async with async_engine.connect() as check:
                 assert not await _list_exists(check, list_id)
                 assert not await task_exists(check, task_id)
+        finally:
+            await _cleanup_owner(async_engine, owner)
+
+    @pytest.mark.asyncio
+    async def test_a_delete_during_a_recurring_completion_is_busy_then_succeeds(
+        self, async_engine: AsyncEngine
+    ) -> None:
+        """The delete queues on the completed task and never sees its new copy,
+        so it refuses and undoes itself; trying again takes both tasks."""
+        owner = _race_owner()
+        try:
+            async with async_engine.begin() as setup:
+                list_id = await _seeded_list(setup, "Racing", user_id=owner)
+                task_id = await create_list_task(
+                    setup,
+                    task_list_id=list_id,
+                    recurrence=NoDateRecurrence(),
+                    user_id=owner,
+                )
+            outcome: list[BaseException] = []
+
+            async def complete(connection: AsyncConnection) -> None:
+                await _task_service(connection).set_status(
+                    user_id=owner,
+                    task_id=task_id,
+                    status=TaskStatus.DONE,
+                    transaction=connection,
+                )
+
+            async def delete(connection: AsyncConnection) -> None:
+                try:
+                    await _delete(connection, list_id, user_id=owner)
+                except TaskListBusyError as error:
+                    outcome.append(error)
+
+            await overlap(async_engine, complete, delete)
+
+            assert len(outcome) == 1
+            async with async_engine.connect() as check:
+                assert await _list_exists(check, list_id)
+                assert await task_exists(check, task_id)
+
+            async with async_engine.connect() as retry:
+                await _delete(retry, list_id, user_id=owner)
+            async with async_engine.connect() as check:
+                assert not await _list_exists(check, list_id)
         finally:
             await _cleanup_owner(async_engine, owner)
 

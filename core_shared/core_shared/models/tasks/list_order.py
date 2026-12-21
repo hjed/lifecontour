@@ -15,6 +15,10 @@ under the list's lock keep them — no position appears that was not there
 before, so a closed task keeps its slot relative to the open ones and reopening
 it cannot tie with a task that was moved.
 
+One tie is made on purpose: a recurring task's copy takes the position of the
+completed task it came from. Reopening that task leaves the two side by side,
+and the next reorder parts them.
+
 The rule is pure: the repository reads the open tasks under the list's lock,
 asks it which rows change, and writes only those.
 """
