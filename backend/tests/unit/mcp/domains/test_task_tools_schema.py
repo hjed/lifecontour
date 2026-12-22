@@ -1451,6 +1451,7 @@ _TASK_FIELDS = {
     "due_date",
     "flagged",
     "icon",
+    "stopped_series_name",
     "created_at",
     "updated_at",
 }

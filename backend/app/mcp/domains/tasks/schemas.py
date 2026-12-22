@@ -52,6 +52,13 @@ class TaskMCP(BaseModel):
     )
     flagged: bool = Field(description="Whether the task is flagged as one that matters")
     icon: TaskIcon | None = Field(description="Icon key from the fixed set, or null")
+    stopped_series_name: str | None = Field(
+        description=(
+            "On a done task that recurs in a journal series, the name of that "
+            "series when it had no next journal: the task did not recur and has "
+            "no next copy. Null on every other task."
+        )
+    )
     created_at: str | None = Field(description="ISO 8601 instant")
     updated_at: str | None = Field(description="ISO 8601 instant")
 

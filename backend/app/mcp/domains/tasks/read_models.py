@@ -41,6 +41,7 @@ def task_mcp_fields(task: Task, intermediate_journal_ids: list[int]) -> TaskMCP:
         due_date=task.due_date,
         flagged=task.flagged,
         icon=task.icon,
+        stopped_series_name=task.stopped_series_name,
         created_at=task.created_at.isoformat() if task.created_at else None,
         updated_at=task.updated_at.isoformat() if task.updated_at else None,
     )
