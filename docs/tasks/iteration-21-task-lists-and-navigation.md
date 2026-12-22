@@ -5539,7 +5539,7 @@ summary with fixed stub text.
 - [ ] Recurrence can be set on a list task in one of three modes: no date, interval after completion (days, weeks, months, years), or next journal in a chosen series. It cannot be set on a journal-only task.
 - [ ] Marking a recurring task done creates one new not-done copy in the same list at the same position, inheriting text, flag, icon, contacts and the recurrence setting — not the creating or intermediate journals — and recording which task it came from. Cancelling creates no copy and ends the recurrence.
 - [ ] Interval mode dates the copy completion day + interval. When recurrence is switched on for a task with a due date the interval is pre-filled with the gap between creation and due date.
-- [ ] Series mode makes the next non-cancelled series journal dated after today the copy's due journal, and is offered by default when the task's due journal belongs to a series. If no such journal exists at completion, no copy is made, the chain stops for good, and the completed task says it did not recur.
+- [ ] Series mode makes the non-cancelled series journal immediately after the task's own due journal the copy's due journal (the first after today when the task has none in the series), and is offered by default when the task's due journal belongs to a series. If no such journal exists at completion, no copy is made, the chain stops for good, and the completed task says it did not recur.
 - [ ] Reopening a recurring task whose copy is untouched removes the copy; if the copy has been changed both remain and the reopened original stops recurring.
 - [ ] Editing recurrence affects the current task and future copies only.
 - [ ] Series merge moves the mode to the surviving series; series delete falls back to no date.
@@ -5745,14 +5745,50 @@ can create a recurring task until Phase 9.
   `recurrence_of_task_id` from `TaskCreated` into history **before this phase ships**, or the first
   copies will have no chain to show in Phase 10.
 
-#### Phase 4: Next journal in a series
+#### Phase 4: Next journal in a series ✅ DONE
 
+**Status:** ✅ Done — four stacked PRs: storage and lookup, the copy, the marker, REST/MCP and docs.
 **Prerequisites:** Phase 3.
-**Estimated diff:** ~130 production → **~800 tracked** (×6)
+**Estimated diff:** ~130 production → **~800 tracked** (×6) · **Actual:** ~480 production →
+**~1,780 tracked** (storage ~590, copy ~850, marker ~190, surfaces and docs ~220)
 
 **Acceptance Criteria:**
 
-- [ ] Next non-cancelled journal after today; none → no copy, chain stops, task says it did not recur.
+- [x] Next non-cancelled journal after the task's own due journal, or after today when it has none in
+  the series (user decision); none → no copy, chain stops, task says it did not recur.
+
+**Delivered:**
+- Migration `0152`, `Task.stopped_series_name` and `Task.with_status`.
+- `JournalSeriesRepository.find_and_hold` and `find_next_journal_id`.
+- The series branch of `next_recurring_copy`, and `TaskService.update_task` finding and locking the
+  next journal. A stop is stored and published with the status, in one `TaskUpdated`.
+- `stopped_series_name` on the REST task attributes and `TaskMCP`. No UI change.
+- The rules are in [Domain Architecture → Completing a recurring task](../architecture/domain-architecture.md#completing-a-recurring-task).
+
+**Tests:** unit `test_recurring_copy.py`, `test_task_entity.py`, `test_task_service_retarget.py`,
+schema suites; integration `test_task_stopped_series_migration.py`,
+`test_next_series_journal_integration.py`, `test_task_service_series_recurrence_integration.py` (which
+journal, the stop, overlaps with a journal delete, a journal merge and a series merge),
+`api/test_task_recurrence_endpoints.py`, `mcp/test_task_recurrence_mcp.py`. No E2E: nothing in the UI
+can set series mode until Phase 9.
+
+**Decisions (recorded during implementation):**
+- **The copy always moves one journal along the series** (user decision), even to a journal that is
+  today or past. The spec's *dated after today* and future-dated rules were amended to match.
+- **The series' name is stored, not its id**, so a later rename, merge or delete cannot change it.
+- **A stopped task keeps its recurrence**, so undoing an accidental tick is harmless.
+- **Locks go series, journals, task, list**, so a completion cannot deadlock with a merge or delete.
+
+**Notes for later phases:**
+- *Phase 5:* reopen already clears `stopped_series_name` and, with no copy, leaves the recurrence.
+- *Phase 6:* until it lands, deleting a series, or merging it away, is refused by the foreign key
+  while a task recurs in it. Leave `stopped_series_name` alone in both: it says what was true.
+  Take the series before its journals and tasks, the order a completion uses.
+- *Phase 8:* the read model needs no new field for the stop. `set_task_status`'s description already
+  covers copies and stops.
+- *Phase 10:* the row note reads `stopped_series_name`. History already receives it, as
+  `(None, name)` on completion and `(name, None)` on leaving *done*, in the generic wording until
+  this phase words it.
 
 #### Phase 5: Undoing a completion
 

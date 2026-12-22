@@ -1299,7 +1299,8 @@ alike. When a task **enters** *done*, the same unit of work:
 2. asks `next_recurring_copy(completed, completed_on)` (`core_shared/models/tasks/recurring_copy.py`)
    for the copy: text, flag, icon and setting kept; creating journal, old date and id left behind;
    undated in *no date* mode, `interval.after(completed_on)` in *interval* mode, where
-   `completed_on` is today in the user's timezone. *Series* mode makes no copy yet;
+   `completed_on` is today in the user's timezone; due in the series' next journal in *series*
+   mode, below;
 3. stores it with `TaskRepository.insert_recurring_copy`, in its original's list and position (see
    [Database Design](database-design.md#recurring-tasks-iter21-006));
 4. links the original's contacts, in ascending id — the order a contact merge locks them in — and
@@ -1313,6 +1314,25 @@ Events carry a setting as one string (`recurrence_event_value`): `no_date`, `int
 `series:{uuid}`, because history keeps each side of a change as text. The copy's `TaskCreated` is
 the lasting record of the chain: `recurrence_of_task_id` on the row is nulled when the original is
 deleted.
+
+**Series mode** moves exactly one journal along. `JournalSeriesRepository.find_next_journal_id`
+orders the series' journals by start, then id, and answers the first non-cancelled one after the
+task's own due journal, whenever the task is completed. So a task ticked off late can leave a copy
+due today or already overdue; the copy is exempt from the rule that a due journal must be
+future-dated. A cancelled due journal still marks the task's place. A task with no due journal in the
+series has no place to count from and takes the first journal after today.
+
+With no next journal there is no copy, and nothing is made later when one appears. The completed task
+keeps its recurrence and records the series' name as it was then, `stopped_series_name`, in the same
+`TaskUpdated` as the status. `Task.with_status` clears it when the task leaves *done*, so completing
+the task again looks afresh. REST and MCP report it on every task.
+
+**Lock order:** the series, then every journal the write involves in ascending id, all `FOR KEY
+SHARE`; then the task; then its list. Merges and deletes hold journals before tasks, so a journal
+locked after the task could deadlock. The setting is therefore read once without a lock and decided
+again from the locked task. If its series or journal changed in between, or the next journal went
+while its lock waited, the lookup repeats and that one new lock is taken out of order. PostgreSQL
+ends the rare deadlock this allows, and the completion rolls back whole.
 
 The daily summary needs no rule of its own: the copy's `TaskCreated` marks today stale when it is
 due within the briefing's week, as any create does, or on a list its journal surfaces. Any other
