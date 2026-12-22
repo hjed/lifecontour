@@ -34,6 +34,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.contacts.adapters.sql.contact_repository import SqlContactRepository
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
+from app.core.journal.adapters.sql.journal_series_repository import (
+    SqlJournalSeriesRepository,
+)
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.settings.adapters.sql.user_settings_repository import (
     SqlUserSettingsRepository,
@@ -880,6 +883,7 @@ class TestAJournalThatVanishesMidWrite:
             task_repo=SqlTaskRepository(async_connection),
             task_list_repo=SqlTaskListRepository(async_connection),
             journal_repo=_VanishingJournalRepository(async_connection),
+            series_repo=SqlJournalSeriesRepository(async_connection),
             contact_repo=SqlContactRepository(async_connection),
             date_resolver=JournalDateResolver(
                 user_settings_repo=user_settings_repository
@@ -943,6 +947,7 @@ class TestTheWritesAreUnitsOfWork:
             task_repo=_ObservingRepository(async_connection),
             task_list_repo=SqlTaskListRepository(async_connection),
             journal_repo=journal_repository,
+            series_repo=SqlJournalSeriesRepository(async_connection),
             contact_repo=SqlContactRepository(async_connection),
             date_resolver=JournalDateResolver(
                 user_settings_repo=user_settings_repository
@@ -990,6 +995,7 @@ class TestTheWritesAreUnitsOfWork:
             task_repo=_ObservingRepository(async_connection),
             task_list_repo=SqlTaskListRepository(async_connection),
             journal_repo=journal_repository,
+            series_repo=SqlJournalSeriesRepository(async_connection),
             contact_repo=SqlContactRepository(async_connection),
             date_resolver=JournalDateResolver(
                 user_settings_repo=user_settings_repository

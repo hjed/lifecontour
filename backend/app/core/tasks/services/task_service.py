@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 from core_shared.models.history import Provenance
 from core_shared.models.journals import JournalNotFoundError
 from core_shared.models.tasks import (
+    SeriesRecurrence,
     Task,
     TaskAnchorJournalNotFoundError,
     TaskDueJournalNotFutureError,
@@ -57,6 +58,7 @@ from app.core.contacts.models.exceptions import ContactNotFoundError
 from app.core.journal.services.journal_date_resolver import (
     is_future_dated,
     journal_date,
+    local_day_window,
     today_in,
 )
 from app.core.tasks.models.events import (
@@ -76,13 +78,17 @@ from app.shared.patch import UNSET, Unset
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+    from uuid import UUID
 
     from core_shared.models.journals import Journal
     from core_shared.models.tasks import TaskIcon, TaskList
     from sqlalchemy.ext.asyncio import AsyncConnection
 
     from app.core.contacts.models.repositories import ContactRepository
-    from app.core.journal.models.repositories import JournalRepository
+    from app.core.journal.models.repositories import (
+        JournalRepository,
+        JournalSeriesRepository,
+    )
     from app.core.journal.services.journal_date_resolver import JournalDateResolver
     from app.core.tasks.models.repositories import (
         TaskListRepository,
@@ -299,6 +305,7 @@ class TaskService:
         task_repo: TaskRepository,
         task_list_repo: TaskListRepository,
         journal_repo: JournalRepository,
+        series_repo: JournalSeriesRepository,
         contact_repo: ContactRepository,
         date_resolver: JournalDateResolver,
         event_publisher: OutboxEventPublisher,
@@ -306,6 +313,7 @@ class TaskService:
         self.task_repo = task_repo
         self.task_list_repo = task_list_repo
         self.journal_repo = journal_repo
+        self.series_repo = series_repo
         self.contact_repo = contact_repo
         self.date_resolver = date_resolver
         self.event_publisher = event_publisher
@@ -674,15 +682,19 @@ class TaskService:
         :meth:`retarget_due_journal` gives: a journal merge and a journal delete
         take the same rows in that order. Learning which journal is being left
         needs a plain read of the task first, taken only when a due journal is
-        named or a due date set; every other call keeps the single locking read.
+        named, a due date set or *done* asked for; every other call keeps the
+        single locking read. Completing a series-mode task holds its series, then
+        its next journal among the others, before the task: the order a journal
+        merge and a series merge take them in.
         Every rule that writes is decided from the locked read. **Two residual
         windows**, as on the retarget, both needing a third concurrent writer
         between the peek and the task lock: a journal the peek did not show —
-        the one being left, or one a resend turned into a change — takes its
-        ``FOR KEY SHARE`` after the task row; and a journal-only task's clash
-        (a clear, or a closed status beside a new journal) is refused from the
-        peek, before any lock, so a task moved onto a list in that gap is
-        refused under the rules it had a moment earlier.
+        the one being left, one a resend turned into a change, or a different
+        next journal or series — takes its ``FOR KEY SHARE`` after the task row;
+        and a journal-only task's clash (a clear, or a closed status beside a
+        new journal) is refused from the peek, before any lock, so a task moved
+        onto a list in that gap is refused under the rules it had a moment
+        earlier.
 
         A call that changes nothing is a no-op: nothing is written, so
         ``updated_at`` does not move, **no event is published** and no change is
@@ -705,8 +717,12 @@ class TaskService:
         **A recurring task's status does more.** Moving it to *done* leaves its
         next copy, not done, in its place on the list — inheriting whatever else
         this call changed — and publishes the copy's ``TaskCreated`` after the
-        ``TaskUpdated``. Moving it to *cancelled* clears its recurrence, named
-        in the same ``changed_fields``. The completed task is what is returned.
+        ``TaskUpdated``. In series mode the copy is due in the non-cancelled
+        journal right after the task's due journal in the series — as this call
+        leaves it, and even if that is today or past, so the future-dated rule
+        does not apply to it — or in the first after today when the task has no
+        place there. No such journal, no copy. Moving it to *cancelled* clears
+        its recurrence, named in the same ``changed_fields``. The completed task is what is returned.
 
         The pairs are what the method already decided — the old value
         comes from the locking read, which is the only place it still exists
@@ -792,10 +808,12 @@ class TaskService:
         _refuse_both_date_anchors(due_date, due_journal_id)
 
         journals: dict[int, Journal] = {}
-        if _names_a_date_anchor(due_date, due_journal_id):
-            # A due journal being left or joined is locked ahead of the task
-            # row, which needs a look at the task first: the journal it is
-            # leaving is not knowable any other way. This read decides which
+        names_a_date = _names_a_date_anchor(due_date, due_journal_id)
+        if names_a_date or status is TaskStatus.DONE:
+            # A due journal being left or joined, or the one a completed task's
+            # copy is due in, is locked ahead of the task row, which needs a
+            # look at the task first: which journals those are is not knowable
+            # any other way. This read decides which
             # journals to lock and what to refuse before locking them; the
             # value the caller sent is kept, and whether it changes anything is
             # decided again from the locked read.
@@ -804,15 +822,36 @@ class TaskService:
                 raise TaskNotFoundError(task_id)
             # Before the no-op answer, as on a retarget: an archived list's
             # task is not writable, even to the journal it already has.
-            await self._refuse_if_list_archived(peeked.task_list_id, task_id, user_id)
+            if names_a_date:
+                await self._refuse_if_list_archived(
+                    peeked.task_list_id, task_id, user_id
+                )
             # A resend, as far as the peek shows, needs no journal lock.
             peeked_change = (
                 UNSET if peeked.due_journal_id == due_journal_id else due_journal_id
             )
             _refuse_journal_only_clashes(peeked, peeked_change, status)
             leaving, joining = _date_journals(peeked, due_date, peeked_change)
-            if leaving is not None or joining is not None:
-                journals = await self._lock_date_journals(user_id, leaving, joining)
+            following = None
+            if (
+                status is TaskStatus.DONE
+                and peeked.status is not TaskStatus.DONE
+                and isinstance(peeked.recurrence, SeriesRecurrence)
+            ):
+                await self.series_repo.find_and_hold(
+                    peeked.recurrence.series_id, user_id
+                )
+                stays_due_in = None if leaving is not None else peeked.due_journal_id
+                following = await self._find_next_journal(
+                    peeked.recurrence.series_id,
+                    user_id,
+                    due_journal_id=joining or stays_due_in,
+                    now=now,
+                )
+            if (leaving, joining, following) != (None, None, None):
+                journals = await self._lock_journals(
+                    user_id, leaving, joining, following
+                )
 
         task = await self.task_repo.find_by_id_for_update(task_id, user_id)
         if task is None:
@@ -828,7 +867,7 @@ class TaskService:
             # journal before the lock: the journal asked for is now a change,
             # so it is locked here — after the task row, the residual window
             # the docstring states — rather than the request being dropped.
-            journals |= await self._lock_date_journals(user_id, None, due_journal_id)
+            journals |= await self._lock_journals(user_id, due_journal_id)
         # Again from the locked row: a task moved onto or off a list while this
         # waited gets the rules of the state it is actually in.
         _refuse_journal_only_clashes(task, due_journal_id, status)
@@ -931,6 +970,9 @@ class TaskService:
         if updated is task:
             return task
 
+        copy = None
+        if updated.status is TaskStatus.DONE and task.status is not TaskStatus.DONE:
+            copy = await self._next_copy_of(updated, locked_journals=journals, now=now)
         saved = await self._write_update(
             task_id=task_id,
             user_id=user_id,
@@ -941,41 +983,110 @@ class TaskService:
             changed_by=changed_by,
             transaction=transaction,
         )
-        if saved.status is TaskStatus.DONE and task.status is not TaskStatus.DONE:
+        if copy is not None:
             await self._create_next_copy(
-                saved,
-                now=now,
+                copy,
+                original_id=task_id,
                 source=source,
                 changed_by=changed_by,
                 transaction=transaction,
             )
         return saved
 
-    async def _create_next_copy(
+    async def _find_next_journal(
+        self,
+        series_id: UUID,
+        user_id: str,
+        *,
+        due_journal_id: int | None,
+        now: datetime.datetime | None,
+    ) -> int | None:
+        """Where a copy goes after ``due_journal_id``, or after the user's today.
+
+        A plain read: the journal answered is not locked.
+        """
+        tz = await self.date_resolver.timezone_for(user_id)
+        tomorrow = today_in(tz, now) + datetime.timedelta(days=1)
+        return await self.series_repo.find_next_journal_id(
+            series_id,
+            user_id,
+            due_journal_id=due_journal_id,
+            tomorrow=local_day_window(tomorrow, tz).start,
+        )
+
+    async def _settle_next_journal(
+        self,
+        completed: Task,
+        series_id: UUID,
+        *,
+        locked: Iterable[int],
+        now: datetime.datetime | None,
+    ) -> int | None:
+        """The journal the copy of a task held under lock is due in, locked too.
+
+        Looked up again from the locked task: the journal found before the locks
+        may since have been deleted, merged away, cancelled or moved. It is the
+        answer only once it is among ``locked``; a different one is locked and
+        the lookup repeated, so ``None`` always comes from a read that found
+        none.
+        """
+        held = set(locked)
+        while True:
+            next_id = await self._find_next_journal(
+                series_id,
+                completed.user_id,
+                due_journal_id=completed.due_journal_id,
+                now=now,
+            )
+            if next_id is None or next_id in held:
+                return next_id
+            held |= set(await self._lock_journals(completed.user_id, next_id))
+
+    async def _next_copy_of(
         self,
         completed: Task,
         *,
+        locked_journals: Iterable[int],
         now: datetime.datetime | None,
+    ) -> Task | None:
+        """The unsaved next copy of a task being completed, or ``None`` for none."""
+        if completed.recurrence is None:
+            return None
+        next_journal_id = None
+        if isinstance(completed.recurrence, SeriesRecurrence):
+            series_id = completed.recurrence.series_id
+            if (
+                await self.series_repo.find_and_hold(series_id, completed.user_id)
+                is None
+            ):
+                raise RuntimeError(
+                    f"task {completed.id} recurs in series {series_id}, "
+                    "which its owner does not have"
+                )
+            next_journal_id = await self._settle_next_journal(
+                completed, series_id, locked=locked_journals, now=now
+            )
+        return next_recurring_copy(
+            completed,
+            await self.date_resolver.today(completed.user_id, now),
+            next_journal_id=next_journal_id,
+        )
+
+    async def _create_next_copy(
+        self,
+        copy: Task,
+        *,
+        original_id: int,
         source: Provenance,
         changed_by: str,
         transaction: AsyncConnection,
     ) -> None:
-        """Make the next copy of a recurring task that has just been completed.
+        """Store a completed task's next copy, with its people, and announce it.
 
         The caller holds the task's row and its list ``FOR SHARE``. Contacts are
         linked in ascending id, the order a contact merge locks them in.
         """
-        if completed.recurrence is None:
-            return
-        assert completed.id is not None, "a persisted task has an id"
-        tz = await self.date_resolver.timezone_for(completed.user_id)
-        moment = now if now is not None else datetime.datetime.now(tz)
-        copy = next_recurring_copy(completed, today_in(tz, moment))
-        if copy is None:
-            return
-        contacts = await self.task_repo.list_contact_ids(
-            completed.id, completed.user_id
-        )
+        contacts = await self.task_repo.list_contact_ids(original_id, copy.user_id)
         await self._link_and_announce_created(
             await self.task_repo.insert_recurring_copy(copy),
             sorted(contacts),
@@ -1632,7 +1743,7 @@ class TaskService:
            names the two journals and answers the same-journal no-op, the one
            path that reads no journal and takes no lock of any kind;
         2. the **ordered locking read** of both journals, through
-           :meth:`_lock_date_journals`, taking exactly the ``FOR KEY SHARE``
+           :meth:`_lock_journals`, taking exactly the ``FOR KEY SHARE``
            the writes below would take anyway — earlier, and low id to high;
         3. the **locking read of the task**, from which every rule below is
            decided. The peek decides nothing else: it is a snapshot from before
@@ -1714,7 +1825,7 @@ class TaskService:
 
         # A list task with no due journal has none to leave, so only the one
         # joined is locked.
-        journals = await self._lock_date_journals(
+        journals = await self._lock_journals(
             user_id, peeked.due_journal_id, due_journal_id
         )
 
@@ -2688,7 +2799,7 @@ class TaskService:
         """Hold the user's journal ``FOR KEY SHARE``, or ``None`` if it is not theirs.
 
         The lock a task's foreign key on it takes, taken before any other lock
-        the write needs — the order :meth:`_lock_date_journals` and a journal
+        the write needs — the order :meth:`_lock_journals` and a journal
         delete's detach take the journal in. Owner-scoped, so a journal that
         belongs to somebody else is absent and was never locked. The caller
         decides when a missing one is refused, so the refusal order does not
@@ -2701,18 +2812,20 @@ class TaskService:
             (journal for journal in found if journal.id == due_journal_id), None
         )
 
-    async def _lock_date_journals(
-        self, user_id: str, leaving: int | None, joining: int | None
+    async def _lock_journals(
+        self, user_id: str, *journal_ids: int | None
     ) -> dict[int, Journal]:
-        """Hold a due-journal change's journals, in the order a merge holds them.
+        """Hold the journals an update writes against, in a merge's order.
 
         The two journals a due-journal change writes against are the one it is
         leaving — the intermediate link's foreign key — and the one it is moving
         to — the anchor update's. Either may be absent: a list task may have no
-        journal to leave, and a clear or a due date joins none. Both foreign keys take ``FOR KEY SHARE`` when their
-        statement runs; this takes the identical locks first, and in ascending id
-        order, which is what stops the retarget and a journal merge acquiring the
-        same pair of rows in opposite orders. See
+        journal to leave, and a clear or a due date joins none. Completing a
+        series-mode task adds a third, the one its copy is due in. Every such
+        foreign key takes ``FOR KEY SHARE`` when its statement runs; this takes
+        the identical locks first, and in ascending id order, which is what
+        stops an update and a journal merge acquiring the same rows in opposite
+        orders. See
         :meth:`~app.core.journal.models.repositories.JournalRepository.find_and_lock_by_ids_for_user`.
 
         The **creating** anchor is not among them and is still not re-read: it
@@ -2731,7 +2844,7 @@ class TaskService:
             journal.id: journal
             for journal in await self.journal_repo.find_and_lock_by_ids_for_user(
                 user_id,
-                sorted({each for each in (leaving, joining) if each is not None}),
+                sorted({each for each in journal_ids if each is not None}),
             )
             if journal.id is not None
         }

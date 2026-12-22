@@ -12,6 +12,7 @@ from app.core.history.services.task_list_history_service import (
 from app.core.journal.models.repositories import (
     CalendarInfoRepository,
     JournalRepository,
+    JournalSeriesRepository,
 )
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
@@ -110,6 +111,7 @@ class TaskProvider(Provider):
         task_repo: TaskRepository,
         task_list_repo: TaskListRepository,
         journal_repo: JournalRepository,
+        series_repo: JournalSeriesRepository,
         contact_repo: ContactRepository,
         date_resolver: JournalDateResolver,
         event_publisher: OutboxEventPublisher,
@@ -124,6 +126,7 @@ class TaskProvider(Provider):
             task_repo=task_repo,
             task_list_repo=task_list_repo,
             journal_repo=journal_repo,
+            series_repo=series_repo,
             contact_repo=contact_repo,
             date_resolver=date_resolver,
             event_publisher=event_publisher,

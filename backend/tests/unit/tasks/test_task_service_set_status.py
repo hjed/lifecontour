@@ -126,10 +126,27 @@ class TestAllowedTransitions:
         also covered end-to-end in
         ``test_task_service_set_status_integration.py``.
         """
-        await set_status(service, mock_transaction, TaskStatus.DONE)
+        await set_status(service, mock_transaction, TaskStatus.CANCELLED)
 
         mock_task_repo.find_by_id_for_update.assert_awaited_once_with(TASK_ID, USER_ID)
         mock_task_repo.find_by_id.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_completing_decides_from_the_locked_read(
+        self,
+        service: TaskService,
+        mock_task_repo: AsyncMock,
+        mock_transaction: AsyncMock,
+    ) -> None:
+        """The plain read before it only says which journal to lock."""
+        mock_task_repo.find_by_id.side_effect = None
+        mock_task_repo.find_by_id.return_value = make_task(TaskStatus.NOT_DONE)
+        mock_task_repo.find_by_id_for_update.return_value = make_task(TaskStatus.DONE)
+
+        await set_status(service, mock_transaction, TaskStatus.DONE)
+
+        mock_task_repo.find_by_id_for_update.assert_awaited_once_with(TASK_ID, USER_ID)
+        mock_task_repo.save.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_leaves_the_anchors_and_text_alone(
@@ -270,9 +287,7 @@ class TestUnreachableTasks:
             )
 
         assert str(exc_info.value) == str(TaskNotFoundError(TASK_ID))
-        mock_task_repo.find_by_id_for_update.assert_awaited_once_with(
-            TASK_ID, OTHER_USER_ID
-        )
+        mock_task_repo.find_by_id.assert_awaited_once_with(TASK_ID, OTHER_USER_ID)
         mock_task_repo.save.assert_not_awaited()
 
 
