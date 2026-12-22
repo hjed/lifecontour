@@ -721,7 +721,9 @@ class TaskService:
         journal right after the task's due journal in the series — as this call
         leaves it, and even if that is today or past, so the future-dated rule
         does not apply to it — or in the first after today when the task has no
-        place there. No such journal, no copy. Moving it to *cancelled* clears
+        place there. No such journal, no copy: the completed task keeps its
+        recurrence and names the series it stopped in, ``stopped_series_name``,
+        in the same ``changed_fields``, until it leaves *done*. Moving it to *cancelled* clears
         its recurrence, named in the same ``changed_fields``. The completed task is what is returned.
 
         The pairs are what the method already decided — the old value
@@ -900,7 +902,7 @@ class TaskService:
             on_list = task.task_list_id is not None
             if not is_status_transition_allowed(task.status, status, on_list=on_list):
                 raise TaskStatusTransitionError(task.status, status)
-            updated = replace(updated, status=status)
+            updated = updated.with_status(status)
             # ``.value`` because the payload is a wire format and should carry a
             # plain ``str``. Not because ``json.dumps`` would refuse the member:
             # ``TaskStatus`` is a ``StrEnum`` and serialises to the same
@@ -972,7 +974,14 @@ class TaskService:
 
         copy = None
         if updated.status is TaskStatus.DONE and task.status is not TaskStatus.DONE:
-            copy = await self._next_copy_of(updated, locked_journals=journals, now=now)
+            updated, copy = await self._recur(
+                updated, locked_journals=journals, now=now
+            )
+        if updated.stopped_series_name != task.stopped_series_name:
+            changed_fields["stopped_series_name"] = (
+                task.stopped_series_name,
+                updated.stopped_series_name,
+            )
         saved = await self._write_update(
             task_id=task_id,
             user_id=user_id,
@@ -1042,23 +1051,24 @@ class TaskService:
                 return next_id
             held |= set(await self._lock_journals(completed.user_id, next_id))
 
-    async def _next_copy_of(
+    async def _recur(
         self,
         completed: Task,
         *,
         locked_journals: Iterable[int],
         now: datetime.datetime | None,
-    ) -> Task | None:
-        """The unsaved next copy of a task being completed, or ``None`` for none."""
+    ) -> tuple[Task, Task | None]:
+        """A task being completed, and its unsaved next copy if it leaves one.
+
+        The task comes back naming its series when that has no next journal.
+        """
         if completed.recurrence is None:
-            return None
+            return completed, None
         next_journal_id = None
         if isinstance(completed.recurrence, SeriesRecurrence):
             series_id = completed.recurrence.series_id
-            if (
-                await self.series_repo.find_and_hold(series_id, completed.user_id)
-                is None
-            ):
+            series = await self.series_repo.find_and_hold(series_id, completed.user_id)
+            if series is None:
                 raise RuntimeError(
                     f"task {completed.id} recurs in series {series_id}, "
                     "which its owner does not have"
@@ -1066,7 +1076,9 @@ class TaskService:
             next_journal_id = await self._settle_next_journal(
                 completed, series_id, locked=locked_journals, now=now
             )
-        return next_recurring_copy(
+            if next_journal_id is None:
+                completed = replace(completed, stopped_series_name=series.name)
+        return completed, next_recurring_copy(
             completed,
             await self.date_resolver.today(completed.user_id, now),
             next_journal_id=next_journal_id,
@@ -3054,7 +3066,9 @@ class TaskService:
         # locking read, so the window is shut, but the mapping is the guard every
         # anchor writer shares.
         saved = await self._save(
-            replace(updated, due_journal_id=due_journal_id, status=TaskStatus.NOT_DONE)
+            replace(
+                updated.with_status(TaskStatus.NOT_DONE), due_journal_id=due_journal_id
+            )
         )
         # The status the task *was* in comes from the locking read, which is the
         # only place it still exists once the row is saved.
