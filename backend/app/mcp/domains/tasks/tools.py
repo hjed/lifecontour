@@ -329,6 +329,12 @@ async def set_task_status(
     task is refused and the message says what to do instead. Setting the status
     a task already has changes nothing.
 
+    Marking a **recurring** task done leaves its next copy, not done, in the same
+    place on its list. One that recurs in a journal series is copied into the
+    series' next journal; if there is none, no copy is made and
+    stopped_series_name in the answer names the series, so tell the user the task
+    will not come back. Cancelling a recurring task ends its recurrence.
+
     A task on an archived list is read-only, as the list is: this is refused,
     even when it would change nothing, until the list is unarchived.
     """
