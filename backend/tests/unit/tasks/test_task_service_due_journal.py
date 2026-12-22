@@ -700,7 +700,7 @@ class TestLocksAndReads:
             {"text": UPDATED_TEXT},
             {"flagged": True},
             {"icon": TaskIcon.TENT},
-            {"status": TaskStatus.DONE},
+            {"status": TaskStatus.CANCELLED},
             {"due_date": None},
         ],
         ids=["text", "flag", "icon", "status", "cleared-date"],
@@ -724,6 +724,26 @@ class TestLocksAndReads:
         )
 
         mock_task_repo.find_by_id.assert_not_awaited()
+        mock_journal_repo.find_and_lock_by_ids_for_user.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_completing_a_task_outside_series_mode_locks_no_journal(
+        self,
+        service: TaskService,
+        mock_task_repo: AsyncMock,
+        mock_journal_repo: AsyncMock,
+        mock_transaction: AsyncMock,
+    ) -> None:
+        given(mock_task_repo, make_list_task(due_journal_id=DUE_JOURNAL_ID))
+
+        await service.update_task(
+            user_id=USER_ID,
+            task_id=TASK_ID,
+            transaction=mock_transaction,
+            now=NOW,
+            status=TaskStatus.DONE,
+        )
+
         mock_journal_repo.find_and_lock_by_ids_for_user.assert_not_awaited()
 
     @pytest.mark.asyncio

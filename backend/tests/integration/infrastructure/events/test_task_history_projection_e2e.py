@@ -33,6 +33,9 @@ from app.core.history.adapters.sql.field_history_repository import (
 )
 from app.core.history.models import FieldHistoryEntry
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
+from app.core.journal.adapters.sql.journal_series_repository import (
+    SqlJournalSeriesRepository,
+)
 from app.core.journal.models.events import JournalUpdated
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.journal.services.journal_merge_service import JournalMergeService
@@ -77,6 +80,7 @@ def _task_service(conn: AsyncConnection) -> TaskService:
         task_repo=SqlTaskRepository(conn),
         task_list_repo=SqlTaskListRepository(conn),
         journal_repo=SqlJournalRepository(conn),
+        series_repo=SqlJournalSeriesRepository(conn),
         contact_repo=SqlContactRepository(conn),
         date_resolver=JournalDateResolver(
             user_settings_repo=SqlUserSettingsRepository(conn)

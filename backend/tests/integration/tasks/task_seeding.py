@@ -39,6 +39,9 @@ from app.core.history.adapters.sql.field_history_repository import (
 )
 from app.core.history.models import FieldHistoryEntry
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
+from app.core.journal.adapters.sql.journal_series_repository import (
+    SqlJournalSeriesRepository,
+)
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.settings.adapters.sql.user_settings_repository import (
     SqlUserSettingsRepository,
@@ -692,6 +695,7 @@ def service_on(
         task_repo=repo(connection),
         task_list_repo=task_list_repo(connection),
         journal_repo=journal_repo(connection),
+        series_repo=SqlJournalSeriesRepository(connection),
         contact_repo=SqlContactRepository(connection),
         date_resolver=JournalDateResolver(user_settings_repo=user_settings_repository),
         event_publisher=OutboxEventPublisher(connection),
@@ -1027,6 +1031,14 @@ async def committed_task_list(
             )
             await cleanup.execute(
                 text("DELETE FROM task_lists WHERE user_id = :user_id"),
+                {"user_id": owner},
+            )
+            await cleanup.execute(
+                text("DELETE FROM journal_series WHERE user_id = :user_id"),
+                {"user_id": owner},
+            )
+            await cleanup.execute(
+                text("DELETE FROM journals WHERE user_id = :user_id"),
                 {"user_id": owner},
             )
 

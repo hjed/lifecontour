@@ -202,6 +202,7 @@ def service(
         task_repo=mock_task_repo,
         task_list_repo=mock_task_list_repo,
         journal_repo=mock_journal_repo,
+        series_repo=AsyncMock(),
         contact_repo=mock_contact_repo,
         date_resolver=JournalDateResolver(mock_settings_repo),
         event_publisher=mock_event_publisher,
