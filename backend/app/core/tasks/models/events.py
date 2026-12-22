@@ -276,8 +276,9 @@ class TaskCreated(DomainEvent):
 class TaskUpdated(DomainEvent):
     """Event raised when a field of the task changes.
 
-    Seven kinds of change reach this one type: a reword, a status move, a flag or
+    Eight kinds of change reach this one type: a reword, a status move, a flag or
     icon change, a list task's due-date change, a recurrence ended by cancelling,
+    a completion that found no next journal in the task's series (and its undoing),
     a contact being linked or unlinked, and a **contact merge** moving a task's
     people onto the survivor.
     They arrive from different write paths — :meth:`TaskService.update_task`
@@ -321,6 +322,10 @@ class TaskUpdated(DomainEvent):
     ``icon: (old_key, new_key)``, where a key is the ``TaskIcon`` value and
     ``None`` is "no icon" — so a cleared icon is ``(key, None)``. The field names
     are the history labels; the web app words them.
+
+    **A series that ran out** is ``stopped_series_name: (None, name)`` beside the
+    status that completed the task, and ``(name, None)`` beside the one that
+    reopens or cancels it.
 
     **Only what actually moved is named.** Setting a task's text to the text it
     already has puts no ``text`` key here, so a subscriber never has to tell a

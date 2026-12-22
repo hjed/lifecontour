@@ -516,6 +516,21 @@ class TestReopeningADoneTaskNeedsAcknowledgement:
         assert result.due_journal_id == NEW_DUE_JOURNAL_ID
 
     @pytest.mark.asyncio
+    async def test_reopening_forgets_the_series_it_stopped_in(
+        self,
+        service: TaskService,
+        mock_task_repo: AsyncMock,
+        mock_transaction: AsyncMock,
+    ) -> None:
+        mock_task_repo.find_by_id_for_update.return_value = replace(
+            make_task(TaskStatus.DONE), stopped_series_name="Weekly review"
+        )
+
+        result = await retarget(service, mock_transaction, acknowledge_reopen=True)
+
+        assert result.stopped_series_name is None
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("current", [TaskStatus.NOT_DONE, TaskStatus.CANCELLED])
     async def test_the_other_statuses_need_no_acknowledgement(
         self,
