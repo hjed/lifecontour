@@ -134,6 +134,14 @@ class TaskAttributes(BaseModel):
     icon: TaskIcon | None = Field(
         ..., description="An icon key from the fixed set, or null"
     )
+    stopped_series_name: str | None = Field(
+        ...,
+        description=(
+            "On a done task that recurs in a journal series, the name of that "
+            "series when it had no next journal: the task did not recur and has "
+            "no next copy. Null on every other task."
+        ),
+    )
     created_at: datetime | None = Field(default=None, description="Creation timestamp")
     updated_at: datetime | None = Field(default=None, description="Last update")
 
@@ -157,6 +165,7 @@ def task_attribute_values(
         "due_date": task.due_date,
         "flagged": task.flagged,
         "icon": task.icon,
+        "stopped_series_name": task.stopped_series_name,
         "created_at": task.created_at,
         "updated_at": task.updated_at,
     }
@@ -361,8 +370,11 @@ class TaskUpdateAttributes(BaseModel):
             "task on a list moves between any of them, so a done or cancelled "
             "list task is reopened here by sending not_done. A cancelled "
             "journal-only task cannot be moved back here — retarget it onto a "
-            "new future journal to reopen it as not done. Omit to leave it "
-            "unchanged."
+            "new future journal to reopen it as not done. Completing a task "
+            "that recurs leaves its next copy on the same list; if it recurs in "
+            "a journal series with no next journal there is no copy, and "
+            "stopped_series_name in the answer names the series. Omit to leave "
+            "it unchanged."
         ),
     )
     flagged: StrictBool | None = Field(

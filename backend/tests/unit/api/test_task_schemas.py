@@ -751,6 +751,7 @@ class TestTaskResponse:
                 due_date=None,
                 flagged=False,
                 icon=None,
+                stopped_series_name=None,
                 created_at=self._task().created_at,
                 updated_at=self._task().updated_at,
             ),
@@ -773,6 +774,7 @@ class TestTaskResponse:
                     due_date=None,
                     flagged=False,
                     icon=None,
+                    stopped_series_name=None,
                 ),
             )
         )
@@ -791,6 +793,7 @@ class TestTaskResponse:
             due_date=None,
             flagged=False,
             icon=None,
+            stopped_series_name=None,
         )
 
         assert attributes.created_at is None
@@ -820,6 +823,7 @@ class TestTheTaskResourceCarriesItsJournalTrail:
             due_date=None,
             flagged=False,
             icon=None,
+            stopped_series_name=None,
             intermediate_journal_ids=[7, 8],
         )
 
@@ -838,6 +842,7 @@ class TestTheTaskResourceCarriesItsJournalTrail:
             due_date=None,
             flagged=False,
             icon=None,
+            stopped_series_name=None,
         )
 
         assert attributes.intermediate_journal_ids == []
@@ -855,6 +860,7 @@ class TestTheTaskResourceCarriesItsJournalTrail:
                     due_date=None,
                     flagged=False,
                     icon=None,
+                    stopped_series_name=None,
                     intermediate_journal_ids=[7],
                 ),
             )
@@ -874,6 +880,7 @@ class TestTheTaskResourceCarriesItsJournalTrail:
             due_date=None,
             flagged=False,
             icon=None,
+            stopped_series_name=None,
         )
         second = TaskAttributes(
             text="b",
@@ -884,6 +891,7 @@ class TestTheTaskResourceCarriesItsJournalTrail:
             due_date=None,
             flagged=False,
             icon=None,
+            stopped_series_name=None,
         )
         first.intermediate_journal_ids.append(99)
 

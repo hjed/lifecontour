@@ -544,6 +544,11 @@ async def update_task(
     in any status. ``"icon": null`` clears the icon; an absent ``icon`` leaves
     it alone.
 
+    Completing a task that **recurs** leaves its next copy on the same list; the
+    answer is still the task named here. One recurring in a journal series that
+    has no next journal leaves no copy, and ``stopped_series_name`` names the
+    series until the task is reopened or cancelled.
+
     A **task on a list** takes a ``due_date`` the same way: a ``YYYY-MM-DD``
     day sets or changes it, ``null`` clears it, and the status is kept — a
     plain edit, with no acknowledgement. A day that is set must be today or
