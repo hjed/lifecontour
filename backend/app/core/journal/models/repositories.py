@@ -1433,6 +1433,39 @@ class JournalSeriesRepository(ABC):
         pass
 
     @abstractmethod
+    async def find_and_hold(
+        self, series_id: UUID, user_id: str
+    ) -> JournalSeries | None:
+        """Find a series and keep it from being deleted until commit.
+
+        The hold conflicts with a series delete or merge, but not with adding a
+        member. A journal merge adds members while it holds the journals, so a
+        caller may hold a series first and then lock journals.
+        """
+        pass
+
+    @abstractmethod
+    async def find_next_journal_id(
+        self,
+        series_id: UUID,
+        user_id: str,
+        *,
+        due_journal_id: int | None,
+        tomorrow: datetime,
+    ) -> int | None:
+        """The journal in the series that a recurring task's next copy is due in.
+
+        Members are ordered by start, then id. When ``due_journal_id`` is a
+        member this is the first one after it, whether or not that is past.
+        Otherwise the task has no place in the series, and it is the first one
+        starting at or after ``tomorrow``, the user's next local midnight.
+
+        A cancelled event is never the answer, though a cancelled due journal
+        still marks its place. Nothing is locked.
+        """
+        pass
+
+    @abstractmethod
     async def find_all(self, user_id: str) -> list[JournalSeries]:
         """Get all series for a user, ordered by name."""
         pass

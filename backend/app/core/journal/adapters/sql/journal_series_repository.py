@@ -1,9 +1,11 @@
 """SQL implementation of JournalSeriesRepository."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from core_shared.models.journals.event_state import EventState
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -19,6 +21,42 @@ _QUALIFIED_SERIES_COLUMNS = (
     "s.id, s.user_id, s.name, s.description, s.calendar_id, "
     "s.recurring_event_id, s.created_at, s.updated_at"
 )
+
+_FIND_AND_HOLD = text(
+    f"""
+    SELECT {_SERIES_COLUMNS}
+    FROM journal_series
+    WHERE id = :series_id AND user_id = :user_id
+    FOR KEY SHARE
+    """
+)
+
+_FIND_NEXT_JOURNAL = text(
+    """
+    WITH members AS (
+        SELECT j.id, j.event_date_range_start AS starts_at
+        FROM journal_series_members m
+        JOIN journal_series s ON s.id = m.series_id
+        JOIN journals j ON j.id = m.journal_id
+        WHERE m.series_id = :series_id
+          AND s.user_id = :user_id
+          AND j.user_id = :user_id
+    )
+    SELECT candidate.id
+    FROM members candidate
+    LEFT JOIN members due ON due.id = CAST(:due_journal_id AS INTEGER)
+    WHERE CASE
+            WHEN due.id IS NULL THEN candidate.starts_at >= :tomorrow
+            ELSE (candidate.starts_at, candidate.id) > (due.starts_at, due.id)
+          END
+      AND NOT EXISTS (
+          SELECT 1 FROM journal_calendar_info info
+          WHERE info.journal_id = candidate.id AND info.event_state = :cancelled
+      )
+    ORDER BY candidate.starts_at, candidate.id
+    LIMIT 1
+    """
+).bindparams(cancelled=EventState.CANCELLED.value)
 
 
 def _row_to_series(row: Any) -> JournalSeries:
@@ -55,6 +93,37 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
         )
         row = result.fetchone()
         return _row_to_series(row) if row else None
+
+    async def find_and_hold(
+        self, series_id: UUID, user_id: str
+    ) -> JournalSeries | None:
+        """Find a series, holding its row ``FOR KEY SHARE`` until commit."""
+        result = await self.conn.execute(
+            _FIND_AND_HOLD, {"series_id": series_id, "user_id": user_id}
+        )
+        row = result.fetchone()
+        return _row_to_series(row) if row else None
+
+    async def find_next_journal_id(
+        self,
+        series_id: UUID,
+        user_id: str,
+        *,
+        due_journal_id: int | None,
+        tomorrow: datetime,
+    ) -> int | None:
+        """The non-cancelled member after the due journal, or from tomorrow on."""
+        result = await self.conn.execute(
+            _FIND_NEXT_JOURNAL,
+            {
+                "series_id": series_id,
+                "user_id": user_id,
+                "due_journal_id": due_journal_id,
+                "tomorrow": tomorrow,
+            },
+        )
+        next_id: int | None = result.scalar_one_or_none()
+        return next_id
 
     async def find_all(self, user_id: str) -> list[JournalSeries]:
         """Get all series for a user, ordered by name."""

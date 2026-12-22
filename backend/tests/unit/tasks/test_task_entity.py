@@ -506,3 +506,42 @@ class TestRecurrenceOf:
             _list_task(id=41, recurrence_of_task_id=41)
 
         assert exc_info.value.field == "recurrence_of_task_id"
+
+
+@pytest.mark.unit
+class TestStoppedSeries:
+    """The series a done task found no next journal in."""
+
+    def test_a_task_has_not_stopped_by_default(self) -> None:
+        assert _list_task().stopped_series_name is None
+
+    def test_a_done_task_names_the_series_it_stopped_in(self) -> None:
+        task = _list_task(status=TaskStatus.DONE, stopped_series_name="Weekly review")
+
+        assert task.stopped_series_name == "Weekly review"
+
+    @pytest.mark.parametrize("status", [TaskStatus.NOT_DONE, TaskStatus.CANCELLED])
+    def test_only_a_done_task_may_have_stopped(self, status: TaskStatus) -> None:
+        with pytest.raises(TaskValidationError) as exc_info:
+            _list_task(status=status, stopped_series_name="Weekly review")
+
+        assert exc_info.value.field == "stopped_series_name"
+
+    def test_a_blank_series_name_is_refused(self) -> None:
+        with pytest.raises(TaskValidationError) as exc_info:
+            _list_task(status=TaskStatus.DONE, stopped_series_name="  ")
+
+        assert exc_info.value.field == "stopped_series_name"
+
+    @pytest.mark.parametrize("status", [TaskStatus.NOT_DONE, TaskStatus.CANCELLED])
+    def test_leaving_done_forgets_the_series(self, status: TaskStatus) -> None:
+        task = _list_task(status=TaskStatus.DONE, stopped_series_name="Weekly review")
+
+        left = task.with_status(status)
+
+        assert left == replace(task, status=status, stopped_series_name=None)
+
+    def test_staying_done_keeps_the_series(self) -> None:
+        task = _list_task(status=TaskStatus.DONE, stopped_series_name="Weekly review")
+
+        assert task.with_status(TaskStatus.DONE) == task
