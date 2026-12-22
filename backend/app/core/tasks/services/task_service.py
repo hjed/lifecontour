@@ -3079,6 +3079,7 @@ class TaskService:
                 previous_due_journal_id=previous_due_journal_id,
                 due_journal_id=due_journal_id,
                 previous_status=task.status,
+                previous_stopped_series_name=task.stopped_series_name,
                 source=source,
                 changed_by=changed_by,
                 transaction=transaction,
