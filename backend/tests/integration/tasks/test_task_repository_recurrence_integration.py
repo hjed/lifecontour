@@ -338,6 +338,30 @@ class TestRecurrenceUpdate:
         assert found.recurrence_of_task_id == original_id
 
 
+class TestStoppedSeriesUpdate:
+    """An update stores, keeps and clears the series a task stopped in."""
+
+    async def test_a_stopped_series_is_stored_kept_and_cleared(
+        self,
+        async_connection: AsyncConnection,
+        task_repository: SqlTaskRepository,
+        list_id: int,
+    ) -> None:
+        task_id = await create_list_task(async_connection, task_list_id=list_id)
+        task = await _read(task_repository, task_id)
+
+        stopped = await task_repository.save(
+            replace(task, status=TaskStatus.DONE, stopped_series_name="Weekly review")
+        )
+        renamed = await task_repository.save(replace(stopped, text="renamed"))
+        reopened = await task_repository.save(renamed.with_status(TaskStatus.NOT_DONE))
+
+        assert stopped.stopped_series_name == "Weekly review"
+        assert renamed.stopped_series_name == "Weekly review"
+        assert reopened.stopped_series_name is None
+        assert await _read(task_repository, task_id) == reopened
+
+
 class TestRecurrenceOwnerScoping:
     """Another user cannot write a recurrence onto someone else's task."""
 

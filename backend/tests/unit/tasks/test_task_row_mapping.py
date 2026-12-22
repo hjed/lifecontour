@@ -51,6 +51,7 @@ def _row(**overrides: object) -> SimpleNamespace:
         "recurrence_interval_unit": None,
         "recurrence_series_id": None,
         "recurrence_of_task_id": None,
+        "stopped_series_name": None,
         "created_at": datetime(2026, 8, 1, 9, 0, tzinfo=UTC),
         "updated_at": datetime(2026, 8, 2, 10, 30, tzinfo=UTC),
     }
@@ -227,3 +228,10 @@ class TestRecurrenceMapping:
         assert {*recurrence_columns(None), "recurrence_of_task_id"} <= set(
             _TASK_COLUMN_NAMES
         )
+
+    def test_the_series_a_done_task_stopped_in_is_carried(self) -> None:
+        task = _row_to_task(
+            _row(**_LIST_COLUMNS, status="done", stopped_series_name="Weekly review")
+        )
+
+        assert task.stopped_series_name == "Weekly review"

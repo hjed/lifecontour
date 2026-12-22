@@ -64,6 +64,7 @@ _TASK_COLUMN_NAMES = (
     "recurrence_interval_unit",
     "recurrence_series_id",
     "recurrence_of_task_id",
+    "stopped_series_name",
     "created_at",
     "updated_at",
 )
@@ -441,6 +442,7 @@ def _row_to_task(row: Any) -> Task:
         icon=None if row.icon is None else TaskIcon(row.icon),
         recurrence=_row_to_recurrence(row),
         recurrence_of_task_id=row.recurrence_of_task_id,
+        stopped_series_name=row.stopped_series_name,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -513,7 +515,8 @@ class SqlTaskRepository(TaskRepository):
 
         Writes the task's own values — text, status, anchors, due date, flag,
         icon and recurrence setting. ``recurrence_of_task_id`` is written on
-        insert only: where a copy came from never changes.
+        insert only: where a copy came from never changes. ``stopped_series_name``
+        is written on update only: it records completing a stored task.
 
         An **update** never writes its list membership (``task_list_id``,
         ``position``): joining, leaving, moving and reordering are operations of
@@ -627,6 +630,7 @@ class SqlTaskRepository(TaskRepository):
                 recurrence_interval_count = :recurrence_interval_count,
                 recurrence_interval_unit = :recurrence_interval_unit,
                 recurrence_series_id = :recurrence_series_id,
+                stopped_series_name = :stopped_series_name,
                 updated_at = now()
             WHERE id = :id AND user_id = :user_id
             RETURNING {_TASK_COLUMNS}
@@ -644,6 +648,7 @@ class SqlTaskRepository(TaskRepository):
                 "due_date": task.due_date,
                 "flagged": task.flagged,
                 "icon": _icon_value(task),
+                "stopped_series_name": task.stopped_series_name,
                 **recurrence_columns(task.recurrence),
             },
         )
