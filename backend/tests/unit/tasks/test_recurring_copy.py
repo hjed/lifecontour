@@ -31,6 +31,8 @@ EVERY_TWO_WEEKS = IntervalRecurrence(
     interval=RecurrenceInterval(count=2, unit=RecurrenceIntervalUnit.WEEK)
 )
 
+IN_A_SERIES = SeriesRecurrence(series_id=uuid4())
+
 
 def _completed(recurrence: TaskRecurrence | None) -> Task:
     """A done task with something in every field a copy keeps or drops."""
@@ -53,7 +55,9 @@ def _completed(recurrence: TaskRecurrence | None) -> Task:
 class TestNextRecurringCopy:
     def test_the_copy_keeps_the_task_and_leaves_its_past_behind(self) -> None:
         """Text, marks, place and setting; no creating journal, date or id."""
-        copy = next_recurring_copy(_completed(NoDateRecurrence()), COMPLETED_ON)
+        copy = next_recurring_copy(
+            _completed(NoDateRecurrence()), COMPLETED_ON, next_journal_id=None
+        )
 
         assert copy == Task(
             user_id="test-user-123",
@@ -69,7 +73,9 @@ class TestNextRecurringCopy:
 
     def test_an_interval_counts_from_the_completion_day(self) -> None:
         """Not from the day the completed task was due."""
-        copy = next_recurring_copy(_completed(EVERY_TWO_WEEKS), COMPLETED_ON)
+        copy = next_recurring_copy(
+            _completed(EVERY_TWO_WEEKS), COMPLETED_ON, next_journal_id=None
+        )
 
         assert copy is not None
         assert copy.due_date == date(2026, 12, 4)
@@ -80,15 +86,29 @@ class TestNextRecurringCopy:
             _completed(EVERY_TWO_WEEKS), due_date=None, due_journal_id=22
         )
 
-        copy = next_recurring_copy(completed, COMPLETED_ON)
+        copy = next_recurring_copy(completed, COMPLETED_ON, next_journal_id=None)
 
         assert copy is not None
         assert copy.due_journal_id is None
         assert copy.due_date == date(2026, 12, 4)
 
-    @pytest.mark.parametrize("recurrence", [None, SeriesRecurrence(series_id=uuid4())])
-    def test_no_copy_without_a_mode_that_makes_one(
+    def test_a_series_copy_is_due_in_the_next_journal(self) -> None:
+        """Whatever the completed task was due on."""
+        completed = _completed(IN_A_SERIES)
+
+        copy = next_recurring_copy(completed, COMPLETED_ON, next_journal_id=33)
+
+        assert copy is not None
+        assert (copy.due_journal_id, copy.due_date) == (33, None)
+        assert copy.recurrence == IN_A_SERIES
+        assert copy.recurrence_of_task_id == completed.id
+
+    @pytest.mark.parametrize("recurrence", [None, IN_A_SERIES])
+    def test_no_copy_without_a_recurrence_or_a_next_journal(
         self, recurrence: TaskRecurrence | None
     ) -> None:
-        """Series mode needs the series' journals, which this rule cannot see."""
-        assert next_recurring_copy(_completed(recurrence), COMPLETED_ON) is None
+        completed = _completed(recurrence)
+
+        assert (
+            next_recurring_copy(completed, COMPLETED_ON, next_journal_id=None) is None
+        )

@@ -219,7 +219,9 @@ class TestInsertRecurringCopy:
             async_connection, task_list_id=list_id, position=2
         )
         copy = next_recurring_copy(
-            await _read(task_repository, original_id), date(2026, 11, 20)
+            await _read(task_repository, original_id),
+            date(2026, 11, 20),
+            next_journal_id=None,
         )
         assert copy is not None
 
