@@ -9,6 +9,7 @@ in the ``IntegrationRegistryService``.
 from __future__ import annotations
 
 import structlog
+from core_shared.repositories import SyncJobRepository
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -73,33 +74,13 @@ class GoogleIntegrationProvider:
                     break
 
         # 2. Query sync job summary
-        sync_stmt = text("""
-            SELECT
-                (SELECT completed_at
-                 FROM sync_jobs
-                 WHERE user_id = :user_id
-                   AND integration_source = 'google'
-                   AND status = 'completed'
-                 ORDER BY completed_at DESC
-                 LIMIT 1) AS last_sync_time,
-                (SELECT COUNT(*)
-                 FROM sync_jobs
-                 WHERE user_id = :user_id
-                   AND integration_source = 'google'
-                   AND status = 'completed') AS completed_count,
-                (SELECT COUNT(*)
-                 FROM sync_jobs
-                 WHERE user_id = :user_id
-                   AND integration_source = 'google'
-                   AND status = 'failed') AS failed_count
-        """)
-        sync_result = await connection.execute(sync_stmt, {"user_id": user_id})
-        sync_row = sync_result.fetchone()
-
+        jobs = await SyncJobRepository(connection).summarise(
+            user_id=user_id, integration_source=self.integration_id
+        )
         sync_summary = SyncSummary(
-            last_sync_time=sync_row.last_sync_time if sync_row else None,
-            sync_count=sync_row.completed_count if sync_row else 0,
-            error_count=sync_row.failed_count if sync_row else 0,
+            last_sync_time=jobs.last_completed_at,
+            sync_count=jobs.completed_count,
+            error_count=jobs.error_count,
         )
 
         # 3. Derive status

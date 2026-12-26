@@ -23,3 +23,15 @@ def without_push_intents() -> Iterator[None]:
 
     with patch("worker.create_person_once", create):
         yield
+
+
+@pytest.fixture
+def without_sync_job_rows() -> Iterator[None]:
+    """Skip the ``sync_jobs`` writes a mocked session cannot answer."""
+    with (
+        patch(
+            "core_shared.tracked_enqueue.SyncJobRepository", return_value=AsyncMock()
+        ),
+        patch("worker.SyncJobRepository", return_value=AsyncMock()),
+    ):
+        yield

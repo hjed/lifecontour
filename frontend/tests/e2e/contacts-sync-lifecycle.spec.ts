@@ -10,6 +10,7 @@ import {
   disconnectImmich,
   externalLinks,
   FakeIntegrations,
+  googleSyncSummary,
   runGoogleSync,
   startImmichSync,
   waitForInboundApplied,
@@ -230,6 +231,37 @@ test.describe('Contact sync lifecycle', () => {
 
     expect(await contactsNamed(page, firstName)).toHaveLength(0);
     expect(await fakes.liveGooglePeopleNamed(firstName)).toHaveLength(0);
+  });
+
+  test('a sync that could not send a contact says so on the integrations page', async ({
+    authenticatedPage: page,
+  }) => {
+    const firstName = uniqueName('Refused');
+    const contact = await new TestDataManager(page).createContact({
+      firstName,
+      lastName: 'Hopper',
+      exactName: true,
+    });
+    await runGoogleSync(page);
+    const before = await googleSyncSummary(page);
+
+    await fakes.refuseGoogleUpdates();
+    await patchField(page, String(contact.id), 'last_name', 'Lovelace');
+    await runGoogleSync(page, '1 contact could not be sent to Google');
+
+    const after = await googleSyncSummary(page);
+    expect(after.error_count).toBe(before.error_count + 1);
+    expect(after.sync_count).toBe(before.sync_count + 1);
+    expect(Date.parse(after.last_sync_time)).toBeGreaterThan(
+      Date.parse(before.last_sync_time)
+    );
+    await page.goto('/integrations');
+    const panel = page.getByTestId('integration-panel-google');
+    await expect(panel).toContainText('Last synced');
+    await panel.getByRole('button', { name: 'Sync History' }).click();
+    await expect(page.getByTestId('sync-job-item').first()).toContainText(
+      '1 contact could not be sent to Google'
+    );
   });
 
   test('a person created in Google is imported once', async ({

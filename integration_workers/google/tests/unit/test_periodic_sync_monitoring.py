@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("without_sync_job_rows")
+
 
 class TestPeriodicSyncLogging:
     """Test periodic sync logging and observability."""

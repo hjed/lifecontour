@@ -88,6 +88,7 @@ from core_shared.sync_base import (
     serialise_synced_entries,
 )
 from core_shared.telemetry import setup_telemetry, trace_arq_job
+from core_shared.tracked_enqueue import enqueue_tracked_job
 from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 from sqlalchemy import text
@@ -2507,6 +2508,59 @@ async def _update_sync_job_status(
         )
 
 
+def _counted(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def _contacts_left_behind(metrics: dict[str, Any]) -> str | None:
+    """What a completed contacts sync could not do, for the user to read.
+
+    Recorded as the job's error message, which the integration status counts as
+    an error: a contact Google rejects on every sync must not look healthy.
+    """
+    problems = []
+    if metrics.get("push_failed"):
+        problems.append("Contacts could not be sent to Google")
+    if unsent := metrics.get("push_error_count", 0):
+        problems.append(f"{_counted(unsent, 'contact')} could not be sent to Google")
+    if unread := metrics.get("errors", 0):
+        problems.append(f"{_counted(unread, 'contact')} could not be read from Google")
+    return "; ".join(problems) or None
+
+
+def _calendars_left_behind(metrics: dict[str, Any]) -> str | None:
+    """What a completed calendar sync could not do; see ``_contacts_left_behind``."""
+    problems = []
+    if failed := metrics["calendars_failed"]:
+        problems.append(f"{_counted(failed, 'calendar')} could not be synced")
+    # Each failed calendar is counted among the errors too.
+    if unread := metrics["errors"] - failed:
+        problems.append(f"{_counted(unread, 'event')} could not be read from Google")
+    return "; ".join(problems) or None
+
+
+async def _record_failed_sync(
+    session_factory: Callable[[], Any], job_id: str, error: Exception
+) -> None:
+    """Fail the job's row on a session the sync did not break; never raises."""
+    try:
+        async with session_factory() as session:
+            await _update_sync_job_status(
+                session=session,
+                job_id=job_id,
+                status="failed",
+                completed_at=datetime.now(UTC),
+                error_message=str(error),
+            )
+            await session.commit()
+    except Exception as update_error:  # noqa: BLE001
+        logger.error(
+            "Failed to update job status to failed",
+            job_id=job_id,
+            error=str(update_error),
+        )
+
+
 async def _check_job_cancelled(session: AsyncSession, job_id: str) -> bool:
     """
     Check if a job has been cancelled.
@@ -2572,87 +2626,42 @@ async def periodic_sync_all_accounts(ctx: dict[str, Any]) -> dict[str, Any]:
                 accounts_count=accounts_found,
             )
 
-            # Enqueue sync jobs for each account (both contacts and calendar)
-            for row in accounts:
-                user_id = row[0]
-                google_account_email = row[1]
-
-                # Enqueue contacts sync
-                try:
-                    job = await ctx["redis"].enqueue_job(
-                        "sync_google_contacts",
-                        google_account_email,
-                        user_id,
-                        "smart",  # Use smart sync for periodic syncs
-                        _job_timeout=600,  # 10 minutes
-                        _queue_name=ARQ_QUEUE_NAME,
-                    )
-
-                    if job:
-                        jobs_enqueued += 1
-                        logger.info(
-                            "Enqueued periodic contacts sync job",
-                            job_id=job.job_id,
+            for user_id, google_account_email in accounts:
+                for function in ("sync_google_contacts", "sync_calendar_events"):
+                    try:
+                        job_id = await enqueue_tracked_job(
+                            session,
+                            ctx["redis"],
+                            function,
+                            google_account_email,
+                            user_id,
+                            "smart",
+                            queue_name=ARQ_QUEUE_NAME,
+                            user_id=str(user_id),
+                            integration_source="google",
+                            sync_type="smart",
+                        )
+                    except Exception as e:  # noqa: BLE001
+                        errors.append(
+                            f"Error enqueueing {function} for "
+                            f"{google_account_email}: {e}"
+                        )
+                        logger.error(
+                            "Error enqueueing periodic sync job",
+                            function=function,
                             google_account_email=google_account_email,
                             user_id=user_id,
+                            error=str(e),
+                            error_type=type(e).__name__,
                         )
-                    else:
-                        error_msg = f"Failed to enqueue contacts sync for {google_account_email}"
-                        errors.append(error_msg)
-                        logger.warning(
-                            "Failed to enqueue periodic contacts sync job",
-                            google_account_email=google_account_email,
-                            user_id=user_id,
-                        )
-
-                except Exception as e:  # noqa: BLE001
-                    error_msg = f"Error enqueueing contacts sync for {google_account_email}: {str(e)}"
-                    errors.append(error_msg)
-                    logger.error(
-                        "Error enqueueing periodic contacts sync job",
+                        continue
+                    jobs_enqueued += 1
+                    logger.info(
+                        "Enqueued periodic sync job",
+                        function=function,
+                        job_id=job_id,
                         google_account_email=google_account_email,
                         user_id=user_id,
-                        error=str(e),
-                        error_type=type(e).__name__,
-                    )
-
-                # Enqueue calendar events sync
-                try:
-                    cal_job = await ctx["redis"].enqueue_job(
-                        "sync_calendar_events",
-                        google_account_email,
-                        user_id,
-                        "smart",
-                        _job_timeout=600,
-                        _queue_name=ARQ_QUEUE_NAME,
-                    )
-
-                    if cal_job:
-                        jobs_enqueued += 1
-                        logger.info(
-                            "Enqueued periodic calendar sync job",
-                            job_id=cal_job.job_id,
-                            google_account_email=google_account_email,
-                            user_id=user_id,
-                        )
-                    else:
-                        error_msg = f"Failed to enqueue calendar sync for {google_account_email}"
-                        errors.append(error_msg)
-                        logger.warning(
-                            "Failed to enqueue periodic calendar sync job",
-                            google_account_email=google_account_email,
-                            user_id=user_id,
-                        )
-
-                except Exception as e:  # noqa: BLE001
-                    error_msg = f"Error enqueueing calendar sync for {google_account_email}: {str(e)}"
-                    errors.append(error_msg)
-                    logger.error(
-                        "Error enqueueing periodic calendar sync job",
-                        google_account_email=google_account_email,
-                        user_id=user_id,
-                        error=str(e),
-                        error_type=type(e).__name__,
                     )
 
         logger.info(
@@ -2879,6 +2888,7 @@ async def sync_google_contacts(
                 contacts_created=metrics.get("contacts_created", 0),
                 contacts_updated=metrics.get("contacts_updated", 0),
                 contacts_deleted=metrics.get("contacts_deleted", 0),
+                error_message=_contacts_left_behind(metrics),
                 progress=100,
             )
 
@@ -2977,23 +2987,7 @@ async def sync_google_contacts(
             sync_type=sync_type, error_type=type(e).__name__
         )
 
-        # Update job status to failed
-        try:
-            async with session_factory() as session:
-                await _update_sync_job_status(
-                    session=session,
-                    job_id=job_id,
-                    status="failed",
-                    completed_at=datetime.now(UTC),
-                    error_message=str(e),
-                )
-                await session.commit()
-        except Exception as update_error:  # noqa: BLE001
-            logger.error(
-                "Failed to update job status to failed",
-                job_id=job_id,
-                error=str(update_error),
-            )
+        await _record_failed_sync(session_factory, job_id, e)
 
         # Return error result
         return {
@@ -5660,6 +5654,15 @@ async def sync_calendar_events(
 
     try:
         async with session_factory() as session:
+            await _update_sync_job_status(
+                session=session,
+                job_id=job_id,
+                status="running",
+                started_at=started_at,
+                progress=0,
+            )
+            await session.commit()
+
             client = _create_google_client(session, user_id, google_account_email)
 
             # Re-read what the account is allowed to do with each calendar
@@ -5692,6 +5695,8 @@ async def sync_calendar_events(
             for cal_row in synced_calendars:
                 if not cal_row.is_synced_to_google:
                     continue
+                if await _check_job_cancelled(session, job_id):
+                    raise JobCancelledException(job_id=job_id)
                 # Counted apart so a rolled-back calendar reports none of the
                 # events it queued.
                 calendar_metrics: Counter[str] = Counter()
@@ -5722,6 +5727,18 @@ async def sync_calendar_events(
                     continue
                 for key, count in calendar_metrics.items():
                     metrics[key] = metrics.get(key, 0) + count
+
+            if await _check_job_cancelled(session, job_id):
+                raise JobCancelledException(job_id=job_id)
+            await _update_sync_job_status(
+                session=session,
+                job_id=job_id,
+                status="completed",
+                completed_at=datetime.now(UTC),
+                error_message=_calendars_left_behind(metrics),
+                progress=100,
+            )
+            await session.commit()
 
         duration = (datetime.now(UTC) - started_at).total_seconds()
         metrics["completed_at"] = datetime.now(UTC).isoformat()
@@ -5758,6 +5775,18 @@ async def sync_calendar_events(
 
         return {"status": "success", **metrics}
 
+    except JobCancelledException:
+        logger.info(
+            "Inbound calendar events sync cancelled",
+            job_id=job_id,
+            google_account_email=google_account_email,
+            **metrics,
+        )
+        metrics_collector.increment_job_total(
+            job_type="calendar_sync", status="cancelled"
+        )
+        return {"status": "cancelled", "job_id": job_id, **metrics}
+
     except Exception as e:  # noqa: BLE001
         duration = (datetime.now(UTC) - started_at).total_seconds()
         logger.error(
@@ -5776,6 +5805,7 @@ async def sync_calendar_events(
         metrics_collector.increment_sync_errors(
             sync_type="calendar_inbound", error_type=type(e).__name__
         )
+        await _record_failed_sync(session_factory, job_id, e)
         return {
             "status": "error",
             "google_account_email": google_account_email,
