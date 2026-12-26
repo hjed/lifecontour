@@ -839,6 +839,7 @@ class TestGoogleAPIClientGroupManagement:
             )
 
 
+@pytest.mark.usefixtures("without_push_intents")
 class TestPushContactWithTagsEndToEnd:
     """End-to-end unit test for pushing a contact with tags to Google."""
 

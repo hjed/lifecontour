@@ -21,8 +21,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 import structlog
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy import Row, text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from core_shared.models.sync_metadata import PRIMARY_LINK_FIRST
 from core_shared.sync_base import (
@@ -45,7 +45,7 @@ class IntegrationLinkRepository:
         connection: An async SQLAlchemy connection.
     """
 
-    def __init__(self, connection: AsyncConnection) -> None:
+    def __init__(self, connection: AsyncConnection | AsyncSession) -> None:
         self._conn = connection
 
     async def find_link_by_external(
@@ -123,6 +123,27 @@ class IntegrationLinkRepository:
         result = await self._conn.execute(query, params)
         row = result.fetchone()
         return self._row_to_dict(row) if row else None
+
+    async def contact_push_target(
+        self, contact_id: int, integration_source: str
+    ) -> Row[Any] | None:
+        """The link a push of the contact goes to, or ``None`` if it has none.
+
+        Its ``external_id`` and ``version_hash``: the primary link, else the
+        oldest secondary.
+        """
+        result = await self._conn.execute(
+            text(f"""
+                SELECT external_id, version_hash
+                FROM sync_metadata
+                WHERE integration_source = :integration_source
+                  AND internal_id = :internal_id
+                ORDER BY {PRIMARY_LINK_FIRST}
+                LIMIT 1
+            """),
+            {"integration_source": integration_source, "internal_id": contact_id},
+        )
+        return result.fetchone()
 
     async def contact_external_ids(
         self, contact_id: int, integration_source: str, *, user_id: str

@@ -7,6 +7,7 @@ to track synchronization state and external references.
 
 from core_shared.models.base import Base
 from core_shared.models.contact_merged_alias import ContactMergedAlias
+from core_shared.models.contact_push_intent import ContactPushIntent
 from core_shared.models.journal_external_event_link import (
     ExternalEventLinkSyncCapability,
     ExternalEventLinkSyncStatus,
@@ -32,6 +33,7 @@ from core_shared.models.sync_metadata import SyncMetadata, SyncStatus
 __all__ = [
     "Base",
     "ContactMergedAlias",
+    "ContactPushIntent",
     "ContactSyncEventData",
     "PendingEntityMapping",
     "SyncMetadata",
