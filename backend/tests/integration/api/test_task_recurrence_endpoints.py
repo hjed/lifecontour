@@ -6,17 +6,21 @@ dashboard's and the journal page's. What the copy holds is proved in
 file is about the request reaching it, and the answer staying the task named.
 """
 
+from datetime import UTC, datetime
+
 import pytest
 from core_shared.models.history import Provenance
-from core_shared.models.tasks import NoDateRecurrence
+from core_shared.models.tasks import NoDateRecurrence, SeriesRecurrence
 from httpx import AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
+from tests.integration.series_merge_seeding import seed_member
 from tests.integration.tasks.task_seeding import (
     OTHER_USER_ID,
     USER_ID,
     create_list_task,
+    seed_series,
     seed_task_list_id,
     task_events,
 )
@@ -64,6 +68,45 @@ async def test_completing_leaves_the_next_copy_made_in_the_ui(
     (created,) = await task_events(async_connection, task_id=copy.id)
     assert created.payload["source"] == Provenance.UI.value
     assert created.payload["changed_by"] == "ui"
+
+
+async def test_completing_in_a_series_until_it_runs_out(
+    authenticated_client: AsyncClient,
+    async_connection: AsyncConnection,
+    task_repository: SqlTaskRepository,
+) -> None:
+    """The first completion recurs into the last journal; the copy's says so."""
+    list_id = await seed_task_list_id(async_connection)
+    series_id = await seed_series(async_connection)
+    first, last = [
+        await seed_member(
+            async_connection,
+            series_id,
+            title="Weekly review",
+            start=datetime(2026, 8, day, 9, 0, tzinfo=UTC),
+        )
+        for day in (1, 8)
+    ]
+    task_id = await create_list_task(
+        async_connection,
+        task_list_id=list_id,
+        due_journal_id=first,
+        recurrence=SeriesRecurrence(series_id=series_id),
+    )
+
+    recurred = await _complete(authenticated_client, task_id)
+    (copy,) = await task_repository.find_open_tasks_on_list(list_id, USER_ID)
+    assert copy.id is not None
+    stopped = await _complete(authenticated_client, copy.id)
+    read = await authenticated_client.get(f"/api/tasks/{copy.id}")
+
+    assert copy.due_journal_id == last
+    assert recurred.json()["data"]["attributes"]["stopped_series_name"] is None
+    for answer in (stopped, read):
+        assert answer.status_code == 200
+        attributes = answer.json()["data"]["attributes"]
+        assert attributes["stopped_series_name"] == "Weekly review"
+    assert await task_repository.find_open_tasks_on_list(list_id, USER_ID) == []
 
 
 async def test_another_users_recurring_task_is_not_found_and_leaves_no_copy(

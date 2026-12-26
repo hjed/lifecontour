@@ -971,6 +971,12 @@ month and year steps need the domain's
   409 it gives for any other holder, and the whole delete rolls back.
 - The downgrade refuses while any task recurs or records its original.
 
+Migration `0152` adds `stopped_series_name` (`varchar(500)`, as `journal_series.name`): the series a
+completed task found no next journal in. It is a name, not a reference, because the series can later
+be renamed, merged or deleted. `ck_tasks_stopped_series_only_when_done` keeps it to done tasks, so a
+write that moves a task off *done* must clear it in the same statement. The downgrade refuses while
+any task has one.
+
 ### Photo Integration (Iteration 4)
 ```sql
 -- To be implemented when Immich integration is added

@@ -171,7 +171,7 @@ An overdue task stays on the dashboard for **seven days** after it became overdu
 
 **Setting and changing a list task's date:**
 
-- A due date, when set, must be today or later. A due journal, when set, must be dated in the future — the existing rule.
+- A due date, when set, must be today or later. A due journal, when set, must be dated in the future — the existing rule. The copy a recurring task leaves in *next journal in a series* mode is exempt: it follows the series.
 - Changing a date is a plain edit: no acknowledgement step, and it does not change status. A done or cancelled list task is reopened by changing its status, not its date.
 - Whenever a due journal is replaced or cleared — by another journal, a due date, or nothing — the previous due journal becomes an intermediate journal, as with retargeting today.
 
@@ -272,9 +272,9 @@ The copy's date follows the task's recurrence mode:
 |---|---|
 | **No date** | Undated |
 | **Interval after completion** | Completion day + interval (days, weeks, months or years). When recurrence is switched on for a task that already has a due date, the interval is pre-filled with the gap between the task's creation and its due date (created 1 Nov, due 15 Nov → "2 weeks"); each copy reuses the stored interval. |
-| **Next journal in a series** | The next non-cancelled journal in a chosen series dated after today becomes the copy's due journal. Offered by default when the task's due journal belongs to a series. |
+| **Next journal in a series** | The non-cancelled journal immediately after the task's own due journal in a chosen series becomes the copy's due journal, whenever the task is completed: completed late, the copy can be due today or already overdue. A task with no due journal in that series takes the first one dated after today. Offered by default when the task's due journal belongs to a series. |
 
-**No next journal, no copy.** In *next journal in a series* mode a copy is created only if a later journal already exists in the series at the moment the task is completed. If none exists, no copy is made and the chain stops there: the completed task is marked "did not recur — no next *series name* journal", and nothing is created later when a journal appears. The user restarts the routine by adding the task again. There is never an undated placeholder waiting for a journal.
+**No next journal, no copy.** In *next journal in a series* mode a copy is created only if such a journal already exists in the series at the moment the task is completed. If none exists, no copy is made and the chain stops there: the completed task is marked "did not recur — no next *series name* journal", and nothing is created later when a journal appears. The user restarts the routine by adding the task again. There is never an undated placeholder waiting for a journal.
 
 If the series is merged, the task follows the surviving series; if the series is deleted, the mode falls back to *No date*.
 
