@@ -294,47 +294,122 @@ class TestTheCopyIsDueInTheNextJournal:
 
 
 class TestTheSeriesHasNoNextJournal:
-    async def test_no_copy_is_made_even_if_a_journal_is_added_later(
-        self, service: TaskService, async_connection: AsyncConnection
-    ) -> None:
-        weekly = await _seed_weekly(
+    @pytest_asyncio.fixture
+    async def last_week(self, async_connection: AsyncConnection) -> Weekly:
+        """A task due in the last journal of its series."""
+        return await _seed_weekly(
             async_connection, await seed_task_list_id(async_connection), due_week=3
         )
 
-        completed = await _complete(service, async_connection, weekly.task_id)
-        await seed_member(
-            async_connection,
+    @staticmethod
+    async def _add_a_week(conn: AsyncConnection, weekly: Weekly) -> int:
+        return await seed_member(
+            conn,
             weekly.series_id,
             title="Weekly review",
             start=WEEKS[3] + timedelta(weeks=1),
         )
 
-        assert completed.recurrence == weekly.recurrence
-        assert await _open_tasks(async_connection, weekly.list_id) == []
+    @staticmethod
+    async def _set_status(
+        service: TaskService, conn: AsyncConnection, weekly: Weekly, status: TaskStatus
+    ) -> Task:
+        return await service.set_status(
+            user_id=USER_ID, task_id=weekly.task_id, status=status, transaction=conn
+        )
+
+    async def test_the_completion_says_it_did_not_recur(
+        self, service: TaskService, async_connection: AsyncConnection, last_week: Weekly
+    ) -> None:
+        completed = await _complete(service, async_connection, last_week.task_id)
+
+        assert completed.stopped_series_name == "Weekly review"
+        (event,) = await task_events(async_connection)
+        assert event.event_type == "TaskUpdated"
+        assert event.payload["changed_fields"] == {
+            "status": ["not_done", "done"],
+            "stopped_series_name": [None, "Weekly review"],
+        }
+
+    async def test_a_completion_that_recurred_says_nothing(
+        self, service: TaskService, async_connection: AsyncConnection, weekly: Weekly
+    ) -> None:
+        completed = await _complete(service, async_connection, weekly.task_id)
+
+        assert completed.stopped_series_name is None
+
+    async def test_a_later_edit_or_resend_keeps_saying_so(
+        self, service: TaskService, async_connection: AsyncConnection, last_week: Weekly
+    ) -> None:
+        await _complete(service, async_connection, last_week.task_id)
+
+        resent = await _complete(service, async_connection, last_week.task_id)
+        edited = await _complete(
+            service, async_connection, last_week.task_id, text="review the week"
+        )
+
+        assert resent.stopped_series_name == "Weekly review"
+        assert edited.stopped_series_name == "Weekly review"
+        _completion, edit = await task_events(async_connection)
+        assert list(edit.payload["changed_fields"]) == ["text"]
+
+    async def test_reopening_it_takes_that_back(
+        self, service: TaskService, async_connection: AsyncConnection, last_week: Weekly
+    ) -> None:
+        await _complete(service, async_connection, last_week.task_id)
+
+        reopened = await self._set_status(
+            service, async_connection, last_week, TaskStatus.NOT_DONE
+        )
+
+        assert reopened.stopped_series_name is None
+        assert reopened.recurrence == last_week.recurrence
+        _completion, event = await task_events(async_connection)
+        assert event.payload["changed_fields"] == {
+            "status": ["done", "not_done"],
+            "stopped_series_name": ["Weekly review", None],
+        }
+
+    async def test_cancelling_it_takes_that_back_and_ends_the_recurrence(
+        self, service: TaskService, async_connection: AsyncConnection, last_week: Weekly
+    ) -> None:
+        await _complete(service, async_connection, last_week.task_id)
+
+        cancelled = await self._set_status(
+            service, async_connection, last_week, TaskStatus.CANCELLED
+        )
+
+        assert cancelled.stopped_series_name is None
+        assert cancelled.recurrence is None
+        _completion, event = await task_events(async_connection)
+        assert event.payload["changed_fields"] == {
+            "status": ["done", "cancelled"],
+            "recurrence": [f"series:{last_week.series_id}", None],
+            "stopped_series_name": ["Weekly review", None],
+        }
+
+    async def test_no_copy_is_made_even_if_a_journal_is_added_later(
+        self, service: TaskService, async_connection: AsyncConnection, last_week: Weekly
+    ) -> None:
+        completed = await _complete(service, async_connection, last_week.task_id)
+        await self._add_a_week(async_connection, last_week)
+
+        assert completed.recurrence == last_week.recurrence
+        assert await _open_tasks(async_connection, last_week.list_id) == []
 
     async def test_completing_it_again_finds_a_journal_added_since(
-        self, service: TaskService, async_connection: AsyncConnection
+        self, service: TaskService, async_connection: AsyncConnection, last_week: Weekly
     ) -> None:
-        weekly = await _seed_weekly(
-            async_connection, await seed_task_list_id(async_connection), due_week=3
-        )
-        await _complete(service, async_connection, weekly.task_id)
-        added = await seed_member(
-            async_connection,
-            weekly.series_id,
-            title="Weekly review",
-            start=WEEKS[3] + timedelta(weeks=1),
-        )
-        await service.set_status(
-            user_id=USER_ID,
-            task_id=weekly.task_id,
-            status=TaskStatus.NOT_DONE,
-            transaction=async_connection,
+        await _complete(service, async_connection, last_week.task_id)
+        added = await self._add_a_week(async_connection, last_week)
+        await self._set_status(
+            service, async_connection, last_week, TaskStatus.NOT_DONE
         )
 
-        await _complete(service, async_connection, weekly.task_id)
+        completed = await _complete(service, async_connection, last_week.task_id)
 
-        (copy,) = await _open_tasks(async_connection, weekly.list_id)
+        assert completed.stopped_series_name is None
+        (copy,) = await _open_tasks(async_connection, last_week.list_id)
         assert copy.due_journal_id == added
 
 

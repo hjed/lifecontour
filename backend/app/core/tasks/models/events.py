@@ -276,8 +276,9 @@ class TaskCreated(DomainEvent):
 class TaskUpdated(DomainEvent):
     """Event raised when a field of the task changes.
 
-    Seven kinds of change reach this one type: a reword, a status move, a flag or
+    Eight kinds of change reach this one type: a reword, a status move, a flag or
     icon change, a list task's due-date change, a recurrence ended by cancelling,
+    a completion that found no next journal in the task's series (and its undoing),
     a contact being linked or unlinked, and a **contact merge** moving a task's
     people onto the survivor.
     They arrive from different write paths — :meth:`TaskService.update_task`
@@ -321,6 +322,11 @@ class TaskUpdated(DomainEvent):
     ``icon: (old_key, new_key)``, where a key is the ``TaskIcon`` value and
     ``None`` is "no icon" — so a cleared icon is ``(key, None)``. The field names
     are the history labels; the web app words them.
+
+    **A series that ran out** is ``stopped_series_name: (None, name)`` beside the
+    status that completed the task, and ``(name, None)`` beside the one that
+    reopens or cancels it. A retarget that reopens the task carries it on its own
+    :class:`TaskDueJournalRetargeted` instead.
 
     **Only what actually moved is named.** Setting a task's text to the text it
     already has puts no ``text`` key here, so a subscriber never has to tell a
@@ -415,6 +421,7 @@ class TaskDueJournalRetargeted(DomainEvent):
         previous_due_journal_id: int,
         due_journal_id: int,
         previous_status: TaskStatus,
+        previous_stopped_series_name: str | None = None,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
         transaction: AsyncConnection | None = None,
@@ -423,6 +430,8 @@ class TaskDueJournalRetargeted(DomainEvent):
         changed_fields: dict[str, Any] = {
             "due_journal_id": (previous_due_journal_id, due_journal_id)
         }
+        if previous_stopped_series_name is not None:
+            changed_fields["stopped_series_name"] = (previous_stopped_series_name, None)
         if previous_status is not TaskStatus.NOT_DONE:
             # ``.value`` puts a plain ``str`` in the payload rather than a
             # ``TaskStatus``. **Not to keep ``json.dumps`` happy** — ``TaskStatus``
