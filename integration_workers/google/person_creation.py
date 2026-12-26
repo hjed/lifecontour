@@ -2,11 +2,12 @@
 
 Google offers no way to make a create safe to repeat, and creating a person
 cannot share a transaction with saving its link. So the attempt is committed
-first, as a push intent, and an attempt nobody finished blocks the next one.
+first, as a push intent, and an attempt nobody finished blocks the next one. The
+person carries the intent's id, so a pull can tell what an unknown person is.
 """
 
-from collections.abc import Awaitable, Callable
-from typing import Any
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Any, Final
 from uuid import UUID
 
 from core_shared.logging import get_logger
@@ -14,6 +15,7 @@ from core_shared.repositories import (
     ClosedIntent,
     ContactPushIntentRepository,
     IntegrationLinkRepository,
+    PushedContent,
 )
 from google.auth.exceptions import GoogleAuthError
 from googleapiclient.errors import HttpError
@@ -26,6 +28,26 @@ logger = get_logger(__name__)
 
 _SOURCE = "google"
 _REQUEST_TIMEOUT = 408
+
+# The ``clientData`` entry naming the intent that created a person. Users never
+# see it, and an update leaves it alone. The id is random, so it means nothing
+# to another installation, or to a database restored from before the create.
+_MARKER_KEY: Final = "contact-push-intent"
+
+
+def creating_intent(client_data: Sequence[dict[str, Any]]) -> UUID | None:
+    """The intent that created the person with this ``clientData``, if one did.
+
+    ``None`` with several markers too: merging people in Google can combine
+    them, and the result was made by no single create.
+    """
+    markers = [entry for entry in client_data if entry.get("key") == _MARKER_KEY]
+    if len(markers) != 1:
+        return None
+    try:
+        return UUID(markers[0].get("value", ""))
+    except ValueError:
+        return None
 
 
 class PersonNotNeededError(Exception):
@@ -44,6 +66,7 @@ async def create_person_once[T](
     save_link: Callable[[dict[str, Any]], Awaitable[T]],
     *,
     user_id: str,
+    pushed: PushedContent,
     replaces: str | None = None,
 ) -> T:
     """Create the contact's person, save its link and commit both.
@@ -52,28 +75,42 @@ async def create_person_once[T](
     the caller's push lock. A person whose link cannot be saved is removed
     again; if that fails too, the intent stays and blocks another create.
 
-    ``save_link`` records the new person's link, and its result is returned.
+    ``save_link`` records the new person's link, given the person, and its
+    result is returned. ``pushed`` is what ``person_data`` holds, kept on the
+    intent for a pull that finds the person before its link is saved.
     ``replaces`` is the linked person Google no longer has, if there was one.
 
     Raises:
         PersonNotNeededError: The contact is being created by another push,
             was linked by one, or no longer exists.
     """
-    intent_id = await _claim(session, contact_id, user_id=user_id, replaces=replaces)
+    intent_id = await _claim(
+        session, contact_id, user_id=user_id, pushed=pushed, replaces=replaces
+    )
     try:
-        person = await client.create_contact(person_data)
+        person = await client.create_contact(
+            {
+                **person_data,
+                "clientData": [{"key": _MARKER_KEY, "value": str(intent_id)}],
+            }
+        )
     except Exception as error:
         if _nothing_was_created(error):
             await _abandon(session, client, intent_id, user_id=user_id)
         raise
 
     try:
-        saved = await save_link(person)
         closed = await ContactPushIntentRepository(session).close_intent(
             intent_id, user_id=user_id
         )
         if closed is ClosedIntent.CONTACT_DELETED:
             raise PersonNotNeededError(contact_id, "contact_deleted")
+        if closed is ClosedIntent.ALREADY_CLOSED and not await _is_linked(
+            session, person["resourceName"], user_id=user_id
+        ):
+            # A pull met another person this create made, and linked that one.
+            raise PersonNotNeededError(contact_id, "linked_meanwhile")
+        saved = await save_link(person)
         await session.commit()
     except Exception:
         await _abandon(
@@ -84,11 +121,19 @@ async def create_person_once[T](
 
 
 async def _claim(
-    session: AsyncSession, contact_id: int, *, user_id: str, replaces: str | None
+    session: AsyncSession,
+    contact_id: int,
+    *,
+    user_id: str,
+    pushed: PushedContent,
+    replaces: str | None,
 ) -> UUID:
     """Commit the intent, if the link is still the one the caller read."""
     intent_id = await ContactPushIntentRepository(session).open_intent(
-        contact_id=contact_id, integration_source=_SOURCE, user_id=user_id
+        contact_id=contact_id,
+        integration_source=_SOURCE,
+        user_id=user_id,
+        pushed=pushed,
     )
     if intent_id is None:
         await session.rollback()
@@ -106,6 +151,13 @@ async def _claim(
     return intent_id
 
 
+async def _is_linked(session: AsyncSession, person: str, *, user_id: str) -> bool:
+    link = await IntegrationLinkRepository(session).find_link_by_external(
+        _SOURCE, person, user_id=user_id
+    )
+    return link is not None
+
+
 async def _abandon(
     session: AsyncSession,
     client: GoogleAPIClient,
@@ -116,18 +168,19 @@ async def _abandon(
 ) -> None:
     """Undo a failed create, so the next push can try again.
 
-    A commit can land and still fail here, when only its reply is lost. The
-    intent is then gone and the ``person`` linked, so it stays. If anything
-    here fails the intent stays instead. Never replaces the caller's error.
+    A commit can land and still fail here, when only its reply is lost: the
+    ``person`` is then linked, so it stays. If anything here fails the intent
+    stays instead. Never replaces the caller's error.
     """
     try:
         await session.rollback()
-        closed = await ContactPushIntentRepository(session).close_intent(
+        await ContactPushIntentRepository(session).close_intent(
             intent_id, user_id=user_id
         )
-        if closed is ClosedIntent.ALREADY_CLOSED:
-            return
         if person is not None:
+            if await _is_linked(session, person, user_id=user_id):
+                await session.rollback()
+                return
             await client.delete_contact(person)
         await session.commit()
     except Exception as e:  # noqa: BLE001

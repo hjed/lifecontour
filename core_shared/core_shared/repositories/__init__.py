@@ -19,6 +19,8 @@ from core_shared.repositories.contact_merged_alias_repository import (
 from core_shared.repositories.contact_push_intent_repository import (
     ClosedIntent,
     ContactPushIntentRepository,
+    KnownCreate,
+    PushedContent,
 )
 from core_shared.repositories.integration_link_repository import (
     IntegrationLinkRepository,
@@ -44,6 +46,8 @@ __all__ = [
     "ContactRecord",
     "ExternalRecord",
     "IntegrationLinkRepository",
+    "KnownCreate",
+    "PushedContent",
     "MergedAlias",
     "MergedAliasRepository",
     "MergedContactAlias",

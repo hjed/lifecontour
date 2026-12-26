@@ -6,7 +6,7 @@ Migrated from backend/app/core/integrations/google/client.py
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 import structlog
@@ -112,6 +112,14 @@ def is_permission_denied(error: HttpError) -> bool:
 # Stopping such a channel has already achieved its purpose, so they are not
 # failures: 404 is the expired-or-never-registered case, 410 the explicit "gone".
 _CHANNEL_GONE_STATUSES: frozenset[int] = frozenset({404, 410})
+
+
+class ClientDataUnavailableError(Exception):
+    """Google answered a ``clientData`` read without some of the people asked for."""
+
+    def __init__(self, resource_names: Sequence[str]) -> None:
+        self.resource_names = list(resource_names)
+        super().__init__(f"Could not read clientData of {', '.join(resource_names)}")
 
 
 class GoogleContactNotFoundError(Exception):
@@ -399,6 +407,32 @@ class GoogleAPIClient:
             if e.resp.status == 404:
                 raise GoogleContactNotFoundError(resource_name) from e
             raise e
+
+    async def get_client_data(
+        self, resource_names: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """The hidden ``clientData`` of up to 200 people, by resource name.
+
+        Read apart from the listing, whose fields cannot change without
+        invalidating every sync token already issued.
+
+        Raises:
+            ClientDataUnavailableError: Google could not read some of them.
+        """
+        service = await self._get_people_service()
+        result = (
+            service.people()
+            .getBatchGet(resourceNames=list(resource_names), personFields="clientData")
+            .execute()
+        )
+        responses = result.get("responses", [])
+        unread = [r["requestedResourceName"] for r in responses if "person" not in r]
+        if unread:
+            raise ClientDataUnavailableError(unread)
+        return {
+            response["requestedResourceName"]: response["person"].get("clientData", [])
+            for response in responses
+        }
 
     async def create_contact(self, contact_data: dict[str, Any]) -> dict[str, Any]:
         """
