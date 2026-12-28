@@ -39,7 +39,8 @@ async def fetch_dismissal_provenance(
         ),
         {"journal_id": journal_id, "user_id": USER_ID},
     )
-    return result.scalar()
+    provenance: str | None = result.scalar()
+    return provenance
 
 
 async def test_list_empty_when_no_incomplete_activities(authenticated_client) -> None:

@@ -46,7 +46,13 @@ def embedded_image_bytes(pdf_bytes: bytes) -> list[bytes]:
     an entry with no map contributes nothing here.
     """
     reader = PdfReader(io.BytesIO(pdf_bytes))
-    return [image.data for page in reader.pages for image in page.images]
+    images: list[bytes] = []
+    for page in reader.pages:
+        for image in page.images:
+            data = image.data
+            assert data is not None, f"image {image.name} has no decodable data"
+            images.append(data)
+    return images
 
 
 def embedded_image_x_offsets(pdf_bytes: bytes) -> list[float]:

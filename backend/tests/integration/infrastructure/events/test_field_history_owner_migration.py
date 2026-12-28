@@ -60,7 +60,7 @@ async def _stored_owner(engine_url: str) -> str | None:
     engine = create_async_engine(engine_url)
     try:
         async with engine.connect() as conn:
-            return (
+            owner: str | None = (
                 await conn.execute(
                     text(
                         "SELECT user_id FROM field_history "
@@ -68,6 +68,7 @@ async def _stored_owner(engine_url: str) -> str | None:
                     )
                 )
             ).scalar()
+            return owner
     finally:
         await engine.dispose()
 
