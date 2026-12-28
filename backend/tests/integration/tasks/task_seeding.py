@@ -1026,6 +1026,17 @@ async def committed_task_list(
                 ),
                 {"user_id": owner},
             )
+            # ``JournalUpdated`` carries no user id for the sweep above to find,
+            # so the owner's journals' events go by journal id, while the
+            # journals are still there to name them.
+            await cleanup.execute(
+                text(
+                    "DELETE FROM outbox_events "
+                    "WHERE event_type LIKE 'Journal%' AND aggregate_id IN "
+                    "(SELECT id FROM journals WHERE user_id = :user_id)"
+                ),
+                {"user_id": owner},
+            )
             await cleanup.execute(
                 text("DELETE FROM tasks WHERE user_id = :user_id"), {"user_id": owner}
             )
