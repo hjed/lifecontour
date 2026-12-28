@@ -82,12 +82,13 @@ function eventCountLabel(count: number): string {
   return `, ${count} event${count === 1 ? '' : 's'}`;
 }
 
-/** "13–19 Apr 2026", "27 Apr – 3 May 2026" or "28 Dec 2026 – 3 Jan 2027". */
+/**
+ * "13–19 Apr 2026", "27 Apr – 3 May 2026" or "28 Dec – 3 Jan 2027".
+ *
+ * Only the last day's year is named: both years do not fit on a phone.
+ */
 function compactWeekLabel(start: Date, end: Date): string {
   const endLabel = format(end, 'd MMM yyyy');
-  if (start.getFullYear() !== end.getFullYear()) {
-    return `${format(start, 'd MMM yyyy')} – ${endLabel}`;
-  }
   if (start.getMonth() !== end.getMonth()) {
     return `${format(start, 'd MMM')} – ${endLabel}`;
   }
