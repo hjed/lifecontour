@@ -113,7 +113,8 @@ async def _link_id(connection: AsyncConnection, journal_id: int) -> str | None:
         ),
         {"id": journal_id},
     )
-    return result.scalar()
+    link_id: str | None = result.scalar()
+    return link_id
 
 
 async def _alias_owner(connection: AsyncConnection, external_id: str) -> Any:

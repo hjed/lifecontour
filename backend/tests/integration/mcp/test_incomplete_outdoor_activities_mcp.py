@@ -54,7 +54,8 @@ async def _fetch_dismissal_provenance(
         ),
         {"journal_id": journal_id},
     )
-    return result.scalar()
+    provenance: str | None = result.scalar()
+    return provenance
 
 
 async def test_incomplete_outdoor_activity_tools_registered() -> None:

@@ -24,7 +24,8 @@ async def _stored_timezone(connection: AsyncConnection, journal_id: int) -> str 
         text("SELECT timezone FROM journal_calendar_info WHERE journal_id = :id"),
         {"id": journal_id},
     )
-    return result.scalar()
+    timezone: str | None = result.scalar()
+    return timezone
 
 
 class TestInboundCalendarInfoTimezone:

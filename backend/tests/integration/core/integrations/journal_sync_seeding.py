@@ -188,7 +188,8 @@ async def event_state(connection: AsyncConnection, journal_id: int) -> str | Non
         text("SELECT event_state FROM journal_calendar_info WHERE journal_id = :id"),
         {"id": journal_id},
     )
-    return result.scalar()
+    state: str | None = result.scalar()
+    return state
 
 
 async def link_recurring_id(connection: AsyncConnection, journal_id: int) -> str | None:
@@ -200,4 +201,5 @@ async def link_recurring_id(connection: AsyncConnection, journal_id: int) -> str
         ),
         {"id": journal_id},
     )
-    return result.scalar()
+    recurring_id: str | None = result.scalar()
+    return recurring_id
