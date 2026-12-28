@@ -576,6 +576,16 @@ describe('CalendarWeekView', () => {
     );
   });
 
+  it('names a week that crosses the new year with only its last year on phones', () => {
+    renderWeek([], { anchorDate: new Date(2026, 11, 30) });
+
+    expect(screen.getByText('28 Dec – 3 Jan 2027')).toHaveClass('md:hidden');
+    expect(screen.getByText('Dec 28, 2026 - Jan 3, 2027')).toHaveClass(
+      'hidden',
+      'md:inline'
+    );
+  });
+
   it('moves a week at a time', async () => {
     const user = userEvent.setup();
     const { onWeekChange } = renderWeek([]);
