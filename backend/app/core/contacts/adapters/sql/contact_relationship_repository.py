@@ -9,11 +9,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.core.contacts.models.relationship_names import relationship_end_name
 from app.core.contacts.models.repositories import ContactRelationshipRepository
-
-
-def _full_name(first_name: str | None, last_name: str | None) -> str | None:
-    return f"{first_name} {last_name or ''}".strip() if first_name else None
 
 
 class SqlContactRelationshipRepository(ContactRelationshipRepository):
@@ -164,8 +161,12 @@ class SqlContactRelationshipRepository(ContactRelationshipRepository):
         }
         for row in result:
             relationship = self._row_to_entity(row)
-            relationship.from_contact_name = _full_name(row.from_first, row.from_last)
-            relationship.to_contact_name = _full_name(row.to_first, row.to_last)
+            relationship.from_contact_name = relationship_end_name(
+                row.from_first, row.from_last
+            )
+            relationship.to_contact_name = relationship_end_name(
+                row.to_first, row.to_last
+            )
             for end in (relationship.from_contact_id, relationship.to_contact_id):
                 if end in by_contact:
                     by_contact[end].append(relationship)

@@ -4,9 +4,14 @@ import asyncio
 
 import pytest
 import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
+from core_shared.models.contacts.entities import ContactRelationship, RelationshipType
+from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.core.contacts.adapters.sql.contact_relationship_repository import (
+    SqlContactRelationshipRepository,
+)
 from app.main import create_app
 
 
@@ -18,7 +23,6 @@ async def integration_api_client(async_connection, clean_database, test_settings
 
     from dishka import Provider, Scope, make_async_container, provide
     from dishka.integrations.fastapi import FastapiProvider, setup_dishka
-    from sqlalchemy.ext.asyncio import AsyncConnection
 
     from app.infrastructure.auth.models import SessionUser
     from app.infrastructure.di.contacts import ContactProvider
@@ -1023,3 +1027,41 @@ class TestContactWriteFieldPreservation:
             response.json()["data"]["attributes"]["photo_url"]
             == "https://example.test/ada.jpg"
         ), "the stored photo wins over anything the request claims"
+
+    async def test_a_rename_shows_in_the_contacts_own_relationships(
+        self, integration_api_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        ada = await self._create(integration_api_client, first_name="Ada")
+        mary = await self._create(integration_api_client, first_name="Mary")
+        await SqlContactRelationshipRepository(async_connection).create(
+            ContactRelationship(
+                from_contact_id=int(ada),
+                to_contact_id=int(mary),
+                relationship_type=RelationshipType.PARENT,
+            )
+        )
+
+        replaced = await integration_api_client.put(
+            f"/api/contacts/{mary}",
+            json={
+                "data": {
+                    "type": "contacts",
+                    "id": str(mary),
+                    "attributes": {
+                        "first_name": "Mary",
+                        "middle_name": "Wollstonecraft",
+                        "last_name": "Shelley",
+                    },
+                }
+            },
+        )
+        read = await integration_api_client.get(f"/api/contacts/{mary}")
+
+        def names(response: Response) -> list[str | None]:
+            attributes = response.json()["data"]["attributes"]
+            return [
+                relationship["attributes"]["to_contact_name"]
+                for relationship in attributes["relationships"]
+            ]
+
+        assert names(replaced) == names(read) == ["Mary Shelley"]
