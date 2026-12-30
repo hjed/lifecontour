@@ -5,6 +5,7 @@ Provides utilities for converting domain entities to AI-friendly MCP response fo
 reducing duplication and ensuring consistent response structures.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 from core_shared.etag import resource_etag
@@ -20,6 +21,26 @@ from app.mcp.domains.contacts.schemas import (
     ImportantDateInfo,
 )
 from app.mcp.domains.journals.schemas import ExternalLinkSchema
+
+
+def relationship_labels(
+    contact_id: int | None, relationships: Sequence[ContactRelationship] | None
+) -> list[str]:
+    """Each relationship as "<role>: <other party>", as the UI reads it.
+
+    "Parent: Mary" means Mary is this contact's parent.
+    """
+    labels = []
+    for relationship in relationships or []:
+        _, role = relationship.from_perspective(contact_id or 0)
+        if relationship.to_user:
+            other_name = "the User"
+        elif relationship.from_contact_id == contact_id:
+            other_name = relationship.to_contact_name or "Unknown contact"
+        else:
+            other_name = relationship.from_contact_name or "Unknown contact"
+        labels.append(f"{role.value.replace('_', ' ').title()}: {other_name}")
+    return labels
 
 
 class ContactConverter:
@@ -115,18 +136,7 @@ class ContactConverter:
                 )
             )
 
-        # "Parent: Mary" reads like the UI's "Parent — Mary": Mary is the parent.
-        relationships_list = []
-        for rel in contact.relationships or []:
-            _, rel_type_enum = rel.from_perspective(contact.id or 0)
-            rel_type = rel_type_enum.value.replace("_", " ").title()
-            if rel.to_user:
-                other_name = "the User"
-            elif rel.from_contact_id == contact.id:
-                other_name = rel.to_contact_name or "Unknown contact"
-            else:
-                other_name = rel.from_contact_name or "Unknown contact"
-            relationships_list.append(f"{rel_type}: {other_name}")
+        relationships_list = relationship_labels(contact.id, contact.relationships)
 
         # Build AI-friendly summary
         summary = ContactConverter._build_contact_summary(

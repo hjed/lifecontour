@@ -1,5 +1,7 @@
 """Contact relationship service with business logic for managing relationships."""
 
+from collections.abc import Sequence
+
 from core_shared.models.contacts.entities import ContactRelationship, RelationshipType
 from core_shared.models.contacts.exceptions import ContactValidationError
 from core_shared.models.contacts.value_objects import Provenance
@@ -214,6 +216,16 @@ class ContactRelationshipService:
         if not await self.contact_repo.contact_exists(contact_id, user_id=user_id):
             raise ContactNotFoundError(contact_id)
         return await self.relationship_repo.get_relationships_for_contact(contact_id)
+
+    async def get_named_relationships(
+        self, contact_ids: Sequence[int], *, user_id: str
+    ) -> dict[int, list[ContactRelationship]]:
+        """Get the relationships of several contacts at once, both ends named."""
+        if not contact_ids:
+            return {}
+        return await self.relationship_repo.find_named_for_contacts(
+            contact_ids, user_id=user_id
+        )
 
     @transactional
     async def update_relationship(

@@ -1,5 +1,6 @@
 """SQL implementation of ContactRelationshipRepository."""
 
+from collections.abc import Sequence
 from typing import Any
 
 from core_shared.models.contacts.entities import ContactRelationship, RelationshipType
@@ -9,6 +10,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.contacts.models.repositories import ContactRelationshipRepository
+
+
+def _full_name(first_name: str | None, last_name: str | None) -> str | None:
+    return f"{first_name} {last_name or ''}".strip() if first_name else None
 
 
 class SqlContactRelationshipRepository(ContactRelationshipRepository):
@@ -131,6 +136,40 @@ class SqlContactRelationshipRepository(ContactRelationshipRepository):
         rows = result.fetchall()
 
         return [self._row_to_entity(row) for row in rows]
+
+    async def find_named_for_contacts(
+        self, contact_ids: Sequence[int], *, user_id: str
+    ) -> dict[int, list[ContactRelationship]]:
+        """Get each contact's relationships, with the names of both ends."""
+        result = await self.conn.execute(
+            text(
+                """
+                SELECT cr.id, cr.from_contact_id, cr.to_contact_id,
+                       cr.relationship_type, cr.to_user, cr.created_at, cr.updated_at,
+                       c_from.first_name AS from_first, c_from.last_name AS from_last,
+                       c_to.first_name AS to_first, c_to.last_name AS to_last
+                FROM contact_relationships cr
+                JOIN contacts c_from ON cr.from_contact_id = c_from.id
+                LEFT JOIN contacts c_to ON cr.to_contact_id = c_to.id
+                WHERE (cr.from_contact_id = ANY(:contact_ids)
+                       OR cr.to_contact_id = ANY(:contact_ids))
+                  AND c_from.user_id = :user_id
+                ORDER BY cr.created_at DESC, cr.id DESC
+                """
+            ),
+            {"contact_ids": list(contact_ids), "user_id": user_id},
+        )
+        by_contact: dict[int, list[ContactRelationship]] = {
+            contact_id: [] for contact_id in contact_ids
+        }
+        for row in result:
+            relationship = self._row_to_entity(row)
+            relationship.from_contact_name = _full_name(row.from_first, row.from_last)
+            relationship.to_contact_name = _full_name(row.to_first, row.to_last)
+            for end in (relationship.from_contact_id, relationship.to_contact_id):
+                if end in by_contact:
+                    by_contact[end].append(relationship)
+        return by_contact
 
     async def get_relationships_from_contact(
         self, contact_id: int
