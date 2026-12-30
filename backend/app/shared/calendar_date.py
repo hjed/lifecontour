@@ -17,7 +17,7 @@ from pydantic import BeforeValidator
 _ISO_CALENDAR_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
-def _require_iso_calendar_date(value: Any) -> datetime.date:
+def parse_iso_calendar_date(value: Any) -> datetime.date:
     if not isinstance(value, str) or _ISO_CALENDAR_DATE.fullmatch(value) is None:
         raise ValueError("must be a calendar date as a YYYY-MM-DD string")
     try:
@@ -28,4 +28,4 @@ def _require_iso_calendar_date(value: Any) -> datetime.date:
 
 #: A day such as ``"2026-11-30"``: no number, no time, no other format. Published
 #: in the JSON schema as ``{"type": "string", "format": "date"}``.
-IsoCalendarDate = Annotated[datetime.date, BeforeValidator(_require_iso_calendar_date)]
+IsoCalendarDate = Annotated[datetime.date, BeforeValidator(parse_iso_calendar_date)]

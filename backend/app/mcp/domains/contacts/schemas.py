@@ -5,16 +5,34 @@ AI-friendly data formats for contact information that provide
 structured, contextual data for AI analysis and decision making.
 """
 
+import re
 from datetime import date
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from core_shared.models.contacts.important_date_types import (
+    DatePrecision,
+    ImportantDateType,
+)
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    model_validator,
+)
 
 from app.mcp.domains.journals.schemas import ExternalLinkSchema
+from app.shared.calendar_date import parse_iso_calendar_date
 
 # Constants for field descriptions
 _COMPANY_DESC = "Company or organization name"
 _JOB_TITLE_DESC = "Job title or position"
+_TAG_NAME_RULE = (
+    "A name uses only the letters a-z, digits, '-', '_' and '&', with no spaces "
+    "or accents (e.g. 'book-club'). 'Family/Cousins' means the tag Cousins under "
+    "Family, and shows as 'Cousins' in replies. Missing tags are created"
+)
+_IMPORTANT_DATE_EXAMPLE = '{"date_type": "birthday", "date": "1990-03-05"}'
 
 
 type ContactFieldKind = Literal["email", "phone", "address"]
@@ -85,6 +103,111 @@ class ImportantDateInfo(BaseModel):
             raise ValueError("Day must be between 1 and 31")
 
         return self
+
+
+class KnownDate(NamedTuple):
+    """The parts of a date that are known; a real day, or a year alone."""
+
+    year: int | None
+    month: int | None
+    day: int | None
+
+    @property
+    def precision(self) -> DatePrecision:
+        if self.month is None:
+            return DatePrecision.YEAR
+        return DatePrecision.DAY_MONTH if self.year is None else DatePrecision.FULL
+
+
+def _parse_important_date(value: str) -> KnownDate:
+    if re.fullmatch(r"[0-9]{4}", value):
+        return _known_date(int(value), None, None)
+    if match := re.fullmatch(r"--([0-9]{2})-([0-9]{2})", value):
+        return _known_date(None, int(match[1]), int(match[2]))
+    try:
+        day = parse_iso_calendar_date(value)
+    except ValueError as error:
+        raise ValueError(
+            f"date {error}, or --MM-DD when the year is unknown, or YYYY when only "
+            f"the year is known, e.g. {_IMPORTANT_DATE_EXAMPLE}"
+        ) from error
+    return KnownDate(day.year, day.month, day.day)
+
+
+def _known_date(year: int | None, month: int | None, day: int | None) -> KnownDate:
+    leap_year = 2000
+    try:
+        match (year, month, day):
+            case (int(), None, None):
+                date(year, 1, 1)
+            case (_, int(), int()):
+                date(leap_year if year is None else year, month, day)
+            case _:
+                raise ValueError(
+                    "give a whole date, a month and day, or a year alone, "
+                    f"e.g. {_IMPORTANT_DATE_EXAMPLE}"
+                )
+    except ValueError as error:
+        raise ValueError(f"not a usable date: {error}") from error
+    return KnownDate(year, month, day)
+
+
+def _lower_if_text(value: Any) -> Any:
+    return value.lower() if isinstance(value, str) else value
+
+
+class ImportantDateInput(BaseModel):
+    """An important date to store, given as ``date`` or as separate parts."""
+
+    date_type: Annotated[ImportantDateType, BeforeValidator(_lower_if_text)] = Field(
+        description="Kind of date. 'custom' is not supported through MCP"
+    )
+    date: str | None = Field(
+        default=None,
+        description=(
+            "The date as YYYY-MM-DD, --MM-DD when the year is unknown, or YYYY "
+            "when only the year is known. Use this or year/month/day, not both"
+        ),
+    )
+    year: int | None = Field(default=None, description="Year of the date")
+    month: int | None = Field(default=None, description="Month (1-12)")
+    day: int | None = Field(default=None, description="Day (1-31)")
+    precision: DatePrecision | None = Field(
+        default=None,
+        description="Optional: worked out from the date. If given, it must match",
+    )
+    custom_type_name: str | None = Field(
+        default=None, description="Name for custom date type"
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _require_object(cls, value: Any) -> Any:
+        if isinstance(value, dict | cls):
+            return value
+        raise ValueError(
+            "an important date is an object that says what the date is, "
+            f"e.g. {_IMPORTANT_DATE_EXAMPLE}"
+        )
+
+    @model_validator(mode="after")
+    def _require_consistent_date(self) -> ImportantDateInput:
+        known = self.known_date
+        if self.precision not in (None, known.precision):
+            raise ValueError(
+                f"precision '{self.precision}' does not match the date given, "
+                f"which is '{known.precision}'; leave precision out"
+            )
+        return self
+
+    @property
+    def known_date(self) -> KnownDate:
+        """The date to store, whichever way it was given."""
+        if self.date is None:
+            return _known_date(self.year, self.month, self.day)
+        if (self.year, self.month, self.day) != (None, None, None):
+            raise ValueError("give either date or year/month/day, not both")
+        return _parse_important_date(self.date)
 
 
 class ContactResponse(BaseModel):
@@ -312,14 +435,15 @@ class ContactCreateRequest(BaseModel):
     phone: str | None = Field(default=None, description="Primary phone number")
 
     tags: list[str] = Field(
-        default_factory=list, description="Tags to assign to the contact"
+        default_factory=list,
+        description=f"Tags to assign to the contact. {_TAG_NAME_RULE}",
     )
 
     notes: str | None = Field(
         default=None, description="Initial notes about the contact"
     )
 
-    important_dates: list[ImportantDateInfo] | None = Field(
+    important_dates: list[ImportantDateInput] | None = Field(
         default=None,
         description="List of important dates to associate with the contact",
     )
@@ -369,7 +493,12 @@ class ContactUpdateRequest(BaseModel):
     )
 
     tags: list[str] | None = Field(
-        default=None, description="Updated tags (replaces existing tags)"
+        default=None,
+        description=(
+            "The contact's complete list of tags: a tag left out is removed from "
+            "the contact, so to add one, send the current tags with it. "
+            f"{_TAG_NAME_RULE}. Omit to leave the tags untouched."
+        ),
     )
 
     notes: str | None = Field(
@@ -380,7 +509,7 @@ class ContactUpdateRequest(BaseModel):
         ),
     )
 
-    important_dates: list[ImportantDateInfo] | None = Field(
+    important_dates: list[ImportantDateInput] | None = Field(
         default=None,
         description=(
             "The contact's complete list of important dates. A date of the same "

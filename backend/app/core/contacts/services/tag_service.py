@@ -3,6 +3,7 @@
 from typing import Any
 
 from core_shared.models.contacts.entities import Tag
+from core_shared.models.contacts.exceptions import ContactValidationError
 from core_shared.models.contacts.value_objects import TagName
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -126,6 +127,63 @@ class TagService:
             # No row found despite the unique violation (e.g. the other writer
             # rolled back). Surface the conflict rather than silently swallow it.
             raise
+
+    @transactional
+    async def resolve_tag_path(
+        self, path: str, transaction: AsyncConnection, *, user_id: str
+    ) -> Tag:
+        """Find or create the tag a name, or a path such as ``Family/Cousins``, means.
+
+        A tag with that exact name wins, slash and all. Otherwise each segment
+        is the child of the one before it, and the last one is returned.
+
+        Raises:
+            ValueError: A segment is not a valid tag name.
+            ContactValidationError: A segment already exists somewhere else.
+                Names are unique per owner, so it cannot also exist here, and
+                moving it would change every contact that carries it.
+        """
+        exact = await self.tag_repo.find_by_name(path, user_id=user_id)
+        if exact is not None:
+            return exact
+
+        first, *rest = [TagName(segment).value for segment in path.split("/")]
+        tag = await self._find_or_create(first, None, transaction, user_id=user_id)
+        for name in rest:
+            parent, tag = (
+                tag,
+                await self._find_or_create(name, tag.id, transaction, user_id=user_id),
+            )
+            if tag.parent_id != parent.id:
+                raise ContactValidationError(
+                    "tags",
+                    f"'{path}' cannot be used: tag '{tag.name}' already exists "
+                    f"{await self._describe_location(tag, user_id=user_id)}. Use "
+                    f"'{tag.name}', or move it with update_contact_tag first",
+                )
+        return tag
+
+    async def _find_or_create(
+        self,
+        name: str,
+        parent_id: int | None,
+        transaction: AsyncConnection,
+        *,
+        user_id: str,
+    ) -> Tag:
+        return await self.tag_repo.find_by_name(
+            name, user_id=user_id
+        ) or await self.create_tag(
+            name, transaction=transaction, parent_id=parent_id, user_id=user_id
+        )
+
+    async def _describe_location(self, tag: Tag, *, user_id: str) -> str:
+        if tag.id is None or tag.parent_id is None:
+            return "at the top level"
+        path_tags = await self.tag_hierarchy_service.get_tag_path(
+            tag.id, user_id=user_id
+        )
+        return f"as '{_compute_path_string(path_tags, tag)}'"
 
     @transactional
     async def update_tag(

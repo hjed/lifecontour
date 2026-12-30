@@ -82,7 +82,7 @@ class TestContactService:
 
     @pytest.fixture
     def mock_tag_service(self):
-        """Create a mock TagService (create_tag = race-safe create-or-get)."""
+        """Create a mock TagService."""
         return AsyncMock()
 
     @pytest.fixture
@@ -117,34 +117,18 @@ class TestContactService:
         )
 
     @pytest.mark.asyncio
-    async def test_resolve_tag_names_uses_existing_and_creates_missing(
-        self,
-        contact_service_with_tags,
-        mock_tag_repo,
-        mock_tag_service,
-        mock_transaction,
+    async def test_resolve_tag_names_reports_a_bad_name_against_tags(
+        self, contact_service_with_tags, mock_tag_service, mock_transaction
     ):
-        """Existing names are reused; missing names go through TagService.create_tag."""
-        existing = Tag(id=5, name=TagName("Friend"))
-        created = Tag(id=9, name=TagName("Work"))
+        mock_tag_service.resolve_tag_path.side_effect = ValueError("no spaces")
+        contact = Contact(user_id=TEST_USER_ID, first_name="A", tags=[])
 
-        async def _find(name, *, user_id):
-            return existing if name == "Friend" else None
+        with pytest.raises(ContactValidationError, match="no spaces") as refusal:
+            await contact_service_with_tags._resolve_tag_names(
+                contact, ["Book Club"], mock_transaction, owner=TEST_USER_ID
+            )
 
-        mock_tag_repo.find_by_name.side_effect = _find
-        mock_tag_service.create_tag.return_value = created
-
-        contact = Contact(user_id=TEST_USER_ID, first_name="A", last_name="B", tags=[])
-        await contact_service_with_tags._resolve_tag_names(
-            contact, ["Friend", "Work"], mock_transaction, owner=TEST_USER_ID
-        )
-
-        assert existing in (contact.tags or [])
-        assert created in (contact.tags or [])
-        # Only the missing name is created; the existing one is not.
-        mock_tag_service.create_tag.assert_awaited_once_with(
-            "Work", transaction=mock_transaction, user_id=TEST_USER_ID
-        )
+        assert refusal.value.field == "tags"
 
     @pytest.mark.asyncio
     async def test_resolve_tag_names_without_tag_service_raises(
@@ -806,7 +790,6 @@ class TestContactService:
         self,
         contact_service_with_tags,
         mock_contact_repo,
-        mock_tag_repo,
         mock_tag_service,
         mock_transaction,
     ):
@@ -815,8 +798,7 @@ class TestContactService:
         stored = Contact(user_id=TEST_USER_ID, first_name="John", id=1)
         mock_contact_repo.find_by_id.return_value = stored
         mock_contact_repo.save.return_value = stored
-        mock_tag_repo.find_by_name.return_value = None
-        mock_tag_service.create_tag.return_value = Tag(
+        mock_tag_service.resolve_tag_path.return_value = Tag(
             id=9, name=TagName("New"), user_id=TEST_USER_ID
         )
 
@@ -827,8 +809,8 @@ class TestContactService:
             user_id=TEST_USER_ID,
         )
 
-        mock_tag_service.create_tag.assert_awaited_once_with(
-            "New", transaction=mock_transaction, user_id=TEST_USER_ID
+        mock_tag_service.resolve_tag_path.assert_awaited_once_with(
+            "New", mock_transaction, user_id=TEST_USER_ID
         )
 
     @pytest.mark.asyncio
