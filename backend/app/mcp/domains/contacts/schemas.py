@@ -9,6 +9,7 @@ import re
 from datetime import date
 from typing import Annotated, Any, Literal, NamedTuple
 
+from core_shared.models.contacts.entities import MAX_TAGS_PER_CONTACT
 from core_shared.models.contacts.important_date_types import (
     DatePrecision,
     ImportantDateType,
@@ -438,6 +439,7 @@ class ContactCreateRequest(BaseModel):
 
     tags: list[str] = Field(
         default_factory=list,
+        max_length=MAX_TAGS_PER_CONTACT,
         description=f"Tags to assign to the contact. {_TAG_NAME_RULE}",
     )
 
@@ -496,6 +498,7 @@ class ContactUpdateRequest(BaseModel):
 
     tags: list[str] | None = Field(
         default=None,
+        max_length=MAX_TAGS_PER_CONTACT,
         description=(
             "The contact's complete list of tags: a tag left out is removed from "
             "the contact, so to add one, send the current tags with it. "

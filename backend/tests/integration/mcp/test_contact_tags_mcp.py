@@ -7,7 +7,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from tests.integration.contact_seeding import seed_contact
-from tests.integration.mcp.http_helpers import call_mcp_tool, call_mcp_tool_error
+from tests.integration.mcp.http_helpers import (
+    call_mcp_tool,
+    call_mcp_tool_error,
+    post_mcp_tool,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -103,15 +107,16 @@ async def test_an_invalid_name_is_refused_against_tags(
     assert stored.scalar_one() == 0
 
 
-async def test_too_many_tags_are_refused_against_tags(
+async def test_too_many_tags_are_refused_with_the_limit(
     authenticated_lifespan_client: Any, contact_id: int
 ) -> None:
     async with authenticated_lifespan_client() as client:
-        refusal = await call_mcp_tool_error(
+        response = await post_mcp_tool(
             client,
             "update_contact",
             _tagging(contact_id, *(f"tag{number}" for number in range(26))),
         )
 
-    assert refusal["field"] == "tags"
-    assert "more than 25 tags" in refusal["message"]
+    [content] = response.json()["result"]["content"]
+    assert "request.tags" in content["text"]
+    assert "at most 25 items" in content["text"]
