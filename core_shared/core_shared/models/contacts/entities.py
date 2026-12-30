@@ -15,6 +15,8 @@ from core_shared.models.contacts.value_objects import (
     TagName,
 )
 
+MAX_TAGS_PER_CONTACT = 25
+
 
 class SummaryStatus(Enum):
     """Enumeration for AI-generated summary statuses."""
@@ -420,8 +422,10 @@ class Contact:
                 return  # Tag already exists
 
         # Check tag limit
-        if len(self.tags) >= 25:
-            raise ValueError("Contact cannot have more than 25 tags")
+        if len(self.tags) >= MAX_TAGS_PER_CONTACT:
+            raise ValueError(
+                f"Contact cannot have more than {MAX_TAGS_PER_CONTACT} tags"
+            )
 
         self.tags.append(tag)
 
