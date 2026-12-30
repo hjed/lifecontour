@@ -1,5 +1,6 @@
 """Tag service for managing tag lifecycle and emitting events."""
 
+from collections.abc import Sequence
 from typing import Any
 
 from core_shared.models.contacts.entities import Tag
@@ -12,6 +13,7 @@ from app.core.contacts.models.events import TagDeleted, TagUpdated
 from app.core.contacts.models.exceptions import DuplicateTagNameError, TagNotFoundError
 from app.core.contacts.models.repositories import ContactEventPublisher, TagRepository
 from app.core.contacts.services.tag_hierarchy_service import TagHierarchyService
+from app.core.contacts.services.tag_paths import placing_paths_first
 from app.infrastructure.unit_of_work import savepoint, transactional
 
 
@@ -129,13 +131,14 @@ class TagService:
             raise
 
     @transactional
-    async def resolve_tag_path(
-        self, path: str, transaction: AsyncConnection, *, user_id: str
-    ) -> Tag:
-        """Find or create the tag a name, or a path such as ``Family/Cousins``, means.
+    async def resolve_tag_paths(
+        self, paths: Sequence[str], transaction: AsyncConnection, *, user_id: str
+    ) -> list[Tag]:
+        """Find or create the tags that names, or paths such as ``Family/Cousins``, mean.
 
-        A tag with that exact name wins, slash and all. Otherwise each segment
-        is the child of the one before it, and the last one is returned.
+        A stored tag with that exact name wins, slash and all. In any other
+        path each segment is the child of the one before it, and the last one
+        is the tag meant.
 
         Raises:
             ValueError: A segment is not a valid tag name.
@@ -143,10 +146,19 @@ class TagService:
                 Names are unique per owner, so it cannot also exist here, and
                 moving it would change every contact that carries it.
         """
-        exact = await self.tag_repo.find_by_name(path, user_id=user_id)
-        if exact is not None:
-            return exact
+        stored = {
+            path: await self.tag_repo.find_by_name(path, user_id=user_id)
+            for path in paths
+        }
+        unplaced = [path for path, tag in stored.items() if tag is None]
+        return [tag for tag in stored.values() if tag is not None] + [
+            await self._place(path, transaction, user_id=user_id)
+            for path in placing_paths_first(unplaced)
+        ]
 
+    async def _place(
+        self, path: str, transaction: AsyncConnection, *, user_id: str
+    ) -> Tag:
         first, *rest = [TagName(segment).value for segment in path.split("/")]
         tag = await self._find_or_create(first, None, transaction, user_id=user_id)
         for name in rest:
