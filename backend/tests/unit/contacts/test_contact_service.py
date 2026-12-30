@@ -120,7 +120,7 @@ class TestContactService:
     async def test_resolve_tag_names_reports_a_bad_name_against_tags(
         self, contact_service_with_tags, mock_tag_service, mock_transaction
     ):
-        mock_tag_service.resolve_tag_path.side_effect = ValueError("no spaces")
+        mock_tag_service.resolve_tag_paths.side_effect = ValueError("no spaces")
         contact = Contact(user_id=TEST_USER_ID, first_name="A", tags=[])
 
         with pytest.raises(ContactValidationError, match="no spaces") as refusal:
@@ -798,9 +798,9 @@ class TestContactService:
         stored = Contact(user_id=TEST_USER_ID, first_name="John", id=1)
         mock_contact_repo.find_by_id.return_value = stored
         mock_contact_repo.save.return_value = stored
-        mock_tag_service.resolve_tag_path.return_value = Tag(
-            id=9, name=TagName("New"), user_id=TEST_USER_ID
-        )
+        mock_tag_service.resolve_tag_paths.return_value = [
+            Tag(id=9, name=TagName("New"), user_id=TEST_USER_ID)
+        ]
 
         await contact_service_with_tags.update_contact(
             Contact(user_id="someone-else", first_name="John", id=1),
@@ -809,8 +809,8 @@ class TestContactService:
             user_id=TEST_USER_ID,
         )
 
-        mock_tag_service.resolve_tag_path.assert_awaited_once_with(
-            "New", mock_transaction, user_id=TEST_USER_ID
+        mock_tag_service.resolve_tag_paths.assert_awaited_once_with(
+            ["New"], mock_transaction, user_id=TEST_USER_ID
         )
 
     @pytest.mark.asyncio

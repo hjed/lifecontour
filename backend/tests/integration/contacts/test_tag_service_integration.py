@@ -75,15 +75,15 @@ class TestTagServiceCreateOrGetIntegration:
     @pytest.mark.asyncio
     async def test_a_path_may_start_below_the_top_level(self, service, clean_database):
         """Names are unique per owner, so the first segment is unambiguous."""
-        await service.resolve_tag_path(
-            "People/Family", clean_database, user_id=TEST_USER_ID
+        await service.resolve_tag_paths(
+            ["People/Family"], clean_database, user_id=TEST_USER_ID
         )
-        family = await service.resolve_tag_path(
-            "Family", clean_database, user_id=TEST_USER_ID
+        [family] = await service.resolve_tag_paths(
+            ["Family"], clean_database, user_id=TEST_USER_ID
         )
 
-        cousins = await service.resolve_tag_path(
-            "Family/Cousins", clean_database, user_id=TEST_USER_ID
+        [cousins] = await service.resolve_tag_paths(
+            ["Family/Cousins"], clean_database, user_id=TEST_USER_ID
         )
 
         assert cousins.parent_id == family.id
@@ -92,13 +92,13 @@ class TestTagServiceCreateOrGetIntegration:
     async def test_a_tag_under_another_parent_is_refused_with_its_path(
         self, service, clean_database
     ):
-        await service.resolve_tag_path(
-            "Family/Cousins", clean_database, user_id=TEST_USER_ID
+        await service.resolve_tag_paths(
+            ["Family/Cousins"], clean_database, user_id=TEST_USER_ID
         )
 
         with pytest.raises(ContactValidationError, match="as 'Family/Cousins'"):
-            await service.resolve_tag_path(
-                "Work/Cousins", clean_database, user_id=TEST_USER_ID
+            await service.resolve_tag_paths(
+                ["Work/Cousins"], clean_database, user_id=TEST_USER_ID
             )
 
     @pytest.mark.asyncio
@@ -109,11 +109,24 @@ class TestTagServiceCreateOrGetIntegration:
             Tag(name=TagName("Family/Cousins")), user_id=TEST_USER_ID
         )
 
-        found = await service.resolve_tag_path(
-            "family/cousins", clean_database, user_id=TEST_USER_ID
+        [found] = await service.resolve_tag_paths(
+            ["family/cousins"], clean_database, user_id=TEST_USER_ID
         )
 
         assert found.id == flat.id
+
+    @pytest.mark.asyncio
+    async def test_a_stored_tag_does_not_affect_how_other_paths_are_placed(
+        self, service, tag_repo, clean_database
+    ):
+        flat = await tag_repo.save(Tag(name=TagName("A/B")), user_id=TEST_USER_ID)
+
+        resolved = await service.resolve_tag_paths(
+            ["B/C", "C/A", "A/B"], clean_database, user_id=TEST_USER_ID
+        )
+
+        assert resolved[0].id == flat.id
+        assert {str(tag.name) for tag in resolved} == {"A/B", "C", "A"}
 
     @pytest.mark.asyncio
     async def test_connection_usable_after_duplicate_recovery(

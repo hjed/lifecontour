@@ -378,4 +378,4 @@ async def test_a_path_is_refused_when_another_writer_places_its_tag_elsewhere() 
     )
 
     with pytest.raises(ContactValidationError, match="already exists at the top level"):
-        await service.resolve_tag_path("Family/Cousins", AsyncMock(), user_id=OWNER)
+        await service.resolve_tag_paths(["Family/Cousins"], AsyncMock(), user_id=OWNER)

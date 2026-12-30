@@ -80,7 +80,6 @@ from app.core.contacts.services.contact_validation_service import (
     ContactValidationService,
 )
 from app.core.contacts.services.tag_hierarchy_service import TagHierarchyService
-from app.core.contacts.services.tag_paths import placing_paths_first
 from app.infrastructure.unit_of_work import unit_of_work
 from app.shared.preconditions import guard_aggregate_write
 from app.shared.versioned import Versioned
@@ -349,15 +348,13 @@ class ContactService:
             )
         if contact.tags is None:
             contact.tags = []
-        for name in placing_paths_first(tag_names):
-            try:
-                contact.add_tag(
-                    await self._tag_service.resolve_tag_path(
-                        name, transaction, user_id=owner
-                    )
-                )
-            except ValueError as error:
-                raise ContactValidationError("tags", str(error)) from error
+        try:
+            for tag in await self._tag_service.resolve_tag_paths(
+                tag_names, transaction, user_id=owner
+            ):
+                contact.add_tag(tag)
+        except ValueError as error:
+            raise ContactValidationError("tags", str(error)) from error
 
     async def create_contact(
         self,
