@@ -1661,6 +1661,8 @@ class ContactService:
             if contact.important_dates is not None
             else current_contact.important_dates
         )
+        saved_contact.relationships = current_contact.relationships
+        saved_contact.summary = current_contact.summary
         return saved_contact
 
     async def _publish_contact_updated_events(

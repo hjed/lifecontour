@@ -14,7 +14,7 @@ from app.core.contacts.adapters.sql import (
     SqlContactRelationshipRepository,
     SqlContactRepository,
 )
-from tests.integration.contact_seeding import TEST_USER_ID
+from tests.integration.contact_seeding import OTHER_USER_ID, TEST_USER_ID
 
 
 @pytest_asyncio.fixture
@@ -453,3 +453,65 @@ class TestSqlContactRelationshipRepository:
             RelationshipType.FRIEND.value,
         )
         assert exists is True
+
+
+class TestFindNamedForContacts:
+    @pytest.mark.asyncio
+    async def test_groups_both_directions_and_the_user_by_contact(
+        self,
+        relationship_repo: SqlContactRelationshipRepository,
+        test_contacts: tuple[Contact, Contact],
+    ) -> None:
+        john, jane = (assert_contact_has_id(contact) for contact in test_contacts)
+        await relationship_repo.create(
+            ContactRelationship(
+                from_contact_id=john,
+                to_contact_id=jane,
+                relationship_type=RelationshipType.PARENT,
+            )
+        )
+        await relationship_repo.create(
+            ContactRelationship(
+                from_contact_id=john,
+                to_contact_id=None,
+                relationship_type=RelationshipType.FRIEND,
+                to_user=True,
+            )
+        )
+
+        found = await relationship_repo.find_named_for_contacts(
+            [john, jane], user_id=TEST_USER_ID
+        )
+
+        def ends(contact_id: int) -> list[tuple[str | None, str | None, bool]]:
+            return [
+                (rel.from_contact_name, rel.to_contact_name, rel.to_user)
+                for rel in found[contact_id]
+            ]
+
+        assert ends(john) == [
+            ("John Doe", None, True),
+            ("John Doe", "Jane Smith", False),
+        ]
+        assert ends(jane) == [("John Doe", "Jane Smith", False)]
+
+    @pytest.mark.asyncio
+    async def test_another_users_contact_has_none(
+        self,
+        relationship_repo: SqlContactRelationshipRepository,
+        test_contacts: tuple[Contact, Contact],
+    ) -> None:
+        john, jane = (assert_contact_has_id(contact) for contact in test_contacts)
+        await relationship_repo.create(
+            ContactRelationship(
+                from_contact_id=john,
+                to_contact_id=jane,
+                relationship_type=RelationshipType.PARENT,
+            )
+        )
+
+        found = await relationship_repo.find_named_for_contacts(
+            [john, jane], user_id=OTHER_USER_ID
+        )
+
+        assert found == {john: [], jane: []}

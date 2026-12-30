@@ -84,6 +84,7 @@ from app.mcp.shared.converters import (
     ContactRelationshipConverter,
     SearchResponseConverter,
     SearchResultProcessor,
+    relationship_labels,
 )
 from app.mcp.shared.decorators import mcp_unified_error_handler
 from app.mcp.shared.dependencies import (
@@ -287,6 +288,43 @@ _INCLUDE_ARCHIVED_DESC = (
     "Optional: also list archived emails, phones and addresses in "
     "contact_fields - values the person no longer uses, kept for reference"
 )
+
+
+async def _with_current_relationships(
+    hits: list[dict[str, Any]],
+    relationship_service: ContactRelationshipService,
+    *,
+    user_id: str,
+) -> list[dict[str, Any]]:
+    """The hits, with contacts' relationships read from the database.
+
+    The index is updated after a write, and not at all for the people related
+    to a merged or renamed contact. A journal's id can equal a contact's, so
+    only contact hits are looked up.
+    """
+
+    def is_contact(hit: dict[str, Any]) -> bool:
+        return hit.get("entity_type") == "contact"
+
+    current = await relationship_service.get_named_relationships(
+        [int(hit["id"]) for hit in hits if is_contact(hit)], user_id=user_id
+    )
+    return [
+        {
+            **hit,
+            "relationships": relationship_labels(
+                int(hit["id"]), current[int(hit["id"])]
+            ),
+            "_formatted": {
+                name: value
+                for name, value in hit.get("_formatted", {}).items()
+                if name != "relationships"
+            },
+        }
+        if is_contact(hit)
+        else hit
+        for hit in hits
+    ]
 
 
 def _require_contact_field(
@@ -584,6 +622,9 @@ def register_contact_tools(mcp: FastMCP[None]) -> None:
         ] = 20,
         tags: Annotated[list[str] | None, Field(description="Filter by tags")] = None,
         search_service: SearchService = mcp_depends(get_search_service),
+        relationship_service: ContactRelationshipService = mcp_depends(
+            get_contact_relationship_service
+        ),
         user_id: str = mcp_depends(get_current_user_id),
     ) -> ContactSearchResponse:
         """
@@ -592,6 +633,10 @@ def register_contact_tools(mcp: FastMCP[None]) -> None:
         Performs full-text search across contact fields with highlighting,
         filtering, and AI-friendly result formatting. Supports typo tolerance
         and faceted search for better AI understanding.
+
+        Each result's relationships are current, but which contacts match comes
+        from the search index, which catches up a moment after a change. To
+        read a contact you have just changed, use get_contact.
 
         Args:
             query: Search query string
@@ -614,7 +659,9 @@ def register_contact_tools(mcp: FastMCP[None]) -> None:
 
         # Convert search hits to AI-friendly format using shared processor
         search_results = SearchResultProcessor.process_contact_search_hits(
-            results["hits"]
+            await _with_current_relationships(
+                results["hits"], relationship_service, user_id=user_id
+            )
         )
 
         # Get available tags from facets
@@ -965,6 +1012,9 @@ def register_contact_tools(mcp: FastMCP[None]) -> None:
             Field(description="Entity types to search (e.g., 'contact')"),
         ] = None,
         search_service: SearchService = mcp_depends(get_search_service),
+        relationship_service: ContactRelationshipService = mcp_depends(
+            get_contact_relationship_service
+        ),
         user_id: str = mcp_depends(get_current_user_id),
     ) -> GlobalSearchResponse:
         """
@@ -992,6 +1042,10 @@ def register_contact_tools(mcp: FastMCP[None]) -> None:
             entity_types=entity_types,
             limit=limit,
             offset=0,
+        )
+
+        results["hits"] = await _with_current_relationships(
+            results["hits"], relationship_service, user_id=user_id
         )
 
         # Convert search results to AI-friendly format using shared converter

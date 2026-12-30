@@ -625,6 +625,17 @@ class ContactRelationshipRepository(ABC):
         pass
 
     @abstractmethod
+    async def find_named_for_contacts(
+        self, contact_ids: Sequence[int], *, user_id: str
+    ) -> dict[int, list[ContactRelationship]]:
+        """Get each contact's relationships, with the names of both ends.
+
+        Newest first. Every requested id is a key; one that is missing or
+        another user's has no relationships.
+        """
+        pass
+
+    @abstractmethod
     async def get_relationships_from_contact(
         self, contact_id: int
     ) -> list[ContactRelationship]:
