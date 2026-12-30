@@ -273,18 +273,24 @@ test.describe('Journal Hierarchy', () => {
       page.getByRole('heading', { name: parentTitle, exact: true }).first()
     ).toBeVisible();
 
-    // 3. Click "Add Existing" button
+    // 3. Open the "Add Existing" picker. The tasks card renders above the
+    // button once its listing loads, pushing the button down, so wait for it
+    // before clicking.
+    await expect(page.getByTestId('journal-tasks-section')).toBeVisible();
     const addExistingButton = page.getByRole('button', {
       name: /add existing/i,
     });
-    await expect(addExistingButton).toBeVisible();
-    await addExistingButton.click();
-
-    // 4. Search for the child journal
     const searchInput = page.getByRole('combobox', {
       name: 'Choose a child journal',
     });
-    await expect(searchInput).toBeVisible();
+    await expect(async () => {
+      if (!(await searchInput.isVisible())) {
+        await addExistingButton.click({ timeout: 2000 });
+      }
+      await expect(searchInput).toBeVisible({ timeout: 3000 });
+    }).toPass({ timeout: 15000 });
+
+    // 4. Search for the child journal
     await searchInput.fill(childTitle);
 
     // 5. Wait for and select the journal from results
