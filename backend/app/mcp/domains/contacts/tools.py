@@ -19,7 +19,6 @@ from core_shared.models.contacts.entities import (
 )
 from core_shared.models.contacts.exceptions import ContactValidationError
 from core_shared.models.contacts.important_date_types import (
-    DatePrecision,
     ImportantDateType,
 )
 from core_shared.models.contacts.value_objects import Provenance
@@ -66,7 +65,7 @@ from app.mcp.domains.contacts.schemas import (
     ContactSearchResponse,
     ContactUpdateRequest,
     GlobalSearchResponse,
-    ImportantDateInfo,
+    ImportantDateInput,
     UpcomingImportantDateResponse,
     UpcomingImportantDatesResponse,
     UpcomingImportantDatesWindow,
@@ -398,22 +397,22 @@ def contact_patch_from_request(request: ContactUpdateRequest) -> ContactPatch:
 
 
 def _important_date_from_request(
-    contact_id: int, date_data: ImportantDateInfo
+    contact_id: int, date_data: ImportantDateInput
 ) -> ImportantDate:
-    date_type = ImportantDateType(date_data.date_type)
-    if date_type == ImportantDateType.CUSTOM:
+    if date_data.date_type == ImportantDateType.CUSTOM:
         raise ContactValidationError(
             field="important_dates",
             message="Custom important date types are not currently supported via MCP. "
             "Please use a built-in date_type.",
         )
+    known = date_data.known_date
     return ImportantDate(
         contact_id=contact_id,
-        date_type=date_type,
-        precision=DatePrecision(date_data.precision),
-        year=date_data.year,
-        month=date_data.month,
-        day=date_data.day,
+        date_type=date_data.date_type,
+        precision=known.precision,
+        year=known.year,
+        month=known.month,
+        day=known.day,
         custom_date_type_id=None,
         custom_date_type_name=date_data.custom_type_name,
     )
@@ -723,7 +722,10 @@ def register_contact_tools(mcp: FastMCP[None]) -> None:
             addresses=[],
             notes=[],
             tags=[],
-            important_dates=[],
+            important_dates=[
+                _important_date_from_request(0, date_data)
+                for date_data in request.important_dates or []
+            ],
         )
 
         # Add contact methods if provided
@@ -755,29 +757,6 @@ def register_contact_tools(mcp: FastMCP[None]) -> None:
             )
             assert contact.notes is not None
             contact.notes.append(note)
-
-        # Handle important dates if provided
-        if request.important_dates:
-            for date_data in request.important_dates:
-                date_type_val = ImportantDateType(date_data.date_type)
-                if date_type_val == ImportantDateType.CUSTOM:
-                    raise ContactValidationError(
-                        field="important_dates",
-                        message="Custom important date types are not currently supported via MCP. "
-                        "Please use a built-in date_type.",
-                    )
-                important_date = ImportantDate(
-                    contact_id=0,
-                    date_type=date_type_val,
-                    precision=DatePrecision(date_data.precision),
-                    year=date_data.year,
-                    month=date_data.month,
-                    day=date_data.day,
-                    custom_date_type_id=None,  # Not supported directly via basic MCP structure easily without a lookup
-                    custom_date_type_name=date_data.custom_type_name,
-                )
-                assert contact.important_dates is not None
-                contact.important_dates.append(important_date)
 
         # Create the contact, resolving any tag names (find-or-create) and writing
         # methods/notes/tags as one committed unit of work in the service layer

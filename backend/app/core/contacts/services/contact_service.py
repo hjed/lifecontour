@@ -332,11 +332,18 @@ class ContactService:
         """Resolve tag names among ``owner``'s tags (creating missing ones for
         them) and attach them to contact.
 
-        Each name is looked up; a missing name is created via the TagService
-        (a race-safe create-or-get), so the tag write is owned by a
-        ``@transactional`` service rather than a raw repo call. Runs inside the
-        caller's unit of work so tag creation commits atomically with the
-        contact. ``add_tag`` handles de-duplication and the per-contact limit.
+        The TagService finds or creates each name or path, so the tag write is
+        owned by a ``@transactional`` service rather than a raw repo call. Runs
+        inside the caller's unit of work so tag creation commits atomically with
+        the contact. ``add_tag`` handles de-duplication and the per-contact limit.
+
+        Longer paths go first, so that sending ``Cousins`` beside
+        ``Family/Cousins`` finds it under Family rather than creating it at the
+        top level, where the path would then conflict with it.
+
+        Raises:
+            ContactValidationError: A name is invalid or cannot be placed, or
+                there are too many.
         """
         if self._tag_service is None:
             raise ContactValidationError(
@@ -345,16 +352,15 @@ class ContactService:
             )
         if contact.tags is None:
             contact.tags = []
-        for name in tag_names:
-            existing = await self.tag_repo.find_by_name(name, user_id=owner)
-            tag = (
-                existing
-                if existing is not None
-                else await self._tag_service.create_tag(
-                    name, transaction=transaction, user_id=owner
+        for name in sorted(tag_names, key=lambda name: name.count("/"), reverse=True):
+            try:
+                contact.add_tag(
+                    await self._tag_service.resolve_tag_path(
+                        name, transaction, user_id=owner
+                    )
                 )
-            )
-            contact.add_tag(tag)
+            except ValueError as error:
+                raise ContactValidationError("tags", str(error)) from error
 
     async def create_contact(
         self,

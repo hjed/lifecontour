@@ -365,3 +365,17 @@ async def test_a_merge_that_moves_nothing_is_not_found(service, repo, publisher)
     with pytest.raises(TagNotFoundError):
         await service.merge_tags(1, 2, AsyncMock(), user_id=OWNER)
     assert publisher.events == []
+
+
+@pytest.mark.asyncio
+async def test_a_path_is_refused_when_another_writer_places_its_tag_elsewhere() -> None:
+    """``create_tag`` returns the winner of a race, whatever its parent."""
+    repo = MockTagRepository()
+    service = TagService(repo, DummyTagHierarchyService(), AsyncMock())  # type: ignore[arg-type]
+    await repo.save(Tag(name=TagName("Family")), user_id=OWNER)
+    service.create_tag = AsyncMock(  # type: ignore[method-assign]
+        return_value=Tag(id=9, name=TagName("Cousins"), parent_id=None, user_id=OWNER)
+    )
+
+    with pytest.raises(ContactValidationError, match="already exists at the top level"):
+        await service.resolve_tag_path("Family/Cousins", AsyncMock(), user_id=OWNER)

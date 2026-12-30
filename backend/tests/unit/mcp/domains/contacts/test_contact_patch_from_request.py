@@ -3,9 +3,10 @@
 import pytest
 from core_shared.models.contacts.entities import MethodType
 from core_shared.models.contacts.exceptions import ContactValidationError
+from core_shared.models.contacts.important_date_types import ImportantDateType
 
 from app.core.contacts.services.contact_patch import ContactFieldsPatch, ContactPatch
-from app.mcp.domains.contacts.schemas import ContactUpdateRequest, ImportantDateInfo
+from app.mcp.domains.contacts.schemas import ContactUpdateRequest, ImportantDateInput
 from app.mcp.domains.contacts.tools import contact_patch_from_request
 
 
@@ -63,9 +64,7 @@ def test_a_custom_important_date_type_is_refused() -> None:
     request = ContactUpdateRequest(
         contact_id=7,
         important_dates=[
-            ImportantDateInfo(
-                date_type="custom", precision="full", year=2020, month=1, day=2
-            )
+            ImportantDateInput(date_type=ImportantDateType.CUSTOM, date="2020-01-02")
         ],
     )
 
