@@ -169,9 +169,11 @@ class ImportantDateInput(BaseModel):
             "when only the year is known. Use this or year/month/day, not both"
         ),
     )
-    year: int | None = Field(default=None, description="Year of the date")
-    month: int | None = Field(default=None, description="Month (1-12)")
-    day: int | None = Field(default=None, description="Day (1-31)")
+    year: int | None = Field(
+        default=None, ge=1, le=9999, description="Year of the date"
+    )
+    month: int | None = Field(default=None, ge=1, le=12, description="Month")
+    day: int | None = Field(default=None, ge=1, le=31, description="Day")
     precision: DatePrecision | None = Field(
         default=None,
         description="Optional: worked out from the date. If given, it must match",

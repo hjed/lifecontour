@@ -80,6 +80,7 @@ from app.core.contacts.services.contact_validation_service import (
     ContactValidationService,
 )
 from app.core.contacts.services.tag_hierarchy_service import TagHierarchyService
+from app.core.contacts.services.tag_paths import placing_paths_first
 from app.infrastructure.unit_of_work import unit_of_work
 from app.shared.preconditions import guard_aggregate_write
 from app.shared.versioned import Versioned
@@ -337,10 +338,6 @@ class ContactService:
         inside the caller's unit of work so tag creation commits atomically with
         the contact. ``add_tag`` handles de-duplication and the per-contact limit.
 
-        Longer paths go first, so that sending ``Cousins`` beside
-        ``Family/Cousins`` finds it under Family rather than creating it at the
-        top level, where the path would then conflict with it.
-
         Raises:
             ContactValidationError: A name is invalid or cannot be placed, or
                 there are too many.
@@ -352,7 +349,7 @@ class ContactService:
             )
         if contact.tags is None:
             contact.tags = []
-        for name in sorted(tag_names, key=lambda name: name.count("/"), reverse=True):
+        for name in placing_paths_first(tag_names):
             try:
                 contact.add_tag(
                     await self._tag_service.resolve_tag_path(

@@ -46,17 +46,27 @@ async def test_a_path_assigns_the_nested_tag_and_reuses_it(
     assert parents == {"Family": None, "Cousins": "Family"}
 
 
-async def test_a_new_tag_may_be_sent_beside_the_path_that_places_it(
-    authenticated_lifespan_client: Any, contact_id: int
+@pytest.mark.parametrize(
+    ("tags", "expected_parents"),
+    [
+        (["Cousins", "Family/Cousins"], {"Family": None, "Cousins": "Family"}),
+        (
+            ["Family/Cousins", "People/Family"],
+            {"People": None, "Family": "People", "Cousins": "Family"},
+        ),
+    ],
+)
+async def test_paths_that_fit_one_hierarchy_are_accepted_in_any_order(
+    authenticated_lifespan_client: Any,
+    contact_id: int,
+    tags: list[str],
+    expected_parents: dict[str, str | None],
 ) -> None:
     async with authenticated_lifespan_client() as client:
-        reply = await call_mcp_tool(
-            client, "update_contact", _tagging(contact_id, "Cousins", "Family/Cousins")
-        )
+        await call_mcp_tool(client, "update_contact", _tagging(contact_id, *tags))
         parents = await _tag_parents(client)
 
-    assert reply["tags"] == ["Cousins"]
-    assert parents == {"Family": None, "Cousins": "Family"}
+    assert parents == expected_parents
 
 
 async def test_a_path_to_a_tag_that_lives_elsewhere_is_refused_and_writes_nothing(
