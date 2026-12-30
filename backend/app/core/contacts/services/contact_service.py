@@ -47,6 +47,7 @@ from app.core.contacts.models.exceptions import (
     PrimaryMethodConflictError,
     TagNotFoundError,
 )
+from app.core.contacts.models.relationship_names import with_contact_renamed
 from app.core.contacts.models.repositories import (
     ContactEventPublisher,
     ContactFieldHistoryRepository,
@@ -1661,7 +1662,10 @@ class ContactService:
             if contact.important_dates is not None
             else current_contact.important_dates
         )
-        saved_contact.relationships = current_contact.relationships
+        saved_contact.relationships = [
+            with_contact_renamed(relationship, saved_contact)
+            for relationship in current_contact.relationships or []
+        ]
         saved_contact.summary = current_contact.summary
         return saved_contact
 
