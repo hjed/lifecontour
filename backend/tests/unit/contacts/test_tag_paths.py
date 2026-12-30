@@ -26,5 +26,11 @@ def test_a_path_that_places_a_tag_precedes_one_that_starts_with_it(
         assert ordered.index(placing) < ordered.index(starting)
 
 
-def test_paths_that_contradict_each_other_keep_their_order() -> None:
-    assert placing_paths_first(["A/B", "B/A"]) == ["A/B", "B/A"]
+def test_paths_that_contradict_each_other_do_not_disorder_the_rest() -> None:
+    paths = ["Cousins", "Family/Cousins", "A/B", "B/A"]
+
+    for given in permutations(paths):
+        ordered = placing_paths_first(given)
+
+        assert sorted(ordered) == sorted(paths)
+        assert ordered.index("Family/Cousins") < ordered.index("Cousins")
