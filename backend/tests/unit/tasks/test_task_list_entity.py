@@ -8,19 +8,27 @@ and the acting user, so that rule lives in the service layer.
 
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 import pytest
 from core_shared.models.tasks import (
     MAX_TASK_LIST_NAME_LENGTH,
+    RegenerationMode,
+    SeriesAttachment,
     TaskIcon,
     TaskList,
     TaskListArchivedError,
+    TaskListKind,
     TaskListValidationError,
     TaskValidationError,
 )
 
 USER_ID = "test-user-123"
 ARCHIVED_AT = datetime(2026, 11, 1, 9, 30, tzinfo=UTC)
+ATTACHMENT = SeriesAttachment(
+    series_id=UUID("0b8f7c1e-5d0a-4a53-9a3e-2f1f5a0c7d11"),
+    mode=RegenerationMode.AFTER_PREVIOUS,
+)
 
 
 def _task_list(**overrides: Any) -> TaskList:
@@ -43,6 +51,10 @@ class TestTaskListConstruction:
         assert task_list.position is None
         assert task_list.archived_at is None
         assert task_list.associated_journal_id is None
+        assert task_list.kind is TaskListKind.ORDINARY
+        assert task_list.copied_from_template_id is None
+        assert task_list.series_attachment is None
+        assert task_list.auto_archived is False
         assert task_list.id is None
         assert task_list.created_at is None
         assert task_list.updated_at is None
@@ -132,6 +144,106 @@ class TestTaskListValidation:
             _task_list(associated_journal_id=journal_id)
 
         assert exc_info.value.field == "associated_journal_id"
+
+
+@pytest.mark.unit
+class TestTaskListKinds:
+    """What each kind may carry, mirroring the CHECKs of migration 0155."""
+
+    def test_the_stored_kinds_are_pinned(self) -> None:
+        """They are ``task_lists.kind`` values, so a renamed one would leave
+        rows the entity cannot read back."""
+        assert {kind.value for kind in TaskListKind} == {
+            "ordinary",
+            "template",
+            "instance",
+        }
+
+    def test_an_ordinary_list_may_be_made_from_a_template(self) -> None:
+        task_list = _task_list(copied_from_template_id=4, associated_journal_id=12)
+
+        assert task_list.kind is TaskListKind.ORDINARY
+        assert task_list.copied_from_template_id == 4
+
+    def test_an_instance_carries_its_template_journal_and_marker(self) -> None:
+        instance = _task_list(
+            kind=TaskListKind.INSTANCE,
+            copied_from_template_id=4,
+            associated_journal_id=12,
+            auto_archived=True,
+        )
+
+        assert instance.copied_from_template_id == 4
+        assert instance.associated_journal_id == 12
+        assert instance.auto_archived is True
+
+    def test_an_instance_may_have_lost_its_template_and_journal(self) -> None:
+        """Either can be deleted while the copy lives on."""
+        instance = _task_list(kind=TaskListKind.INSTANCE)
+
+        assert instance.copied_from_template_id is None
+        assert instance.associated_journal_id is None
+
+    def test_an_archived_template_keeps_its_attachment(self) -> None:
+        template = _task_list(
+            kind=TaskListKind.TEMPLATE,
+            series_attachment=ATTACHMENT,
+            archived_at=ARCHIVED_AT,
+        )
+
+        assert template.series_attachment == ATTACHMENT
+
+    @pytest.mark.parametrize(
+        ("overrides", "field"),
+        [
+            pytest.param({"kind": "template"}, "kind", id="unparsed kind"),
+            pytest.param(
+                {"kind": TaskListKind.TEMPLATE, "copied_from_template_id": 4},
+                "copied_from_template_id",
+                id="template that is a copy",
+            ),
+            pytest.param(
+                {"kind": TaskListKind.TEMPLATE, "associated_journal_id": 12},
+                "associated_journal_id",
+                id="template on a journal",
+            ),
+            pytest.param(
+                {"copied_from_template_id": 0},
+                "copied_from_template_id",
+                id="template id of zero",
+            ),
+            pytest.param(
+                {"id": 7, "copied_from_template_id": 7},
+                "copied_from_template_id",
+                id="copy of itself",
+            ),
+            pytest.param(
+                {"series_attachment": ATTACHMENT},
+                "attached_series_id",
+                id="ordinary list on a series",
+            ),
+            pytest.param(
+                {"kind": TaskListKind.INSTANCE, "series_attachment": ATTACHMENT},
+                "attached_series_id",
+                id="instance on a series",
+            ),
+            pytest.param(
+                {"auto_archived": True}, "auto_archived", id="ordinary auto-archived"
+            ),
+            pytest.param(
+                {"kind": TaskListKind.TEMPLATE, "auto_archived": True},
+                "auto_archived",
+                id="template auto-archived",
+            ),
+        ],
+    )
+    def test_an_impossible_combination_is_refused(
+        self, overrides: dict[str, Any], field: str
+    ) -> None:
+        with pytest.raises(TaskListValidationError) as exc_info:
+            _task_list(**overrides)
+
+        assert exc_info.value.field == field
 
 
 @pytest.mark.unit
