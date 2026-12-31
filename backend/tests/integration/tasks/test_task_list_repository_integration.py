@@ -1,7 +1,7 @@
 """Integration tests for ``SqlTaskListRepository`` against real PostgreSQL.
 
-The repository is the only persistence surface for task lists, and this phase
-holds it to three promises:
+The repository is the only persistence surface for task lists, and these tests
+hold it to its promises:
 
 - **round trips** — a list saved is a list read back, icon included;
 - **positions** — a new list joins the bottom of its owner's lists, and lists
@@ -9,7 +9,9 @@ holds it to three promises:
 - **owner scoping** — every statement filters on ``user_id``, so no method can
   read, change or delete another user's list;
 - **the associated journal** — saved, changed and cleared through ``save``, and
-  carried by every read.
+  carried by every read;
+- **the kind and template fields** — carried by every read; the kind and the
+  template a list came from are written on insert only.
 
 Owner scoping is asserted against a second owner's *real* rows rather than an
 absent id: a query that forgot its ``user_id`` filter still finds nothing for
@@ -23,10 +25,13 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 from core_shared.models.tasks import (
+    RegenerationMode,
+    SeriesAttachment,
     TaskIcon,
     TaskList,
     TaskListArchiveFilter,
     TaskListBusyError,
+    TaskListKind,
     TaskListListing,
     TaskListNotFoundError,
     TaskListPage,
@@ -44,6 +49,7 @@ from tests.integration.tasks.task_seeding import (
     USER_ID,
     create_list_task,
     make_task_container,
+    seed_series,
 )
 
 pytestmark = pytest.mark.integration
@@ -1064,6 +1070,208 @@ class TestAssociatedJournal:
         assert for_share is not None
         assert for_share.associated_journal_id == journal_id
         assert [task_list.associated_journal_id for task_list in locked] == [journal_id]
+
+
+async def save_template(
+    repository: SqlTaskListRepository,
+    *,
+    series_attachment: SeriesAttachment | None = None,
+) -> TaskList:
+    """Insert a template, as no service can yet."""
+    return await repository.save(
+        TaskList(
+            user_id=USER_ID,
+            name="Trip checklist",
+            kind=TaskListKind.TEMPLATE,
+            series_attachment=series_attachment,
+        )
+    )
+
+
+async def save_instance(
+    repository: SqlTaskListRepository, template: TaskList, *, auto_archived: bool = True
+) -> TaskList:
+    """Insert an instance list copied from ``template``, as no service can yet."""
+    return await repository.save(
+        TaskList(
+            user_id=USER_ID,
+            name=template.name,
+            kind=TaskListKind.INSTANCE,
+            copied_from_template_id=template.id,
+            auto_archived=auto_archived,
+        )
+    )
+
+
+async def reread(repository: SqlTaskListRepository, task_list: TaskList) -> TaskList:
+    """The list as stored now."""
+    assert task_list.id is not None
+    found = await repository.find_by_id(task_list.id, task_list.user_id)
+    assert found is not None
+    return found
+
+
+class TestListKinds:
+    """A list's kind and template fields go through ``save`` and every read.
+
+    The kind and the template a list came from say how it was made, so only an
+    insert writes them. The series attachment and the auto-archived marker
+    change, and an update writes both from the stored row it started with.
+    """
+
+    async def test_a_list_saved_without_a_kind_is_ordinary(
+        self, repository: SqlTaskListRepository
+    ) -> None:
+        stored = await reread(repository, await save_list(repository, "Packing"))
+
+        assert stored.kind is TaskListKind.ORDINARY
+        assert stored.copied_from_template_id is None
+        assert stored.series_attachment is None
+        assert stored.auto_archived is False
+
+    @pytest.mark.parametrize("mode", list(RegenerationMode))
+    async def test_a_template_keeps_its_attachment_in_each_mode(
+        self,
+        repository: SqlTaskListRepository,
+        async_connection: AsyncConnection,
+        mode: RegenerationMode,
+    ) -> None:
+        attachment = SeriesAttachment(
+            series_id=await seed_series(async_connection), mode=mode
+        )
+
+        saved = await save_template(repository, series_attachment=attachment)
+
+        assert saved.kind is TaskListKind.TEMPLATE
+        assert saved.series_attachment == attachment
+        assert await reread(repository, saved) == saved
+
+    async def test_an_ordinary_list_keeps_the_template_it_was_made_from(
+        self, repository: SqlTaskListRepository
+    ) -> None:
+        template = await save_template(repository)
+
+        saved = await repository.save(
+            TaskList(
+                user_id=USER_ID, name="Packing", copied_from_template_id=template.id
+            )
+        )
+
+        assert saved.kind is TaskListKind.ORDINARY
+        assert saved.copied_from_template_id == template.id
+        assert await reread(repository, saved) == saved
+
+    async def test_every_read_carries_them(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        attachment = SeriesAttachment(
+            series_id=await seed_series(async_connection),
+            mode=RegenerationMode.EACH_JOURNAL,
+        )
+        template = await save_template(repository, series_attachment=attachment)
+        instance = await save_instance(repository, template)
+        assert template.id is not None
+        assert instance.id is not None
+        assert instance.auto_archived is True
+        task_id = await create_list_task(async_connection, task_list_id=instance.id)
+
+        listed = await list_lists(repository)
+        locked = await repository.list_for_user_for_update(USER_ID)
+        by_ids = await repository.find_by_ids([template.id, instance.id], USER_ID)
+        for_tasks = await repository.find_for_tasks([task_id], USER_ID)
+
+        assert listed == [template, instance]
+        assert locked == [template, instance]
+        assert by_ids == {template.id: template, instance.id: instance}
+        assert for_tasks == {task_id: instance}
+        for stored in (template, instance):
+            assert stored.id is not None
+            assert await repository.find_by_id(stored.id, USER_ID) == stored
+            assert await repository.find_by_id_for_update(stored.id, USER_ID) == stored
+            assert await repository.find_by_id_for_share(stored.id, USER_ID) == stored
+
+    async def test_an_update_attaches_changes_mode_and_detaches(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        series_id = await seed_series(async_connection)
+        template = await save_template(repository)
+
+        for attachment in (
+            SeriesAttachment(series_id=series_id, mode=RegenerationMode.EACH_JOURNAL),
+            SeriesAttachment(series_id=series_id, mode=RegenerationMode.AFTER_PREVIOUS),
+            None,
+        ):
+            updated = await repository.save(
+                replace(template, series_attachment=attachment)
+            )
+
+            assert updated.series_attachment == attachment
+            assert await reread(repository, template) == updated
+
+    async def test_an_update_marks_an_instance_auto_archived(
+        self, repository: SqlTaskListRepository
+    ) -> None:
+        template = await save_template(repository)
+        instance = await save_instance(repository, template, auto_archived=False)
+
+        await repository.save(
+            replace(instance, archived_at=ARCHIVED_LATER, auto_archived=True)
+        )
+
+        assert (await reread(repository, instance)).auto_archived is True
+
+    async def test_an_update_from_the_stored_row_keeps_them(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        attachment = SeriesAttachment(
+            series_id=await seed_series(async_connection),
+            mode=RegenerationMode.AFTER_PREVIOUS,
+        )
+        template = await save_template(repository, series_attachment=attachment)
+        instance = await save_instance(repository, template)
+
+        await repository.save(replace(template, name="Renamed template"))
+        await repository.save(replace(instance, name="Renamed copy"))
+
+        stored_template = await reread(repository, template)
+        assert stored_template.name == "Renamed template"
+        assert stored_template.kind is TaskListKind.TEMPLATE
+        assert stored_template.series_attachment == attachment
+        stored_instance = await reread(repository, instance)
+        assert stored_instance.name == "Renamed copy"
+        assert stored_instance.kind is TaskListKind.INSTANCE
+        assert stored_instance.copied_from_template_id == template.id
+        assert stored_instance.auto_archived is True
+
+    async def test_an_update_never_changes_how_a_list_was_made(
+        self, repository: SqlTaskListRepository
+    ) -> None:
+        template = await save_template(repository)
+        instance = await save_instance(repository, template, auto_archived=False)
+
+        updated = await repository.save(
+            replace(instance, kind=TaskListKind.ORDINARY, copied_from_template_id=None)
+        )
+
+        assert updated.kind is TaskListKind.INSTANCE
+        assert updated.copied_from_template_id == template.id
+        assert await reread(repository, instance) == updated
+
+    async def test_another_user_cannot_change_an_attachment(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        attachment = SeriesAttachment(
+            series_id=await seed_series(async_connection),
+            mode=RegenerationMode.EACH_JOURNAL,
+        )
+        template = await save_template(repository, series_attachment=attachment)
+
+        with pytest.raises(TaskListNotFoundError):
+            await repository.save(
+                replace(template, user_id=OTHER_USER_ID, series_attachment=None)
+            )
+
+        assert await reread(repository, template) == template
 
 
 async def save_associated(

@@ -5903,14 +5903,61 @@ can set a recurrence until Phase 9.
 - [ ] MCP covers creating (empty or from a list), editing, using, attaching and detaching templates and setting the mode; instance creation and auto-archive refresh the daily summary.
 - [ ] E2E covers a weekly series presenting a fresh checklist for its next journal, on Firefox and Mobile Chrome.
 
-#### Phase 1: Schema and entity
+#### Phase 1: Schema and entity ✅ DONE
 
+**Status:** ✅ Done — delivered as a three-PR native stack (user decision): migration, entity, repository.
 **Prerequisites:** ITER21-005 Phase 1.
-**Estimated diff:** ~120 production → **~650 tracked**
+**Estimated diff:** ~120 production → **~650 tracked** · **Actual:** ~360 production →
+**~1,280 tracked** (1,282 insertions, 30 deletions excluding this document: 362 production — migration
+166, entity 136, repository 60; 865 tests; 55 architecture docs). Layers: migration ~690, entity ~320,
+repository ~270. Production ran ×3 on the estimate, as ITER21-006 Phase 1's did: the estimate priced
+the columns, not the CHECKs, value object and docstrings. Tracked landed at ×3.5 production, under
+the ×4 multiplier. Later phases are priced on a schema that now exists, so their estimates stand.
 
 **Acceptance Criteria:**
 
-- [ ] List kind (ordinary, template, instance), "copied from template", series attachment, regeneration mode, auto-archived-once marker.
+- [x] List kind (ordinary, template, instance), "copied from template", series attachment, regeneration mode, auto-archived-once marker.
+
+**Delivered:**
+- Migration `0155_add_list_kinds_and_template_columns.py`: `kind`, `copied_from_template_id`,
+  `attached_series_id`, `regeneration_mode` and `auto_archived` on `task_lists`, with their foreign
+  keys, CHECKs and partial indexes. The columns and rules are in
+  [Database Design → List kinds and templates](../architecture/database-design.md#list-kinds-and-templates-iter21-007).
+- `TaskListKind`, `RegenerationMode` and `SeriesAttachment`; `TaskList` gains `kind`,
+  `copied_from_template_id`, `series_attachment` and `auto_archived`, refusing what the CHECKs refuse.
+- `SqlTaskListRepository` reads all of them on every query. `save` writes them all on insert; on
+  update, only the attachment and the marker. No REST, MCP, event or UI contract changed, and nothing
+  makes a template or an instance yet.
+
+**Tests:** unit `test_task_list_entity.py::TestTaskListKinds` and `test_series_attachment.py`;
+integration `test_task_list_kind_migration.py`, `test_task_list_kind_constraints.py` and
+`test_task_list_repository_integration.py::TestListKinds`. No E2E: no UI. No worker suite: no worker
+reads `TaskList`.
+
+**Decisions (recorded during implementation):**
+- **Kind and template link are written once.** Turning an instance into an ordinary list would lose
+  the record that its journal already has a copy, so a journal that rejoined the series would get a
+  second.
+- **A regeneration mode exists exactly while a template is attached.** Detaching forgets it.
+- **"Copied from template" is also set on ordinary lists** made by *Use template*, which Phase 14's
+  "used elsewhere" rule needs. It is `SET NULL`: a copy outlives its template.
+- **Series foreign key `RESTRICT`**: detaching is a list change with history, made by the series
+  services.
+- **No unique key on template and journal**: two merged journals each keep their copy.
+- **A template has no associated journal**, in the entity and the table.
+
+**Notes for later phases:**
+- *Phase 2:* templates take positions among the owner's lists, and every list read returns them until
+  that phase excludes them.
+- *Phases 3, 11 and 15:* an instance list whose journal has left the series, or whose series is gone,
+  is still an instance. The spec calls it "an ordinary associated list", so decide there how it shows,
+  archives and recurs.
+- *Phases 4, 8 and 9:* check that a copy's source is a template, and that the template and series are
+  the user's. Neither foreign key can.
+- *Phases 9 and 10:* the database does not refuse a second copy, and deleting or re-associating an
+  instance list leaves no record that its journal had one.
+- *Phases 12 and 14:* move or detach a series' templates, archived ones included, before the series
+  row goes, or `RESTRICT` refuses (`23001`).
 
 #### Phase 2: Template rules and exclusion
 

@@ -9,10 +9,13 @@ from collections.abc import Sequence
 from typing import Any
 
 from core_shared.models.tasks import (
+    RegenerationMode,
+    SeriesAttachment,
     TaskIcon,
     TaskList,
     TaskListArchiveFilter,
     TaskListBusyError,
+    TaskListKind,
     TaskListListing,
     TaskListNotFoundError,
     TaskListPage,
@@ -33,6 +36,11 @@ _TASK_LIST_COLUMNS = ", ".join(
         "position",
         "archived_at",
         "associated_journal_id",
+        "kind",
+        "copied_from_template_id",
+        "attached_series_id",
+        "regeneration_mode",
+        "auto_archived",
         "created_at",
         "updated_at",
     )
@@ -47,7 +55,9 @@ _TASK_LIST_COLUMNS = ", ".join(
 _INSERT = text(
     f"""
     INSERT INTO task_lists (
-        user_id, name, icon, position, archived_at, associated_journal_id
+        user_id, name, icon, position, archived_at, associated_journal_id,
+        kind, copied_from_template_id, attached_series_id, regeneration_mode,
+        auto_archived
     )
     VALUES (
         :user_id,
@@ -61,16 +71,22 @@ _INSERT = text(
             WHERE user_id = CAST(:user_id AS VARCHAR)
         ),
         :archived_at,
-        :associated_journal_id
+        :associated_journal_id,
+        :kind,
+        :copied_from_template_id,
+        :attached_series_id,
+        :regeneration_mode,
+        :auto_archived
     )
     RETURNING {_TASK_LIST_COLUMNS}
     """
 )
 
 # ``position`` and ``created_at`` are deliberately absent: only reordering moves
-# a list, so a rename racing a reorder cannot undo it. Every other column is
-# written as given, the association included, so callers update from the row
-# they read under its lock.
+# a list, so a rename racing a reorder cannot undo it. So are ``kind`` and
+# ``copied_from_template_id``, which say how the list was made. Every other
+# column is written as given, the association and the series attachment
+# included, so callers update from the row they read under its lock.
 _UPDATE = text(
     f"""
     UPDATE task_lists
@@ -78,6 +94,9 @@ _UPDATE = text(
         icon = :icon,
         archived_at = :archived_at,
         associated_journal_id = :associated_journal_id,
+        attached_series_id = :attached_series_id,
+        regeneration_mode = :regeneration_mode,
+        auto_archived = :auto_archived,
         updated_at = now()
     WHERE id = :id AND user_id = :user_id
     RETURNING {_TASK_LIST_COLUMNS}
@@ -294,19 +313,46 @@ def _row_to_task_list(row: Any) -> TaskList:
         position=row.position,
         archived_at=row.archived_at,
         associated_journal_id=row.associated_journal_id,
+        kind=TaskListKind(row.kind),
+        copied_from_template_id=row.copied_from_template_id,
+        series_attachment=_row_to_series_attachment(row),
+        auto_archived=row.auto_archived,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
 
 
+def _row_to_series_attachment(row: Any) -> SeriesAttachment | None:
+    """Rebuild a template's series attachment from its two stored columns."""
+    if row.attached_series_id is None:
+        return None
+    return SeriesAttachment(
+        series_id=row.attached_series_id,
+        mode=RegenerationMode(row.regeneration_mode),
+    )
+
+
+def _insert_params(task_list: TaskList) -> dict[str, Any]:
+    """Every column an insert sets: how the list was made, and the rest."""
+    return {
+        **_write_params(task_list),
+        "kind": task_list.kind.value,
+        "copied_from_template_id": task_list.copied_from_template_id,
+    }
+
+
 def _write_params(task_list: TaskList) -> dict[str, Any]:
-    """The columns a caller may set, as statement parameters."""
+    """The columns a caller may set on insert and update alike."""
+    attachment = task_list.series_attachment
     return {
         "user_id": task_list.user_id,
         "name": task_list.name,
         "icon": None if task_list.icon is None else task_list.icon.value,
         "archived_at": task_list.archived_at,
         "associated_journal_id": task_list.associated_journal_id,
+        "attached_series_id": None if attachment is None else attachment.series_id,
+        "regeneration_mode": None if attachment is None else attachment.mode.value,
+        "auto_archived": task_list.auto_archived,
     }
 
 
@@ -325,7 +371,7 @@ class SqlTaskListRepository(TaskListRepository):
         """
         if task_list.id is None:
             await self._lock_owner_lists(task_list.user_id)
-            result = await self.conn.execute(_INSERT, _write_params(task_list))
+            result = await self.conn.execute(_INSERT, _insert_params(task_list))
             return _row_to_task_list(result.one())
 
         result = await self.conn.execute(
