@@ -50,6 +50,7 @@ from .read_model import (
     build_task_read_model,
 )
 from .recurring_copy import next_recurring_copy
+from .series_attachment import RegenerationMode, SeriesAttachment
 from .surfacing import derive_surfacing_journal
 from .task_icon import TaskIcon
 from .task_list import (
@@ -57,6 +58,7 @@ from .task_list import (
     TaskList,
     TaskListArchiveFilter,
     TaskListDeletion,
+    TaskListKind,
     TaskListListing,
     TaskListPage,
     TaskListPageWindow,
@@ -109,6 +111,8 @@ __all__ = [
     "RecurrenceInterval",
     "RecurrenceIntervalUnit",
     "RecurrenceMode",
+    "RegenerationMode",
+    "SeriesAttachment",
     "SeriesRecurrence",
     "Task",
     "TaskAnchorJournalNotFoundError",
@@ -136,6 +140,7 @@ __all__ = [
     "TaskListBusyError",
     "TaskListChangedConcurrentlyError",
     "TaskListDeletion",
+    "TaskListKind",
     "TaskListListing",
     "TaskListPage",
     "TaskListPageWindow",

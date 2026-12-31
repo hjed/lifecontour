@@ -159,9 +159,18 @@ the *creating* journal where it arose and the *due* journal where it matters.
   non-blank name of at most `MAX_TASK_LIST_NAME_LENGTH` (200), the icon and a non-negative
   position; `position` is `None` until the repository places a new list at the bottom on insert,
   the same way `id` is. A list may name one `associated_journal_id` (a positive id; owner checked
-  by the service that sets it), which an archived list keeps. Fields are keyword-only, since later
-  phases add the template columns
-- **Domain Enums**: `TaskStatus` — not done (default), done, cancelled
+  by the service that sets it), which an archived list keeps. Fields are keyword-only
+- **List kinds** (ITER21-007): `TaskList.kind` is ordinary, template or instance, set when the list is
+  made and never changed. The entity mirrors the CHECKs of migration `0155` (see
+  [Database Design → List kinds and templates](database-design.md#list-kinds-and-templates-iter21-007)):
+  only a template has a `series_attachment`, and it has no associated journal and is not itself a
+  copy; only an instance can be `auto_archived`. `SeriesAttachment`
+  (`core_shared/core_shared/models/tasks/series_attachment.py`) holds the series and its
+  `RegenerationMode` as one value, so neither exists without the other. That a copy's source is a
+  template, and that the series is the owner's, are service rules
+- **Domain Enums**: `TaskListKind` (`task_list.py`) and `RegenerationMode` — for each journal when it
+  is created, or after the previous one has passed (`series_attachment.py`); `TaskStatus` — not done
+  (default), done, cancelled
   (`core_shared/core_shared/models/tasks/task_status.py`); `TaskIcon` — the fixed set of icon keys
   a list or task may carry (`core_shared/core_shared/models/tasks/task_icon.py`). The keys are the
   published contract and are **add-only**: the database holds no CHECK on icon values (see
