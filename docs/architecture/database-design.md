@@ -588,6 +588,8 @@ timezone, so they live in the service layer where REST and MCP both inherit them
 | `tasks.task_list_id` | `task_lists.id` | **`RESTRICT`** | Deleting a list deletes some of its tasks and turns those holding both journals back into journal-only tasks, each with a domain event, so the list-delete service settles every task first and a raw delete can never destroy tasks silently. PostgreSQL reports the refusal as SQLSTATE `23001` (`restrict_violation`), not `23503`. |
 | `tasks.recurrence_series_id` | `journal_series.id` | **`RESTRICT`** | A series delete makes its recurring tasks fall back to *no date*, and a series merge moves them to the survivor (spec *Recurring Tasks*). Both are recurrence changes with history, so the series services settle every task — closed ones included, since a completed task keeps its setting — before the series row goes. `SET NULL` would leave a series-mode task with no series and fail `ck_tasks_recurrence_series_matches_mode`. SQLSTATE `23001`. |
 | `tasks.recurrence_of_task_id` | `tasks.id` | `SET NULL` | A copy outlives the task it was made from; deleting the original only forgets the link, and history keeps the chain through events. |
+| `task_lists.attached_series_id` | `journal_series.id` | **`RESTRICT`** | Deleting a series detaches its templates and merging moves them to the survivor (spec *Series Template Lists*). Both are list changes with history, so the series services settle the templates before the series row goes. SQLSTATE `23001`. |
+| `task_lists.copied_from_template_id` | `task_lists.id` | `SET NULL` | A list made from a template outlives it; deleting the template only forgets the link. |
 | `task_intermediate_journals.journal_id` | `journals.id` | `CASCADE` | Deleting a journal that is only an intermediate link is permitted; the link goes and the task is unaffected. A list task's link is deleted explicitly by the delete service first, so its removal is announced; a journal-only task's cascades silently. |
 | `task_contacts.contact_id` | `contacts.id` | `CASCADE` | Deleting a contact drops its task links without touching tasks. **Merge is the exception** — it re-points the links onto the survivor first, because otherwise this cascade destroys them (see below). |
 | both link tables' `task_id` | `tasks.id` | `CASCADE` | Deleting a task takes its links with it. |
@@ -750,8 +752,8 @@ migration is the schema's source of truth and repositories use raw SQL. (Note th
 A task list is a user's named home for tasks — see the
 [Task Lists and Navigation specification](../product-specifications/task-lists-and-navigation-product-specification.md#task-lists).
 Introduced by migration `0145` (create/drop round-trip). Tasks join lists in migration `0146`; the
-journal association arrives in `0149`; the list kind and template columns arrive with the phases that
-use them.
+journal association arrives in `0149`, and the list kind and template columns in `0155` (see
+*List kinds and templates* below).
 
 - `task_lists` — `id` (serial pk), `user_id` (varchar 50), `name` (varchar 200), `icon`
   (varchar 50, nullable), `position` (int), `archived_at` (timestamptz, nullable — NULL means not
@@ -795,6 +797,45 @@ When tasks gain their list column, its foreign key must **not** cascade on delet
 keeps tasks that hold both a creating and a due journal, so the service decides their fate first.
 
 Like `tasks`, the table has no SQLAlchemy `Table` object; the migration is the source of truth.
+
+#### List kinds and templates (ITER21-007)
+
+Migration `0155` gives every list a **kind** and the columns that go with it (spec *Series Template
+Lists*). Existing lists became ordinary, and both defaults are kept, so an insert that names none of
+these columns still makes an ordinary list.
+
+- `kind` (varchar 20, not null, default `'ordinary'`) — `ordinary`; `template`, a pattern rather than
+  work; or `instance`, the copy of a template made for one journal of a series.
+- `copied_from_template_id` (int, nullable) — the template a list was made from: an instance list, or
+  an ordinary one made by *Use template*.
+- `attached_series_id` (uuid, nullable) and `regeneration_mode` (varchar 20, nullable) — the one
+  series a template is attached to, and when its copies are made: `each_journal` (when each journal is
+  created) or `after_previous` (once the previous one has passed).
+- `auto_archived` (boolean, not null, default false) — whether an instance list has archived itself.
+  It does so at most once, so the marker stays set when the user unarchives the list.
+
+| Constraint | Expression | Rule |
+|---|---|---|
+| `ck_task_lists_kind` | `kind IN ('ordinary', 'template', 'instance')` | The three kinds |
+| `ck_task_lists_template_not_a_copy` | `kind <> 'template' OR copied_from_template_id IS NULL` | A template is not a copy |
+| `ck_task_lists_template_not_associated` | `kind <> 'template' OR associated_journal_id IS NULL` | Only working lists belong to a journal |
+| `ck_task_lists_not_copied_from_self` | `copied_from_template_id <> id` | |
+| `ck_task_lists_series_only_on_template` | `attached_series_id IS NULL OR kind = 'template'` | Only a template is attached |
+| `ck_task_lists_regeneration_mode` | `regeneration_mode IN ('each_journal', 'after_previous')` | The two modes |
+| `ck_task_lists_regeneration_matches_series` | `(attached_series_id IS NULL) = (regeneration_mode IS NULL)` | A mode exactly while attached |
+| `ck_task_lists_auto_archived_only_on_instance` | `NOT auto_archived OR kind = 'instance'` | Ordinary lists never auto-archive |
+
+- **An instance list may have no template and no journal.** Either can be deleted while the copy
+  lives on.
+- **Nothing makes a journal's copy of a template unique.** Two merged journals each keep theirs, and
+  an instance list can be associated with another journal, so "at most one copy" is a rule of the
+  service that makes copies.
+- **Owner scoping**, and that the source of a copy is a template, are in the services and
+  repositories: both foreign keys are single-column.
+- Partial indexes `ix_task_lists_copied_from_template_id` and `ix_task_lists_attached_series_id`
+  (each `WHERE … IS NOT NULL`) serve the foreign keys' delete checks, a template's copies and a
+  series' templates.
+- The downgrade refuses while any list is not ordinary or records a template.
 
 #### Tasks on a list (ITER21-001)
 
