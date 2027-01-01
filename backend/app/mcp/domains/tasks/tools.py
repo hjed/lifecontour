@@ -334,10 +334,11 @@ async def set_task_status(
     series' next journal; if there is none, no copy is made and
     stopped_series_name in the answer names the series, so tell the user the task
     will not come back. Cancelling a recurring task ends its recurrence.
-    Moving a done recurring task back to not done keeps the next copy, which
-    carries the routine on, and the task itself stops recurring: both are then
-    open, so tell the user the next one is still there. If that copy had been
-    deleted, the task keeps recurring.
+    Moving a done recurring task back to not done leaves the next copy as it is,
+    and the task itself stops recurring: the routine carries on from the copy,
+    so tell the user the next one is still there. If the copy was cancelled, the
+    routine had already ended and neither recurs. If the copy was deleted, the
+    task keeps recurring.
 
     A task on an archived list is read-only, as the list is: this is refused,
     even when it would change nothing, until the list is unarchived.

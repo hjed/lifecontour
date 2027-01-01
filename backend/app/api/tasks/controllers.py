@@ -548,8 +548,10 @@ async def update_task(
     answer is still the task named here. One recurring in a journal series that
     has no next journal leaves no copy, and ``stopped_series_name`` names the
     series until the task is reopened or cancelled.
-    Reopening a completed one keeps the copy, which carries the routine on, and
-    the reopened task stops recurring; if the copy was deleted, it still recurs.
+    Reopening a completed one leaves the copy as it is, to carry the routine on,
+    and the reopened task stops recurring. If the copy was cancelled the routine
+    had ended, and neither recurs; if it was deleted, the reopened task still
+    recurs.
 
     A **task on a list** takes a ``due_date`` the same way: a ``YYYY-MM-DD``
     day sets or changes it, ``null`` clears it, and the status is kept — a
