@@ -90,7 +90,9 @@ async def test_series_are_locked_first_and_aliased_before_the_members_move() -> 
     task_series_recurrence.follow_survivor.assert_awaited_once_with(
         absorbed_series_id=source.id,
         survivor_series_id=destination.id,
+        user_id=USER_ID,
         transaction=NO_TRANSACTION,
         source=Provenance.UI,
         changed_by="ui",
+        settle_waiting=True,
     )

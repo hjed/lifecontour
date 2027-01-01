@@ -18,6 +18,9 @@ from app.core.journal.models.repositories import JournalSeriesRepository
 from app.core.tasks.adapters.sql.task_recurrence_repository import (
     SqlTaskRecurrenceRepository,
 )
+from app.core.tasks.services.task_event_cancellation_service import (
+    task_event_cancellation_on,
+)
 from app.core.tasks.services.task_series_recurrence_service import (
     TaskSeriesRecurrenceService,
 )
@@ -42,6 +45,7 @@ class SeriesAbsorber:
         absorbed: JournalSeries,
         into_series_id: UUID,
         *,
+        settle_waiting: bool = True,
         transaction: AsyncConnection,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
@@ -58,6 +62,8 @@ class SeriesAbsorber:
         await self.task_series_recurrence.follow_survivor(
             absorbed_series_id=absorbed.id,
             survivor_series_id=into_series_id,
+            user_id=absorbed.user_id,
+            settle_waiting=settle_waiting,
             transaction=transaction,
             source=source,
             changed_by=changed_by,
@@ -73,6 +79,7 @@ class SeriesAbsorber:
         recurring_event_id: str,
         into_recurring_event_id: str,
         into_split_recurring_event_id: str | None = None,
+        settle_waiting: bool = True,
         transaction: AsyncConnection,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
@@ -93,6 +100,7 @@ class SeriesAbsorber:
             await self.absorb(
                 adoption.to_absorb,
                 adoption.into_series_id,
+                settle_waiting=settle_waiting,
                 transaction=transaction,
                 source=source,
                 changed_by=changed_by,
@@ -110,6 +118,9 @@ def series_absorber_on(
         series_repo=SqlJournalSeriesRepository(connection),
         task_series_recurrence=TaskSeriesRecurrenceService(
             task_recurrence_repo=SqlTaskRecurrenceRepository(connection),
+            task_event_cancellation=task_event_cancellation_on(
+                connection, event_publisher
+            ),
             event_publisher=event_publisher,
         ),
     )

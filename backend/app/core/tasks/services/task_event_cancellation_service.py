@@ -223,9 +223,27 @@ class TaskEventCancellationService:
         if due_id is not None and await self.waiting_repo.find_live_journals(
             [due_id], settling.user_id
         ):
-            await self._reopen(waiting, settling)
+            if await self._is_replaced_there(waiting, settling):
+                await self._write(waiting, replace(waiting, recurrence=None), settling)
+            else:
+                await self._reopen(waiting, settling)
         else:
             await self._place_copy(waiting, settling)
+
+    async def _is_replaced_there(self, waiting: Task, settling: _Settling) -> bool:
+        """Whether a journal merge brought the task to the journal its copy is in."""
+        assert waiting.id is not None  # read from its row
+        found = await self.waiting_repo.find_copy(waiting.id, settling.user_id)
+        if found is None:
+            return False
+        copy = await self.task_repo.find_by_id_for_update(
+            found.task_id, settling.user_id
+        )
+        return (
+            copy is not None
+            and copy.due_journal_id == waiting.due_journal_id
+            and not copy.is_waiting
+        )
 
     async def _reopen(self, waiting: Task, settling: _Settling) -> None:
         keeps_routine = await self.recurring_copier.take_back_routine(
@@ -364,14 +382,29 @@ class EventWatch:
             self.journal_ids, self.user_id
         )
         if live != self.live_before:
-            await self.cancellation.settle(
-                self.series_ids,
-                user_id=self.user_id,
-                cancelled_journal_ids=self.live_before - live,
-                transaction=self.transaction,
-                source=self.source,
-                changed_by=self.changed_by,
-            )
+            await self._settle(self.live_before - live)
+
+    async def settle_merge(self, survivor_id: int) -> None:
+        """Settle after the watched events became one, if any of them changed state."""
+        if not self.series_ids:
+            return
+        live = await self.cancellation.waiting_repo.find_live_journals(
+            [survivor_id], self.user_id
+        )
+        if live and self.live_before != set(self.journal_ids):
+            await self._settle(())
+        elif not live and self.live_before:
+            await self._settle([survivor_id])
+
+    async def _settle(self, cancelled_journal_ids: Collection[int]) -> None:
+        await self.cancellation.settle(
+            self.series_ids,
+            user_id=self.user_id,
+            cancelled_journal_ids=cancelled_journal_ids,
+            transaction=self.transaction,
+            source=self.source,
+            changed_by=self.changed_by,
+        )
 
 
 def task_event_cancellation_on(

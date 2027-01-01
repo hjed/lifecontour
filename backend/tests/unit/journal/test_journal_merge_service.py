@@ -1341,19 +1341,23 @@ class TestTaskLinkRepointing:
         mock_task_merge_service,
         mock_transaction,
     ):
-        """Merge re-points links and associations and stops there — it never
-        changes a task's status.
+        """Merge watches both events, and re-points links and associations.
 
-        Asserted as "no other method was called" rather than "status is
-        unchanged". Neither call can change a status at all, so this also pins
-        that the service has not quietly grown a task dependency that could.
+        Asserted as "no other method was called", so this pins that the service
+        has not quietly grown another task dependency. Only settling the watch
+        can change a task's status, when one of the events was cancelled.
         """
         self._arrange(mock_journal_repo)
 
         await merge_service.merge_journals(1, 2, mock_transaction)
 
         called = {name for name, _args, _kwargs in mock_task_merge_service.mock_calls}
-        assert called == {"repoint_journal_links", "repoint_list_associations"}
+        assert called == {
+            "watch_events",
+            "watch_events().settle_merge",
+            "repoint_journal_links",
+            "repoint_list_associations",
+        }
 
     @pytest.mark.asyncio
     async def test_merge_is_not_blocked_by_tasks(

@@ -318,6 +318,17 @@ class JournalMergeService:
         # repository directly. Being first makes those events precede the
         # ``JournalUpdated`` and ``JournalDeleted`` below in the outbox, which is
         # the order the writes happened in.
+        #
+        # The watch comes before even that: it holds the journals' series, which
+        # a completion locks ahead of its journals.
+        event_watch = await self.task_merge_service.watch_events(
+            source_journal_id=source_id,
+            target_journal_id=target_id,
+            user_id=target.user_id,
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
+        )
         await self.task_merge_service.repoint_journal_links(
             source_journal_id=source_id,
             target_journal_id=target_id,
@@ -423,6 +434,9 @@ class JournalMergeService:
             provenance=source,
             changed_by=changed_by,
         )
+
+        # 12. Cancel or reopen recurring tasks if a cancelled event was merged
+        await event_watch.settle_merge(target_id)
 
         logger.info(
             "Journals merged successfully", target_id=target_id, source_id=source_id
@@ -1479,6 +1493,9 @@ def journal_merge_service_on(
     from app.core.tasks.adapters.sql.task_list_repository import (
         SqlTaskListRepository,
     )
+    from app.core.tasks.services.task_event_cancellation_service import (
+        task_event_cancellation_on,
+    )
 
     return JournalMergeService(
         SqlJournalRepository(connection),
@@ -1486,6 +1503,9 @@ def journal_merge_service_on(
         TaskJournalMergeService(
             task_anchor_repo=SqlTaskAnchorRepository(connection),
             task_list_repo=SqlTaskListRepository(connection),
+            task_event_cancellation=task_event_cancellation_on(
+                connection, event_publisher
+            ),
             event_publisher=event_publisher,
         ),
     )

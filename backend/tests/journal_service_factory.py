@@ -109,6 +109,9 @@ def build_task_journal_merge_service(
     return TaskJournalMergeService(
         task_anchor_repo=task_anchor_repo or SqlTaskAnchorRepository(connection),
         task_list_repo=task_list_repo or SqlTaskListRepository(connection),
+        task_event_cancellation=task_event_cancellation_on(
+            connection, event_publisher or OutboxEventPublisher(connection)
+        ),
         event_publisher=event_publisher or OutboxEventPublisher(connection),
     )
 
@@ -121,6 +124,9 @@ def build_journal_series_service(connection: AsyncConnection) -> JournalSeriesSe
         date_resolver=JournalDateResolver(SqlUserSettingsRepository(connection)),
         task_series_recurrence=TaskSeriesRecurrenceService(
             task_recurrence_repo=SqlTaskRecurrenceRepository(connection),
+            task_event_cancellation=task_event_cancellation_on(
+                connection, OutboxEventPublisher(connection)
+            ),
             event_publisher=OutboxEventPublisher(connection),
         ),
         task_event_cancellation=task_event_cancellation_on(

@@ -1120,6 +1120,14 @@ class OwnedTask:
     user_id: str
 
 
+@dataclass(frozen=True)
+class DuplicateRoutines:
+    """What removing a merged series' duplicate routines did, each in id order."""
+
+    deleted: list[OwnedTask]
+    no_longer_waiting: list[OwnedTask]
+
+
 class TaskRecurrenceRepository(ABC):
     """The tasks that recur in a journal series, for the series' own writes.
 
@@ -1144,19 +1152,18 @@ class TaskRecurrenceRepository(ABC):
         """
 
     @abstractmethod
-    async def delete_tasks_identical_in(
-        self, *, absorbed_series_id: UUID, survivor_series_id: UUID
-    ) -> list[OwnedTask]:
-        """Delete the absorbed series' open tasks that the survivor already has.
+    async def remove_duplicate_routines(
+        self, *, moved_task_ids: Collection[int], survivor_series_id: UUID
+    ) -> DuplicateRoutines:
+        """Drop the routines a merge brought that the survivor already had.
 
-        Identical means both open, with the same owner, list, text, due date,
-        flag, icon, contacts and journals (creating, due and linked). The
-        survivor's own task is the one kept. Every task
-        :meth:`replace_series_recurrence` will then change is locked here too,
-        in the same id order.
-
-        Returns:
-            The tasks deleted, in id order.
+        ``moved_task_ids`` are the tasks :meth:`replace_series_recurrence` has
+        just moved here. One that is open and identical to a task of the
+        survivor's own is deleted: same owner, list, text, due date, flag,
+        icon, contacts and journals (creating, due and linked). So is its
+        untouched copy, if the merge reopened it as a one-off. A waiting one
+        that is identical to a waiting task, or whose copy is deleted here,
+        stays cancelled and stops recurring, so its copy is not made again.
         """
 
 

@@ -17,7 +17,10 @@ from app.core.tasks.models.events import (
     TaskUpdated,
     recurrence_event_value,
 )
-from app.core.tasks.models.repositories import TaskRecurrenceRepository
+from app.core.tasks.models.repositories import OwnedTask, TaskRecurrenceRepository
+from app.core.tasks.services.task_event_cancellation_service import (
+    TaskEventCancellationService,
+)
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 from app.infrastructure.unit_of_work import transactional
 
@@ -30,9 +33,11 @@ class TaskSeriesRecurrenceService:
     def __init__(
         self,
         task_recurrence_repo: TaskRecurrenceRepository,
+        task_event_cancellation: TaskEventCancellationService,
         event_publisher: OutboxEventPublisher,
     ) -> None:
         self.task_recurrence_repo = task_recurrence_repo
+        self.task_event_cancellation = task_event_cancellation
         self.event_publisher = event_publisher
 
     @transactional
@@ -57,22 +62,41 @@ class TaskSeriesRecurrenceService:
         *,
         absorbed_series_id: UUID,
         survivor_series_id: UUID,
+        user_id: str,
+        settle_waiting: bool = True,
         transaction: AsyncConnection,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
     ) -> None:
         """Make every task of a series about to be absorbed recur in the survivor.
 
-        An open task the survivor already has is deleted instead, so a routine
-        kept in both series is not done twice. The caller holds both series and
-        has merged and moved the journals, which is what makes two tasks due on
-        one day share a due journal.
+        The survivor's waiting tasks are then settled, because the journals it
+        gained may hold their next live event. Only after that are routines kept
+        in both series made one: settling can itself bring two tasks together.
+        The caller holds both series and has merged and moved the journals,
+        which is what makes two tasks due on one day share a due journal. One
+        about to restore an event in the survivor passes ``settle_waiting=False``
+        and settles afterwards.
         """
-        duplicates = await self.task_recurrence_repo.delete_tasks_identical_in(
-            absorbed_series_id=absorbed_series_id,
+        survivor = SeriesRecurrence(series_id=survivor_series_id)
+        moved = await self._replace(
+            absorbed_series_id, survivor, transaction, source, changed_by
+        )
+        if settle_waiting:
+            await self.task_event_cancellation.settle(
+                [survivor_series_id],
+                user_id=user_id,
+                transaction=transaction,
+                source=source,
+                changed_by=changed_by,
+            )
+        if not moved:
+            return
+        duplicates = await self.task_recurrence_repo.remove_duplicate_routines(
+            moved_task_ids=[task.task_id for task in moved],
             survivor_series_id=survivor_series_id,
         )
-        for duplicate in duplicates:
+        for duplicate in duplicates.deleted:
             await self.event_publisher.publish(
                 TaskDeleted(
                     task_id=duplicate.task_id,
@@ -82,9 +106,10 @@ class TaskSeriesRecurrenceService:
                     transaction=transaction,
                 )
             )
-        await self._replace(
-            absorbed_series_id,
-            SeriesRecurrence(series_id=survivor_series_id),
+        await self._announce(
+            duplicates.no_longer_waiting,
+            survivor,
+            None,
             transaction,
             source,
             changed_by,
@@ -97,15 +122,38 @@ class TaskSeriesRecurrenceService:
         transaction: AsyncConnection,
         source: Provenance,
         changed_by: str,
-    ) -> None:
+    ) -> list[OwnedTask]:
         changed = await self.task_recurrence_repo.replace_series_recurrence(
             series_id=series_id, replacement=replacement
         )
-        change = (
-            recurrence_event_value(SeriesRecurrence(series_id=series_id)),
-            recurrence_event_value(replacement),
+        await self._announce(
+            changed,
+            SeriesRecurrence(series_id=series_id),
+            replacement,
+            transaction,
+            source,
+            changed_by,
         )
-        for task in changed:
+        if changed:
+            logger.info(
+                "Series tasks' recurrence replaced",
+                series_id=str(series_id),
+                replacement=recurrence_event_value(replacement),
+                task_count=len(changed),
+            )
+        return changed
+
+    async def _announce(
+        self,
+        tasks: list[OwnedTask],
+        before: SeriesRecurrence,
+        after: SeriesRecurrence | None,
+        transaction: AsyncConnection,
+        source: Provenance,
+        changed_by: str,
+    ) -> None:
+        change = (recurrence_event_value(before), recurrence_event_value(after))
+        for task in tasks:
             await self.event_publisher.publish(
                 TaskUpdated(
                     task_id=task.task_id,
@@ -115,11 +163,4 @@ class TaskSeriesRecurrenceService:
                     changed_by=changed_by,
                     transaction=transaction,
                 )
-            )
-        if changed:
-            logger.info(
-                "Series tasks' recurrence replaced",
-                series_id=str(series_id),
-                replacement=change[1],
-                task_count=len(changed),
             )

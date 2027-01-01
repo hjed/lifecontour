@@ -5537,12 +5537,12 @@ summary with fixed stub text.
 
 **Acceptance Criteria:**
 - [ ] Recurrence can be set on a list task in one of three modes: no date, interval after completion (days, weeks, months, years), or next journal in a chosen series. It cannot be set on a journal-only task.
-- [ ] Marking a recurring task done creates one new not-done copy in the same list at the same position, inheriting text, flag, icon, contacts and the recurrence setting — not the creating or intermediate journals — and recording which task it came from. Cancelling creates no copy and ends the recurrence.
+- [ ] Marking a recurring task done creates one new not-done copy in the same list at the same position, inheriting text, flag, icon, contacts and the recurrence setting — not the creating or intermediate journals — and recording which task it came from. Cancelling by hand creates no copy and ends the recurrence. Cancelling the event the task is due in cancels the task and carries the routine on in the series' next live journal; un-cancelling the event reopens it.
 - [ ] Interval mode dates the copy completion day + interval. When recurrence is switched on for a task with a due date the interval is pre-filled with the gap between creation and due date.
 - [ ] Series mode makes the non-cancelled series journal immediately after the task's own due journal the copy's due journal (the first after today when the task has none in the series), and is offered by default when the task's due journal belongs to a series. If no such journal exists at completion, no copy is made, the chain stops for good, and the completed task says it did not recur.
 - [x] Reopening a recurring task keeps the copy its completion made, changed or not, and the reopened original stops recurring.
 - [ ] Editing recurrence affects the current task and future copies only.
-- [ ] Series merge moves the mode to the surviving series; series delete falls back to no date.
+- [x] Series merge moves the tasks to the surviving series, and identical open tasks become one; series delete stops the recurrence and leaves each task on its journal.
 - [ ] Removing a recurring task from its list clears the recurrence after a warning; a task that survives its list's deletion no longer recurs.
 - [ ] Completing from the list, the dashboard, the journal page and MCP all trigger recurrence; a new copy refreshes the daily summary.
 - [ ] Rows show a recurrence marker; setting, changing and clearing recurrence emit events and appear in task history, which also shows the chain; MCP can set, change and clear it.
@@ -5824,14 +5824,55 @@ can set a recurrence until Phase 9.
   task already done has no copy, so reopening that task keeps it.
 - *Phase 10:* history receives the cleared setting beside the status, as `(value, None)`.
 
-#### Phase 6: Series merge and delete
+#### Phase 6: Series merge and delete ✅ DONE
 
-**Prerequisites:** Phase 4.
-**Estimated diff:** ~70 production → **~500 tracked**
+**Status:** ✅ Done — stacked PRs: series delete, the shared absorber, identical tasks, the
+copier, the cancelled-event rules, the app and MCP, Google sync, merges.
+**Prerequisites:** Phase 4, Phase 5.
+**Estimated diff:** ~70 production → **~500 tracked** · **Actual:** **~6,700 tracked**. The
+estimate covered only merge and delete; cancelled events were added in plan review, and are most of
+the difference.
 
-**Acceptance Criteria:**
+**Acceptance Criteria** (rewritten in plan review; *falls back to no date* was dropped):
 
-- [ ] Follows the surviving series; falls back to no date.
+- [x] A series that finishes or is deleted leaves its tasks on their journals; they stop recurring.
+- [x] A merged series' tasks recur in the survivor; identical open tasks become one. A split
+  recurrence's tasks carry on in the new version.
+- [x] Cancelling an event cancels the recurring task due in it and carries the routine on in the next
+  live journal; un-cancelling reopens it. The same from the app, MCP, Google and a merge.
+
+**Delivered:**
+- `TaskSeriesRecurrenceService` (`stop_recurring`, `follow_survivor`) over `TaskRecurrenceRepository`.
+- `SeriesAbsorber`, shared by the series merge and the sync's split fold, which each had their own copy.
+- `RecurringTaskCopier`, moved out of `TaskService`.
+- `TaskEventCancellationService` over `WaitingTaskRepository`: called by `JournalWriteService`,
+  `JournalOutboxEventProcessor`, `JournalMergeService` and `follow_survivor`.
+- The rules are in
+  [Domain Architecture → When a recurring task's series changes](../architecture/domain-architecture.md#when-a-recurring-tasks-series-changes)
+  and the section after it. No migration, endpoint, MCP tool or UI change.
+
+**Tests:** integration `test_task_series_recurrence_integration.py`,
+`test_task_event_cancellation_integration.py`, `test_cancelled_event_merges_integration.py`,
+`core/integrations/test_calendar_event_tasks.py`, `core/integrations/test_series_split_adoption.py`,
+`api/test_event_cancellation_tasks_endpoint.py`, `mcp/test_event_cancellation_tasks_mcp.py`,
+`test_task_event_completeness_integration.py`. No E2E: nothing in the UI can set a recurrence until
+Phase 9.
+
+**Decisions (recorded during implementation):**
+- **Deleting a series stops recurrence rather than falling back to *no date*** (user decision), which
+  would have kept making undated copies.
+- **Cancelling an event cancels only tasks that recur in a series** (user decision).
+- **The kept setting marks a waiting task**; there is no column for it. A cancel by hand clears it.
+- **One rule over the series' present state**, not a handler per event, so the order a calendar reports
+  things in does not matter.
+- **A split stays one series** (user decision). An unrelated new id that matches no day and title stays
+  separate until the user merges the two.
+
+**Notes for later phases:**
+- *Phase 8:* refuse a recurrence on a cancelled task, or it would look like a waiting one. Hold the
+  series before the task when setting series mode.
+- *Phase 10:* a waiting task is cancelled and still recurs, so the row marker and the history need
+  wording for it. A duplicate removed by a merge records a recurrence change and then its deletion.
 
 #### Phase 7: Leaving a list ✅ DONE
 
