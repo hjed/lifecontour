@@ -274,6 +274,14 @@ Below the desktop breakpoint a section's tag tree is reached from its own page r
 - **Choosing saves before closing.** `onSelect` returns a promise: the picker closes when it resolves and stays open when it rejects, so the user can try again (the mutation's toast says why). A write conflict closes it too (`closingOnConflict`), since the conflict dialog then holds the change. Rows and triggers are disabled while the save runs. Radix returns focus to the trigger, which stays mounted when a newly chosen parent appears beside it.
 - **Search is `useJournalSearch(query, { excludeJournalId, recentWhenBlank })`** in `lib/api/journals.ts`, which `JournalSearchCombobox` shares (without `recentWhenBlank`, so a blank combobox sends nothing). It waits `JOURNAL_SEARCH_DEBOUNCE_MS` (300ms) for typing to pause, reads `GET /api/journals?search=&limit=20` under `journalKeys.list(...)` (so a journal write that refreshes the lists refreshes an open picker), keeps the last results on screen while the next search loads (`keepPreviousData`), reports the query they answer as `searchedFor`, and leaves out the excluded journal (the journal itself, which cannot be its own parent or child). It is not `useSearchJournals`, the journals page's full-text search through `/api/journals/search`.
 
+### The Series Picker
+
+`SeriesPicker` (`components/journals/SeriesPicker.tsx`) chooses one of the user's journal series, in the same `ResponsivePicker` shell.
+
+- **Active series come first.** They are listed under "Active" and then "Inactive", by name within each, and every row has an icon and the word. `is_active` comes from the API; see *Series* in the [journal specification](../journal-system-specification.md#series).
+- **The whole list loads when the picker opens, and is filtered in the browser.** Every typed word must appear in the name, ignoring case. The filter is our own because cmdk's re-sorts groups by score, which could put Inactive above Active.
+- **Creating is a row in the list.** With `onCreate`, a typed name that no series has is offered last as **Create “name”**. It waits for the list, since a duplicate could not be recognised before then. A name that belongs to an excluded series shows the caller's `excludedMessage` instead.
+
 ### Journals Toolbar on Phones
 
 From `md` up the journals page shows `JournalsDesktopToolbar`. Below `md` it shows `JournalsPhoneToolbar`, one row of 44px controls: the view (`JournalViewMenu`, a `DropdownMenuRadioGroup` named "View: <view>"), **Tags**, the **Filters** chip, and a **More** menu (`journal-more-actions`) holding Jump to date, Export logbook and, when it has items, Review queue (N). Both toolbars render in the one sticky wrapper that owns `toolbarRef`, and CSS shows one. The page title drops to `text-xl` without its description, and the results summary row is hidden; the Filters sheet's Show button carries the count.

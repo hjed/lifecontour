@@ -190,6 +190,7 @@ interface PickerCommandProps {
   readonly placeholder: string;
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
+  readonly maxLength?: number;
   readonly children: ReactNode;
 }
 
@@ -198,6 +199,7 @@ export function PickerCommand({
   placeholder,
   query,
   onQueryChange,
+  maxLength,
   children,
 }: PickerCommandProps) {
   const { title, inSheet, searchRef } = usePickerSession();
@@ -212,6 +214,7 @@ export function PickerCommand({
         placeholder={placeholder}
         value={query}
         onValueChange={onQueryChange}
+        maxLength={maxLength}
         className={cn(inSheet && 'text-base')}
         groupClassName={cn(inSheet && 'h-11!')}
       />

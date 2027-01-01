@@ -24,6 +24,7 @@ import {
   JournalContactRelationshipType,
   JournalTag,
   JournalSeries,
+  JournalSeriesListItem,
   JournalCalendar,
   FitnessMergeMode,
   MergeOverrides,
@@ -2137,6 +2138,10 @@ interface JournalSeriesResourceJson {
   };
 }
 
+interface JournalSeriesListItemJson extends JournalSeriesResourceJson {
+  attributes: JournalSeriesResourceJson['attributes'] & { is_active: boolean };
+}
+
 function toJournalSeries(resource: JournalSeriesResourceJson): JournalSeries {
   return {
     id: resource.id,
@@ -2146,7 +2151,9 @@ function toJournalSeries(resource: JournalSeriesResourceJson): JournalSeries {
   };
 }
 
-async function fetchJournalSeriesList(): Promise<{ data: JournalSeries[] }> {
+async function fetchJournalSeriesList(): Promise<{
+  data: JournalSeriesListItem[];
+}> {
   const response = await fetch('/api/journals/series', {
     credentials: 'include',
   });
@@ -2158,9 +2165,14 @@ async function fetchJournalSeriesList(): Promise<{ data: JournalSeries[] }> {
     );
   }
 
-  const jsonApiResponse: { data: JournalSeriesResourceJson[] } =
+  const jsonApiResponse: { data: JournalSeriesListItemJson[] } =
     await response.json();
-  return { data: jsonApiResponse.data.map(toJournalSeries) };
+  return {
+    data: jsonApiResponse.data.map(resource => ({
+      ...toJournalSeries(resource),
+      is_active: resource.attributes.is_active,
+    })),
+  };
 }
 
 async function fetchJournalSeriesDetail(
