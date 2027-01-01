@@ -9,7 +9,7 @@ unit of work would roll the whole journal back) without running later steps.
 
 from datetime import UTC, datetime
 from typing import Any, cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -1000,6 +1000,26 @@ class TestUpdateJournalComposite:
         # No type was removed/added because we bailed before mutating.
         mock_journal_service.remove_type_from_journal.assert_not_awaited()
         mock_journal_service.add_type_to_journal.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("types", [None, ["EVENT"]])
+    async def test_an_events_tasks_are_settled_once(
+        self, write_service, mock_transaction, types: list[str] | None
+    ):
+        with (
+            patch.object(write_service, "_replace_journal_types", AsyncMock()),
+            patch.object(write_service, "_apply_type_data_update", AsyncMock()),
+        ):
+            await write_service.update_journal_composite(
+                1,
+                JournalPatch(),
+                mock_transaction,
+                types=types,
+                type_data={"event": {"event_state": "cancelled"}},
+            )
+
+        watch = write_service.task_event_cancellation.watch.return_value
+        watch.settle.assert_awaited_once()
 
 
 class TestRemoveTypeEvent:

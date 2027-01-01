@@ -53,6 +53,14 @@ async def weekly(clean_database: AsyncConnection) -> Weekly:
     return await _seed_event_series(clean_database)
 
 
+async def _calendar_id(conn: AsyncConnection, weekly: Weekly) -> str:
+    calendar_id = await conn.scalar(
+        text("SELECT calendar_id FROM journal_calendar_info WHERE journal_id = :id"),
+        {"id": weekly.journals[0]},
+    )
+    return str(calendar_id)
+
+
 async def _update(client: Any, weekly: Weekly, request: dict[str, Any]) -> None:
     await call_mcp_tool(
         client,
@@ -83,10 +91,7 @@ async def test_replacing_a_cancelled_events_types_restores_its_task(
     types: list[str],
 ) -> None:
     """Keeping EVENT rebuilds the event without its state, so it is live again."""
-    calendar_id = await clean_database.scalar(
-        text("SELECT calendar_id FROM journal_calendar_info WHERE journal_id = :id"),
-        {"id": weekly.journals[0]},
-    )
+    calendar_id = await _calendar_id(clean_database, weekly)
     async with authenticated_lifespan_client() as client:
         await _update(client, weekly, CANCEL)
         await _update(
@@ -94,11 +99,30 @@ async def test_replacing_a_cancelled_events_types_restores_its_task(
             weekly,
             {
                 "types": types,
-                "type_data": {"event": {"calendar_id": str(calendar_id)}},
+                "type_data": {"event": {"calendar_id": calendar_id}},
             },
         )
 
     assert await routine(clean_database, weekly) == RESTORED
+
+
+@pytest.mark.parametrize("already_cancelled", [True, False])
+async def test_replacing_an_events_types_as_cancelled_cancels_its_task(
+    authenticated_lifespan_client: Any,
+    clean_database: AsyncConnection,
+    weekly: Weekly,
+    already_cancelled: bool,
+) -> None:
+    event = {
+        "calendar_id": await _calendar_id(clean_database, weekly),
+        "event_state": "cancelled",
+    }
+    before = [CANCEL] if already_cancelled else []
+    async with authenticated_lifespan_client() as client:
+        for request in [*before, {"types": ["EVENT"], "type_data": {"event": event}}]:
+            await _update(client, weekly, request)
+
+    assert await routine(clean_database, weekly) == CARRIED_ON
 
 
 async def test_another_users_event_cannot_be_cancelled(

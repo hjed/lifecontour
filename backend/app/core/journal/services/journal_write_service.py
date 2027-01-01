@@ -641,7 +641,8 @@ class JournalWriteService:
                     source=source,
                 )
 
-        if watch is not None:
+        # ``update_type_data`` settled its own write to the event.
+        if watch is not None and types is not None:
             await watch.settle()
 
         if relationships is not None:
@@ -1224,6 +1225,7 @@ class JournalWriteService:
 
             from core_shared.models.journals import (
                 CalendarInfo,
+                EventState,
                 event_date_in_timezone,
             )
 
@@ -1279,6 +1281,9 @@ class JournalWriteService:
                     timezone=event_data.get("timezone"),
                     sync_invitees=event_data.get("sync_invitees", False),
                     private_description=event_data.get("private_description", False),
+                    event_state=EventState(
+                        event_data.get("event_state") or EventState.CONFIRMED
+                    ),
                     event_start_date=event_start_date,
                     event_end_date=event_end_date,
                 )
