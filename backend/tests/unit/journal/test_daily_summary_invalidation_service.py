@@ -1111,6 +1111,50 @@ class TestATaskChangeFollowsItsDueJournal:
         assert _invalidated(summary_repo) == {(USER_ID, TODAY, TODAY)}
 
     @pytest.mark.asyncio
+    async def test_a_recurrence_change_alone_makes_nothing_stale(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        """No summary shows it, and deleting a long series changes many past tasks."""
+        task_repo.find_by_id.return_value = _overdue_chore()
+
+        await service.invalidate_for_event(
+            "TaskUpdated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {"recurrence": ["series:5f0c", None]},
+            },
+        )
+
+        assert _invalidated(summary_repo) == set()
+
+    @pytest.mark.asyncio
+    async def test_a_recurrence_change_beside_a_status_still_marks_the_day(
+        self,
+        service: DailySummaryInvalidationService,
+        task_repo: AsyncMock,
+        summary_repo: AsyncMock,
+    ) -> None:
+        task_repo.find_by_id.return_value = _overdue_chore(TaskStatus.CANCELLED)
+
+        await service.invalidate_for_event(
+            "TaskUpdated",
+            {
+                "task_id": 5,
+                "user_id": USER_ID,
+                "changed_fields": {
+                    "status": ["not_done", "cancelled"],
+                    "recurrence": ["series:5f0c", None],
+                },
+            },
+        )
+
+        assert (USER_ID, TODAY, TODAY) in _invalidated(summary_repo)
+
+    @pytest.mark.asyncio
     async def test_a_task_that_no_longer_exists_makes_nothing_stale(
         self,
         service: DailySummaryInvalidationService,

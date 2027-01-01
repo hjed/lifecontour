@@ -400,7 +400,7 @@ class TestLockForMerge:
             JournalSeries(user_id=OTHER_USER_ID, name="C")
         )
 
-        locked = await series_repository.lock_for_merge(
+        locked = await series_repository.lock_series(
             [_sid(also_mine), _sid(mine), _sid(theirs)], USER_ID
         )
 
@@ -781,7 +781,7 @@ class TestAdoptRecurrenceRaces:
         elsewhere = await series_repository.save(
             JournalSeries(user_id=USER_ID, name="Studio classes")
         )
-        real_lock = series_repository.lock_for_merge
+        real_lock = series_repository.lock_series
 
         async def merged_meanwhile(
             series_ids: list[uuid.UUID], user_id: str
@@ -790,7 +790,7 @@ class TestAdoptRecurrenceRaces:
             await series_repository.delete(_sid(started), USER_ID)
             return await real_lock(series_ids, user_id)
 
-        with patch.object(series_repository, "lock_for_merge", merged_meanwhile):
+        with patch.object(series_repository, "lock_series", merged_meanwhile):
             adopted_into = await series_repository.adopt_recurrence(
                 user_id=USER_ID,
                 calendar_id=_cid(calendar),
@@ -849,7 +849,7 @@ class TestAdoptRecurrenceRaces:
 
         with (
             patch.object(series_repository, "_find_by_key", created_meanwhile),
-            patch.object(series_repository, "lock_for_merge") as lock_for_merge,
+            patch.object(series_repository, "lock_series") as lock_series,
         ):
             adopted_into = await series_repository.adopt_recurrence(
                 user_id=USER_ID,
@@ -859,7 +859,7 @@ class TestAdoptRecurrenceRaces:
             )
 
         assert adopted_into is None
-        lock_for_merge.assert_not_called()
+        lock_series.assert_not_called()
         assert len(await series_repository.find_all(USER_ID)) == 2
 
     async def test_an_old_series_merged_away_before_its_lock_is_followed(
@@ -887,7 +887,7 @@ class TestAdoptRecurrenceRaces:
         manual = await series_repository.save(
             JournalSeries(user_id=USER_ID, name="Pilates (all)")
         )
-        real_lock = series_repository.lock_for_merge
+        real_lock = series_repository.lock_series
         merged = False
 
         async def merged_meanwhile(
@@ -900,7 +900,7 @@ class TestAdoptRecurrenceRaces:
                 await series_repository.delete(_sid(old), USER_ID)
             return await real_lock(series_ids, user_id)
 
-        with patch.object(series_repository, "lock_for_merge", merged_meanwhile):
+        with patch.object(series_repository, "lock_series", merged_meanwhile):
             adopted_into = await series_repository.adopt_recurrence(
                 user_id=USER_ID,
                 calendar_id=_cid(calendar),

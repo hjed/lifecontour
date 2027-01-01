@@ -240,8 +240,17 @@ async def delete_journal_series(
     connection: FromDishka[AsyncConnection],
     user: FromDishka[SessionUser],
 ) -> None:
-    """Delete a series. Member journals are untouched."""
-    await series_service.delete_series(parse_series_id(series_id), user.id, connection)
+    """Delete a series. Member journals are untouched.
+
+    Tasks that recur in the series stay on their journals and stop recurring.
+    """
+    await series_service.delete_series(
+        parse_series_id(series_id),
+        user.id,
+        connection,
+        source=Provenance.UI,
+        changed_by="ui",
+    )
 
 
 @series_router.post(

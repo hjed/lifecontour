@@ -289,10 +289,8 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
             )
         return series
 
-    async def lock_for_merge(
-        self, series_ids: Sequence[UUID], user_id: str
-    ) -> set[UUID]:
-        """Lock the user's series rows a merge reads and writes, until commit.
+    async def lock_series(self, series_ids: Sequence[UUID], user_id: str) -> set[UUID]:
+        """Lock the user's series rows a merge or a delete writes, until commit.
 
         Rows are locked in id order so two merges sharing a series cannot
         deadlock. Without this, merging A into B and B into C at the same time
@@ -453,7 +451,7 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
         assert started.id is not None and into.id is not None
         if started.id == into.id:
             return into.id
-        locked = await self.lock_for_merge([started.id, into.id], user_id)
+        locked = await self.lock_series([started.id, into.id], user_id)
         if started.id not in locked:
             assert started.calendar_id is not None
             moved_to = await self._find_by_alias(

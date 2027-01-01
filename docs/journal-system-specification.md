@@ -236,6 +236,10 @@ is inactive. This is worked out each time the series are listed (`is_active` on
 `GET /api/journals/series` and the MCP `list_series`), because a series becomes
 inactive just by time passing.
 
+Deleting a series removes the grouping and keeps its journals. Tasks that recur in
+it stay on those journals and stop recurring (see
+[When a recurring task's series changes](architecture/domain-architecture.md#when-a-recurring-tasks-series-changes)).
+
 #### Merging series
 
 Two series sometimes describe one thing, for example a weekly meeting that was

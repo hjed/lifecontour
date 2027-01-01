@@ -26,9 +26,12 @@ both inherit them.
 import datetime
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
+from dataclasses import dataclass
+from uuid import UUID
 
 from core_shared.models.journals import BlockingTask
 from core_shared.models.tasks import (
+    SeriesRecurrence,
     Task,
     TaskContactRepointing,
     TaskJournalDetachment,
@@ -1102,6 +1105,38 @@ class TaskContactRepository(ABC):
             One summary per task this call moved, ordered by task id so a merge's
             events go out in the same order every time. Empty when the absorbed
             contact is on no task, which is most merges.
+        """
+
+
+@dataclass(frozen=True)
+class OwnedTask:
+    """A task a system write reached, and the owner its event names."""
+
+    task_id: int
+    user_id: str
+
+
+class TaskRecurrenceRepository(ABC):
+    """The tasks that recur in a journal series, for the series' own writes.
+
+    **Not owner-scoped.** ``tasks.recurrence_series_id`` is ``ON DELETE
+    RESTRICT``, and that check sees every row, so a task filtered away here
+    would refuse the delete instead. The caller has already checked that the
+    series is the acting user's.
+    """
+
+    @abstractmethod
+    async def replace_series_recurrence(
+        self, *, series_id: UUID, replacement: SeriesRecurrence | None
+    ) -> list[OwnedTask]:
+        """Give every task recurring in the series ``replacement`` instead.
+
+        ``None`` ends their recurrence. Open and closed tasks alike, on active
+        and archived lists, locked in id order; nothing else about them
+        changes.
+
+        Returns:
+            The tasks changed, in id order. Most series have none.
         """
 
 

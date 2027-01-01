@@ -50,6 +50,7 @@ therefore declares the **fact** it announces, derived from the payload by
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date
+from uuid import UUID
 
 import pytest
 from core_shared.models.history import Provenance
@@ -80,6 +81,7 @@ from app.core.tasks.models.events import contact_field_name
 from app.core.tasks.models.repositories import (
     TaskAnchorRepository,
     TaskContactRepository,
+    TaskRecurrenceRepository,
     TaskRepository,
 )
 from app.core.tasks.services.task_contact_merge_service import (
@@ -99,10 +101,13 @@ from tests.integration.tasks.task_seeding import (
     create_journal,
     create_list_task,
     seed_task_list,
+    seed_task_list_id,
     stored_anchors,
     task_events,
 )
+from tests.integration.tasks.weekly_series_seeding import seed_weekly
 from tests.journal_service_factory import (
+    build_journal_series_service,
     build_journal_service,
     build_task_journal_merge_service,
 )
@@ -181,6 +186,8 @@ class Seeded:
     survivor_contact_id: int = 0
     # The list a list delete removes.
     task_list_id: int = 0
+    # The series the task recurs in.
+    series_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -645,6 +652,20 @@ async def _act_merge_the_contact_away(fixtures: _Fixtures, seeded: Seeded) -> No
     )
 
 
+async def _seed_weekly_task(fixtures: _Fixtures) -> Seeded:
+    weekly = await seed_weekly(
+        fixtures.connection, await seed_task_list_id(fixtures.connection)
+    )
+    return Seeded(task_id=weekly.task_id, series_id=weekly.series_id)
+
+
+async def _act_delete_the_series(fixtures: _Fixtures, seeded: Seeded) -> None:
+    assert seeded.series_id is not None
+    await build_journal_series_service(fixtures.connection).delete_series(
+        seeded.series_id, USER_ID, fixtures.connection
+    )
+
+
 async def _seed_list_with_one_task(
     fixtures: _Fixtures, *, both_journals: bool
 ) -> Seeded:
@@ -895,6 +916,13 @@ WRITE_PATHS: list[WritePath] = [
         # and the survivor arrives. One event, because one thing happened to the
         # task — the person it names became somebody else.
         expects=["updated:contact-changed+contact-changed"],
+    ),
+    WritePath(
+        name="series delete stops its tasks recurring",
+        ports=frozenset({"replace_series_recurrence"}),
+        seed=_seed_weekly_task,
+        act=_act_delete_the_series,
+        expects=["updated:recurrence"],
     ),
     # A list delete reaches each of its tasks through one port, and each task
     # announces one fact: it went, or it left the list as a journal-only task.
@@ -1246,6 +1274,7 @@ class TestEveryPortWriteIsAccountedFor:
             set(TaskRepository.__abstractmethods__)
             | set(TaskAnchorRepository.__abstractmethods__)
             | set(TaskContactRepository.__abstractmethods__)
+            | set(TaskRecurrenceRepository.__abstractmethods__)
         )
         covered = {port for path in WRITE_PATHS for port in path.ports}
 
@@ -1269,6 +1298,7 @@ class TestEveryPortWriteIsAccountedFor:
             set(TaskRepository.__abstractmethods__)
             | set(TaskAnchorRepository.__abstractmethods__)
             | set(TaskContactRepository.__abstractmethods__)
+            | set(TaskRecurrenceRepository.__abstractmethods__)
         )
         claimed = (
             PORT_READ_METHODS

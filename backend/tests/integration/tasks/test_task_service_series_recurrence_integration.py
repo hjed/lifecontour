@@ -11,18 +11,14 @@ Nothing in the product can set series mode yet, so every test seeds it.
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock
-from uuid import UUID
 
 import pytest
 import pytest_asyncio
 from core_shared.models.journals.event_state import EventState
-from core_shared.models.tasks import SeriesRecurrence, Task, TaskStatus
+from core_shared.models.tasks import Task, TaskStatus
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -64,8 +60,6 @@ from tests.integration.concurrency_helpers import (
 from tests.integration.series_merge_seeding import seed_member
 from tests.integration.tasks.task_seeding import (
     USER_ID,
-    committed_task_list,
-    create_list_task,
     delete_journal,
     mark_journal_as_event,
     seed_series,
@@ -73,60 +67,25 @@ from tests.integration.tasks.task_seeding import (
     service_on,
     task_events,
 )
+from tests.integration.tasks.weekly_series_seeding import (
+    WEEKS,
+    Weekly,
+    committed_weekly,
+    open_tasks,
+    seed_weekly,
+)
 from tests.journal_service_factory import build_task_journal_merge_service
 
 pytestmark = pytest.mark.integration
-
-FIRST_WEEK = datetime(2026, 8, 1, 9, 0, tzinfo=UTC)
-WEEKS = [FIRST_WEEK + timedelta(weeks=number) for number in range(4)]
 
 _LOCK_JOURNALS_AS_A_MERGE_DOES = text(
     "SELECT id FROM journals WHERE id = ANY(:ids) ORDER BY id FOR UPDATE"
 )
 
 
-@dataclass(frozen=True)
-class Weekly:
-    """A weekly series and an open task that recurs in it."""
-
-    list_id: int
-    series_id: UUID
-    journals: list[int]
-    task_id: int
-
-    @property
-    def recurrence(self) -> SeriesRecurrence:
-        return SeriesRecurrence(series_id=self.series_id)
-
-
-async def _seed_weekly(
-    conn: AsyncConnection,
-    list_id: int,
-    *,
-    weeks: Sequence[datetime] = WEEKS,
-    due_week: int | None = 0,
-    user_id: str = USER_ID,
-) -> Weekly:
-    series_id = await seed_series(conn, user_id=user_id)
-    journals = [
-        await seed_member(
-            conn, series_id, title="Weekly review", start=start, user_id=user_id
-        )
-        for start in weeks
-    ]
-    task_id = await create_list_task(
-        conn,
-        task_list_id=list_id,
-        due_journal_id=None if due_week is None else journals[due_week],
-        recurrence=SeriesRecurrence(series_id=series_id),
-        user_id=user_id,
-    )
-    return Weekly(list_id, series_id, journals, task_id)
-
-
 @pytest_asyncio.fixture
 async def weekly(async_connection: AsyncConnection) -> Weekly:
-    return await _seed_weekly(
+    return await seed_weekly(
         async_connection, await seed_task_list_id(async_connection)
     )
 
@@ -150,15 +109,9 @@ async def _complete(
     )
 
 
-async def _open_tasks(
-    conn: AsyncConnection, list_id: int, user_id: str = USER_ID
-) -> list[Task]:
-    return await SqlTaskRepository(conn).find_open_tasks_on_list(list_id, user_id)
-
-
 async def _copy_due_in(conn: AsyncConnection, weekly: Weekly) -> int | None:
     """The journal the one open copy is due in."""
-    (copy,) = await _open_tasks(conn, weekly.list_id)
+    (copy,) = await open_tasks(conn, weekly.list_id)
     assert copy.recurrence_of_task_id == weekly.task_id
     return copy.due_journal_id
 
@@ -191,7 +144,7 @@ class TestTheCopyIsDueInTheNextJournal:
         completed = await _complete(service, async_connection, weekly.task_id)
 
         assert completed.recurrence == weekly.recurrence
-        (copy,) = await _open_tasks(async_connection, weekly.list_id)
+        (copy,) = await open_tasks(async_connection, weekly.list_id)
         assert copy.recurrence == weekly.recurrence
         assert copy.due_date is None
         updated, created = await task_events(async_connection)
@@ -247,7 +200,7 @@ class TestTheCopyIsDueInTheNextJournal:
         await user_settings_repository.save(
             UserSettings(user_id=USER_ID, timezone="Australia/Sydney")
         )
-        weekly = await _seed_weekly(
+        weekly = await seed_weekly(
             async_connection, await seed_task_list_id(async_connection), due_week=None
         )
 
@@ -268,13 +221,13 @@ class TestTheCopyIsDueInTheNextJournal:
         journal_repository: SqlJournalRepository,
     ) -> None:
         now = datetime.now(UTC)
-        weekly = await _seed_weekly(
+        weekly = await seed_weekly(
             async_connection,
             await seed_task_list_id(async_connection),
             weeks=[now - timedelta(days=1), now + timedelta(days=1)],
         )
         await _complete(service, async_connection, weekly.task_id, now=now)
-        (copy,) = await _open_tasks(async_connection, weekly.list_id)
+        (copy,) = await open_tasks(async_connection, weekly.list_id)
         assert copy.id is not None
         (created,) = await task_events(async_connection, task_id=copy.id)
         summaries = AsyncMock(spec=JournalDailySummaryRepository)
@@ -297,7 +250,7 @@ class TestTheSeriesHasNoNextJournal:
     @pytest_asyncio.fixture
     async def last_week(self, async_connection: AsyncConnection) -> Weekly:
         """A task due in the last journal of its series."""
-        return await _seed_weekly(
+        return await seed_weekly(
             async_connection, await seed_task_list_id(async_connection), due_week=3
         )
 
@@ -395,7 +348,7 @@ class TestTheSeriesHasNoNextJournal:
         await self._add_a_week(async_connection, last_week)
 
         assert completed.recurrence == last_week.recurrence
-        assert await _open_tasks(async_connection, last_week.list_id) == []
+        assert await open_tasks(async_connection, last_week.list_id) == []
 
     async def test_completing_it_again_finds_a_journal_added_since(
         self, service: TaskService, async_connection: AsyncConnection, last_week: Weekly
@@ -409,7 +362,7 @@ class TestTheSeriesHasNoNextJournal:
         completed = await _complete(service, async_connection, last_week.task_id)
 
         assert completed.stopped_series_name is None
-        (copy,) = await _open_tasks(async_connection, last_week.list_id)
+        (copy,) = await open_tasks(async_connection, last_week.list_id)
         assert copy.due_journal_id == added
 
 
@@ -419,16 +372,6 @@ def _journal_merges_on(conn: AsyncConnection) -> JournalMergeService:
         event_publisher=OutboxEventPublisher(conn),
         task_merge_service=build_task_journal_merge_service(conn),
     )
-
-
-@asynccontextmanager
-async def _committed_weekly(
-    async_engine: AsyncEngine,
-) -> AsyncIterator[tuple[str, Weekly]]:
-    async with committed_task_list(async_engine) as (owner, list_id):
-        async with async_engine.begin() as setup:
-            weekly = await _seed_weekly(setup, list_id, user_id=owner)
-        yield owner, weekly
 
 
 @pytest.mark.slow
@@ -449,12 +392,12 @@ class TestTheSeriesChangesUnderneathACompletion:
         async_engine: AsyncEngine, owner: str, weekly: Weekly
     ) -> int | None:
         async with async_engine.connect() as check:
-            (copy,) = await _open_tasks(check, weekly.list_id, owner)
+            (copy,) = await open_tasks(check, weekly.list_id, owner)
         assert copy.recurrence_of_task_id == weekly.task_id
         return copy.due_journal_id
 
     async def test_the_next_journal_is_deleted(self, async_engine: AsyncEngine) -> None:
-        async with _committed_weekly(async_engine) as (owner, weekly):
+        async with committed_weekly(async_engine) as (owner, weekly):
 
             async def delete(conn: AsyncConnection) -> None:
                 await delete_journal(conn, weekly.journals[1])
@@ -474,7 +417,7 @@ class TestTheSeriesChangesUnderneathACompletion:
     ) -> None:
         """The merge locks both journals, then adds the survivor to the series
         the waiting completion already holds; a stronger hold would deadlock."""
-        async with _committed_weekly(async_engine) as (owner, weekly):
+        async with committed_weekly(async_engine) as (owner, weekly):
             absorbed = weekly.journals[1]
             async with async_engine.begin() as setup:
                 elsewhere = await seed_series(setup, "Elsewhere", user_id=owner)
@@ -519,7 +462,7 @@ class TestTheSeriesChangesUnderneathACompletion:
         self, async_engine: AsyncEngine
     ) -> None:
         """The journal it brings between the first two weeks is the next one."""
-        async with _committed_weekly(async_engine) as (owner, weekly):
+        async with committed_weekly(async_engine) as (owner, weekly):
             async with async_engine.begin() as setup:
                 source_id = await seed_series(setup, "Midweek", user_id=owner)
                 brought = await seed_member(
