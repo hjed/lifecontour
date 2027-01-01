@@ -5,6 +5,17 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
+from core_shared.models.history import Provenance
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from tests.integration.series_merge_seeding import series_exists
+from tests.integration.tasks.task_seeding import (
+    OTHER_USER_ID,
+    seed_task_list_id,
+    task_events,
+)
+from tests.integration.tasks.weekly_series_seeding import seed_weekly
 
 
 def _series_request(
@@ -179,6 +190,43 @@ class TestJournalSeriesCRUD:
             f"/api/journals/{journal_id}"
         )
         assert journal_response.status_code == 200
+
+    async def test_deleting_a_series_stops_its_tasks_recurring_as_the_user(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        weekly = await seed_weekly(
+            async_connection, await seed_task_list_id(async_connection)
+        )
+
+        response = await authenticated_client.delete(
+            f"/api/journals/series/{weekly.series_id}"
+        )
+        task = await authenticated_client.get(f"/api/tasks/{weekly.task_id}")
+
+        assert response.status_code == 204
+        attributes = task.json()["data"]["attributes"]
+        assert attributes["due_journal_id"] == weekly.journals[0]
+        (event,) = await task_events(async_connection)
+        assert list(event.payload["changed_fields"]) == ["recurrence"]
+        assert event.payload["source"] == Provenance.UI.value
+        assert event.payload["changed_by"] == "ui"
+
+    async def test_deleting_another_users_series_is_not_found(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        theirs = await seed_weekly(
+            async_connection,
+            await seed_task_list_id(async_connection, user_id=OTHER_USER_ID),
+            user_id=OTHER_USER_ID,
+        )
+
+        response = await authenticated_client.delete(
+            f"/api/journals/series/{theirs.series_id}"
+        )
+
+        assert response.status_code == 404
+        assert await series_exists(async_connection, theirs.series_id)
+        assert await task_events(async_connection) == []
 
     async def test_get_unknown_series_returns_404(self, integration_api_client) -> None:
         response = await integration_api_client.get(

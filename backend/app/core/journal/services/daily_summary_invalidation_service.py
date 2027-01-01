@@ -451,10 +451,16 @@ class DailySummaryInvalidationService:
         it gained, and a task that was on a list before a membership change is
         treated as a list task, so leaving one — and lapsing, where it had
         been overdue — refreshes the briefing that named it.
+
+        **A change of recurrence alone names no day.** No summary shows it, and
+        deleting a long-running series makes that change to every past task.
         """
         user_id = event_data.get("user_id")
         if not user_id:
             logger.debug("No user_id on the task event; nothing to invalidate")
+            return frozenset()
+
+        if set(event_data.get("changed_fields") or ()) == {"recurrence"}:
             return frozenset()
 
         journal_ids = self._due_journal_ids(event_type, event_data)

@@ -222,6 +222,9 @@ from app.core.journal.services.route_service import RouteService
 from app.core.settings.models import UserSettingsRepository
 from app.core.tasks.adapters.sql.task_anchor_repository import SqlTaskAnchorRepository
 from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
+from app.core.tasks.adapters.sql.task_recurrence_repository import (
+    SqlTaskRecurrenceRepository,
+)
 from app.core.tasks.models.repositories import TaskAnchorRepository
 from app.core.tasks.services.task_journal_deletion_service import (
     TaskJournalDeletionService,
@@ -230,6 +233,9 @@ from app.core.tasks.services.task_journal_merge_service import (
     TaskJournalMergeService,
 )
 from app.core.tasks.services.task_read_service import TaskReadService
+from app.core.tasks.services.task_series_recurrence_service import (
+    TaskSeriesRecurrenceService,
+)
 from app.infrastructure.auth.immich_token_service import ImmichTokenService
 from app.infrastructure.config import Settings
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
@@ -735,12 +741,28 @@ class JournalProvider(Provider):
         series_repo: JournalSeriesRepository,
         journal_repo: JournalRepository,
         date_resolver: JournalDateResolver,
+        task_series_recurrence: TaskSeriesRecurrenceService,
     ) -> JournalSeriesService:
         """Provide a JournalSeriesService instance."""
         return JournalSeriesService(
             series_repo=series_repo,
             journal_repo=journal_repo,
             date_resolver=date_resolver,
+            task_series_recurrence=task_series_recurrence,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def task_series_recurrence_service(
+        self, connection: AsyncConnection, event_publisher: OutboxEventPublisher
+    ) -> TaskSeriesRecurrenceService:
+        """Provide the tasks domain's half of a series delete.
+
+        Here rather than in ``TaskProvider`` for the reason the journal
+        delete's half above is.
+        """
+        return TaskSeriesRecurrenceService(
+            task_recurrence_repo=SqlTaskRecurrenceRepository(connection),
+            event_publisher=event_publisher,
         )
 
     @provide(scope=Scope.REQUEST)

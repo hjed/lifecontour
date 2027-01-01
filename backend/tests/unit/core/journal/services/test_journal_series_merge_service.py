@@ -41,7 +41,7 @@ async def test_series_are_locked_first_and_aliased_before_the_members_move() -> 
     date_resolver = AsyncMock()
     date_resolver.timezone_for.return_value = ZoneInfo("UTC")
     calls = MagicMock()
-    calls.attach_mock(series_repo.lock_for_merge, "lock_for_merge")
+    calls.attach_mock(series_repo.lock_series, "lock_series")
     calls.attach_mock(series_repo.find_by_id, "find_by_id")
     calls.attach_mock(series_repo.alias_recurrences, "alias_recurrences")
     calls.attach_mock(series_repo.move_members, "move_members")
@@ -65,13 +65,13 @@ async def test_series_are_locked_first_and_aliased_before_the_members_move() -> 
 
     names = [name for name, _args, _kwargs in calls.mock_calls]
     assert names == [
-        "lock_for_merge",
+        "lock_series",
         "find_by_id",
         "find_by_id",
         "alias_recurrences",
         "move_members",
         "delete",
     ]
-    series_repo.lock_for_merge.assert_awaited_once_with(
+    series_repo.lock_series.assert_awaited_once_with(
         [destination.id, source.id], USER_ID
     )

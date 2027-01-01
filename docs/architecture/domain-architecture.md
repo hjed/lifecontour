@@ -1378,6 +1378,24 @@ A completed task's next copy is a task of its own. A removal leaves it on the li
 A list delete deletes it if it is still on that list, because a copy never has a creating journal;
 one already moved to another list keeps recurring.
 
+### When a recurring task's series changes
+
+| The series | Tasks recurring in it |
+|---|---|
+| runs out | Untouched. Completing the last one makes no copy (above). |
+| is deleted | Keep their journal, date and status, and stop recurring. |
+
+`JournalSeriesService.delete_series` locks the series `FOR UPDATE`, asks
+`TaskSeriesRecurrenceService.stop_recurring` to clear the tasks' recurrence, then deletes the row.
+The series comes first because a completion holds it too, so neither can slip a copy past the other.
+Closed tasks and tasks on archived lists are changed as well: the foreign key refuses the delete
+while any row still names the series, which is also why `TaskRecurrenceRepository` is not
+owner-scoped. Each task publishes one `TaskUpdated` with `recurrence: (value, None)` and the
+caller's provenance. `stopped_series_name` is left alone, because it says what was true.
+
+A `TaskUpdated` whose only change is `recurrence` marks no daily summary stale: no summary shows it,
+and deleting a long-running series would otherwise regenerate one for every past task.
+
 ### A list's tasks
 
 `TaskReadService.read_models_on_list` and `read_closed_models_on_list` answer the list page: the

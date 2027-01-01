@@ -8,6 +8,7 @@ transaction ownership in the service layer rather than the controller.
 from datetime import datetime
 from uuid import UUID
 
+from core_shared.models.history import Provenance
 from core_shared.models.journals import (
     JournalNotFoundError,
     JournalSeriesNotFoundError,
@@ -24,6 +25,9 @@ from app.core.journal.services.journal_date_resolver import (
     JournalDateResolver,
     local_day_window,
     today_in,
+)
+from app.core.tasks.services.task_series_recurrence_service import (
+    TaskSeriesRecurrenceService,
 )
 from app.infrastructure.unit_of_work import transactional
 
@@ -49,10 +53,12 @@ class JournalSeriesService:
         series_repo: JournalSeriesRepository,
         journal_repo: JournalRepository,
         date_resolver: JournalDateResolver,
+        task_series_recurrence: TaskSeriesRecurrenceService,
     ) -> None:
         self.series_repo = series_repo
         self.journal_repo = journal_repo
         self.date_resolver = date_resolver
+        self.task_series_recurrence = task_series_recurrence
 
     async def get_series(self, series_id: UUID, user_id: str) -> JournalSeries:
         """Get a series by ID.
@@ -130,13 +136,26 @@ class JournalSeriesService:
         series_id: UUID,
         user_id: str,
         transaction: AsyncConnection,
+        *,
+        source: Provenance = Provenance.SYSTEM,
+        changed_by: str = "system",
     ) -> None:
         """Delete a series. Memberships cascade; member journals are untouched.
+
+        Tasks that recur in it stay on their journals and stop recurring, each
+        recording the change as made by ``source`` and ``changed_by``.
 
         Raises:
             JournalSeriesNotFoundError: If the series doesn't exist for the user.
         """
-        await self.get_series(series_id, user_id)
+        if not await self.series_repo.lock_series([series_id], user_id):
+            raise JournalSeriesNotFoundError(str(series_id))
+        await self.task_series_recurrence.stop_recurring(
+            series_id=series_id,
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
+        )
         await self.series_repo.delete(series_id, user_id)
 
     @transactional

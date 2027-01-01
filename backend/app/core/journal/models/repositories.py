@@ -1515,14 +1515,13 @@ class JournalSeriesRepository(ABC):
         pass
 
     @abstractmethod
-    async def lock_for_merge(
-        self, series_ids: Sequence[UUID], user_id: str
-    ) -> set[UUID]:
-        """Lock the user's series rows a merge reads and writes, until commit.
+    async def lock_series(self, series_ids: Sequence[UUID], user_id: str) -> set[UUID]:
+        """Lock the user's series rows a merge or a delete writes, until commit.
 
         Taken before a series merge reads either series, so two merges that
         share a series run one after the other and the second sees what the
-        first committed. Returns the ids actually held (the user's own).
+        first committed, and before a delete changes the series' tasks, so no
+        completion can recur in it meanwhile. Returns the ids actually held (the user's own).
         """
         pass
 

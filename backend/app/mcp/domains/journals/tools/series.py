@@ -233,11 +233,16 @@ async def delete_series(
 ) -> SeriesDeletedMCPResponse:
     """
     Delete a journal series. Member journals are NOT deleted — only the
-    grouping is removed.
+    grouping is removed. Tasks that recur in the series stay on their journals
+    with their status, and stop recurring.
     """
     user_id = await get_current_user_id()
     await series_service.delete_series(
-        parse_series_id(series_id), user_id, db_connection
+        parse_series_id(series_id),
+        user_id,
+        db_connection,
+        source=Provenance.MCP,
+        changed_by="mcp",
     )
     return SeriesDeletedMCPResponse(deleted=True, series_id=series_id)
 

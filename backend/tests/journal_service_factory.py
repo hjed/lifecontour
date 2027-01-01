@@ -16,22 +16,36 @@ the two halves of a delete can never be reading different ports.
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
+from app.core.journal.adapters.sql.journal_series_repository import (
+    SqlJournalSeriesRepository,
+)
 from app.core.journal.models.repositories import (
     JournalContactRelationshipRepository,
     JournalRepository,
 )
+from app.core.journal.services.journal_date_resolver import JournalDateResolver
+from app.core.journal.services.journal_series_service import JournalSeriesService
 from app.core.journal.services.journal_service import JournalService
 from app.core.journal.services.journal_tag_hierarchy_service import (
     JournalTagHierarchyService,
 )
+from app.core.settings.adapters.sql.user_settings_repository import (
+    SqlUserSettingsRepository,
+)
 from app.core.tasks.adapters.sql.task_anchor_repository import SqlTaskAnchorRepository
 from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
+from app.core.tasks.adapters.sql.task_recurrence_repository import (
+    SqlTaskRecurrenceRepository,
+)
 from app.core.tasks.models.repositories import TaskAnchorRepository, TaskListRepository
 from app.core.tasks.services.task_journal_deletion_service import (
     TaskJournalDeletionService,
 )
 from app.core.tasks.services.task_journal_merge_service import (
     TaskJournalMergeService,
+)
+from app.core.tasks.services.task_series_recurrence_service import (
+    TaskSeriesRecurrenceService,
 )
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 
@@ -85,4 +99,17 @@ def build_task_journal_merge_service(
         task_anchor_repo=task_anchor_repo or SqlTaskAnchorRepository(connection),
         task_list_repo=task_list_repo or SqlTaskListRepository(connection),
         event_publisher=event_publisher or OutboxEventPublisher(connection),
+    )
+
+
+def build_journal_series_service(connection: AsyncConnection) -> JournalSeriesService:
+    """A ``JournalSeriesService`` over real adapters on ``connection``."""
+    return JournalSeriesService(
+        series_repo=SqlJournalSeriesRepository(connection),
+        journal_repo=SqlJournalRepository(connection),
+        date_resolver=JournalDateResolver(SqlUserSettingsRepository(connection)),
+        task_series_recurrence=TaskSeriesRecurrenceService(
+            task_recurrence_repo=SqlTaskRecurrenceRepository(connection),
+            event_publisher=OutboxEventPublisher(connection),
+        ),
     )

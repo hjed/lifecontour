@@ -5,6 +5,7 @@ from typing import Any, NamedTuple
 from uuid import UUID
 
 import pytest
+from core_shared.models.history import Provenance
 from core_shared.models.journals import EventDateRange, Journal
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -25,6 +26,12 @@ from tests.integration.series_merge_seeding import (
     seed_series,
     series_exists,
 )
+from tests.integration.tasks.task_seeding import (
+    OTHER_USER_ID,
+    seed_task_list_id,
+    task_events,
+)
+from tests.integration.tasks.weekly_series_seeding import seed_weekly
 
 USER_ID = "test-user-123"
 
@@ -198,6 +205,44 @@ class TestJournalSeriesToolsIntegration:
 
             repo = SqlJournalSeriesRepository(clean_database)
             assert await repo.find_all(USER_ID) == []
+
+    @pytest.mark.asyncio
+    async def test_deleting_a_series_stops_its_tasks_recurring_as_the_agent(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        weekly = await seed_weekly(
+            clean_database, await seed_task_list_id(clean_database)
+        )
+
+        async with authenticated_lifespan_client() as client:
+            await _call_tool(
+                client, "delete_series", {"series_id": str(weekly.series_id)}
+            )
+
+        (event,) = await task_events(clean_database)
+        assert event.aggregate_id == weekly.task_id
+        assert list(event.payload["changed_fields"]) == ["recurrence"]
+        assert event.payload["source"] == Provenance.MCP.value
+        assert event.payload["changed_by"] == "mcp"
+
+    @pytest.mark.asyncio
+    async def test_deleting_another_users_series_errors(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        theirs = await seed_weekly(
+            clean_database,
+            await seed_task_list_id(clean_database, user_id=OTHER_USER_ID),
+            user_id=OTHER_USER_ID,
+        )
+
+        async with authenticated_lifespan_client() as client:
+            payload = await call_mcp_tool_error(
+                client, "delete_series", {"series_id": str(theirs.series_id)}
+            )
+
+        assert "error" in payload
+        assert await series_exists(clean_database, theirs.series_id)
+        assert await task_events(clean_database) == []
 
     @pytest.mark.asyncio
     async def test_add_journal_to_unknown_series_errors(

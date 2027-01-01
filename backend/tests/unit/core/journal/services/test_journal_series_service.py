@@ -3,10 +3,11 @@
 import uuid
 from datetime import UTC, datetime
 from typing import cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock, call
 from zoneinfo import ZoneInfo
 
 import pytest
+from core_shared.models.history import Provenance
 from core_shared.models.journals import (
     EventDateRange,
     Journal,
@@ -19,6 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.core.journal.models.journal_series import JournalSeries, ListedSeries
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.journal.services.journal_series_service import JournalSeriesService
+from app.core.tasks.services.task_series_recurrence_service import (
+    TaskSeriesRecurrenceService,
+)
 
 USER_ID = "user-1"
 OTHER_USER_ID = "user-2"
@@ -74,13 +78,22 @@ def user_settings_repo() -> AsyncMock:
 
 
 @pytest.fixture
+def task_series_recurrence() -> AsyncMock:
+    return AsyncMock(spec=TaskSeriesRecurrenceService)
+
+
+@pytest.fixture
 def service(
-    series_repo: AsyncMock, journal_repo: AsyncMock, user_settings_repo: AsyncMock
+    series_repo: AsyncMock,
+    journal_repo: AsyncMock,
+    user_settings_repo: AsyncMock,
+    task_series_recurrence: AsyncMock,
 ) -> JournalSeriesService:
     return JournalSeriesService(
         series_repo=series_repo,
         journal_repo=journal_repo,
         date_resolver=JournalDateResolver(user_settings_repo=user_settings_repo),
+        task_series_recurrence=task_series_recurrence,
     )
 
 
@@ -180,31 +193,55 @@ class TestUpdateSeries:
 
 
 class TestDeleteSeries:
-    async def test_delete_series_does_not_delete_member_journals(
+    async def test_its_tasks_stop_recurring_between_the_lock_and_the_delete(
         self,
         service: JournalSeriesService,
         series_repo: AsyncMock,
         journal_repo: AsyncMock,
+        task_series_recurrence: AsyncMock,
     ) -> None:
-        existing = _make_series()
-        series_repo.find_by_id.return_value = existing
+        series_id = uuid.uuid4()
+        series_repo.lock_series.return_value = {series_id}
+        calls = Mock()
+        calls.attach_mock(series_repo.lock_series, "lock")
+        calls.attach_mock(task_series_recurrence.stop_recurring, "stop_recurring")
+        calls.attach_mock(series_repo.delete, "delete")
 
         await service.delete_series(
-            _series_uuid(existing), USER_ID, transaction=NO_TRANSACTION
+            series_id,
+            USER_ID,
+            transaction=NO_TRANSACTION,
+            source=Provenance.MCP,
+            changed_by="mcp",
         )
 
-        series_repo.delete.assert_awaited_once_with(existing.id, USER_ID)
+        assert calls.mock_calls == [
+            call.lock([series_id], USER_ID),
+            call.stop_recurring(
+                series_id=series_id,
+                transaction=NO_TRANSACTION,
+                source=Provenance.MCP,
+                changed_by="mcp",
+            ),
+            call.delete(series_id, USER_ID),
+        ]
         journal_repo.delete.assert_not_called()
 
-    async def test_delete_series_unknown_raises_not_found(
-        self, service: JournalSeriesService, series_repo: AsyncMock
+    async def test_an_unknown_series_writes_nothing(
+        self,
+        service: JournalSeriesService,
+        series_repo: AsyncMock,
+        task_series_recurrence: AsyncMock,
     ) -> None:
-        series_repo.find_by_id.return_value = None
+        series_repo.lock_series.return_value = set()
 
         with pytest.raises(JournalSeriesNotFoundError):
             await service.delete_series(
                 uuid.uuid4(), USER_ID, transaction=NO_TRANSACTION
             )
+
+        task_series_recurrence.stop_recurring.assert_not_called()
+        series_repo.delete.assert_not_called()
 
 
 class TestAddJournalToSeries:
