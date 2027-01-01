@@ -1,10 +1,12 @@
 """Where a moved list lands among its owner's lists.
 
 A person reorders the lists they can see — the overview and the sidebar show
-only **active** lists — so the index a move carries counts active lists alone.
+only **active** working lists — so the index a move carries counts those alone.
 Archived lists are still part of the stored order, though: unarchiving returns a
 list to its old place, so a move must leave each archived list where it was
-relative to its neighbours rather than pushing them all to one end.
+relative to its neighbours rather than pushing them all to one end. Templates
+share the stored order and are never among the lists seen, so they are left in
+place the same way; "active" below means neither archived nor a template.
 
 The rule, over every list in ``(position, id)`` order. The index is first
 clamped to the last active place — refused never, so a client whose view is
@@ -34,14 +36,18 @@ def _stored_order_key(task_list: TaskList) -> tuple[int, int]:
     return task_list.position, task_list.id
 
 
+def _is_reorderable(task_list: TaskList) -> bool:
+    return task_list.is_working_list and not task_list.is_archived
+
+
 def reorder_task_lists(
     lists: Sequence[TaskList], moved_id: int, index: int
 ) -> list[int]:
     """Answer every list's id in its new order after moving one list.
 
     Args:
-        lists: All of one owner's lists, archived ones included, in any order;
-            they are read in their stored ``(position, id)`` order.
+        lists: All of one owner's lists, archived ones and templates included,
+            in any order; they are read in their stored ``(position, id)`` order.
         moved_id: The list to move. It must be among ``lists`` and active.
         index: Its new place among the active lists, 0 at the top. An index
             past the end moves it to the bottom of the active lists.
@@ -50,7 +56,7 @@ def reorder_task_lists(
         The id of every list in ``lists``, top to bottom.
 
     Raises:
-        ValueError: ``moved_id`` is absent or archived, or ``index`` is
+        ValueError: ``moved_id`` is absent, archived or a template, or ``index`` is
             negative. The service resolves and checks the list first, so these
             are programming errors, not answers to a request.
     """
@@ -61,12 +67,14 @@ def reorder_task_lists(
     moved = next((each for each in ordered if each.id == moved_id), None)
     if moved is None:
         raise ValueError(f"Task list {moved_id} is not among the lists to reorder")
+    if not moved.is_working_list:
+        raise ValueError(f"Task list {moved_id} is a template and cannot be moved")
     if moved.is_archived:
         raise ValueError(f"Task list {moved_id} is archived and cannot be moved")
 
-    current = [each.id for each in ordered if not each.is_archived].index(moved_id)
+    current = [each.id for each in ordered if _is_reorderable(each)].index(moved_id)
     others = [each for each in ordered if each.id != moved_id]
-    active_slots = [slot for slot, each in enumerate(others) if not each.is_archived]
+    active_slots = [slot for slot, each in enumerate(others) if _is_reorderable(each)]
     target = min(index, len(active_slots))
 
     if target == current:

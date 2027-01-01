@@ -1275,7 +1275,9 @@ class TaskListRepository(ABC):
     async def list_for_user(
         self, user_id: str, listing: TaskListListing
     ) -> TaskListPage:
-        """List the user's lists, filtered by archived state and name.
+        """List the user's working lists, filtered by archived state and name.
+
+        Templates are neither returned nor counted, whatever the filter.
 
         Args:
             user_id: The acting user; nobody else's lists are ever returned
@@ -1299,7 +1301,7 @@ class TaskListRepository(ABC):
         each list's position until the unit of work commits, so two concurrent
         moves — or a move and a create — run one after the other, and the lists
         are read after the locks are held, so a list created by the writer
-        waited on is included. Archived lists are included. Callers must
+        waited on is included. Archived lists and templates are included. Callers must
         already be inside their unit of work, or the locks are released at once.
 
         Returns:

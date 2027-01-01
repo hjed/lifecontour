@@ -825,6 +825,8 @@ these columns still makes an ordinary list.
 | `ck_task_lists_regeneration_matches_series` | `(attached_series_id IS NULL) = (regeneration_mode IS NULL)` | A mode exactly while attached |
 | `ck_task_lists_auto_archived_only_on_instance` | `NOT auto_archived OR kind = 'instance'` | Ordinary lists never auto-archive |
 
+- **A template's tasks are kept free of status, dates and recurrence by the services**, which refuse
+  every write to them (`TaskList.ensure_tasks_writable()`). A CHECK on `tasks` cannot see the list's kind.
 - **An instance list may have no template and no journal.** Either can be deleted while the copy
   lives on.
 - **Nothing makes a journal's copy of a template unique.** Two merged journals each keep theirs, and

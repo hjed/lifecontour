@@ -1,8 +1,9 @@
 """Unit tests for the TaskList domain entity.
 
 Construction-time validation covers what the entity alone can know: the owner,
-the name, the icon and the position — and ``ensure_writable`` holds the one
-read-only rule of an archived list. Ownership of the list needs the repository
+the name, the icon and the position — ``ensure_writable`` holds the one
+read-only rule of an archived list, and ``ensure_tasks_writable`` adds that a
+template holds no work. Ownership of the list needs the repository
 and the acting user, so that rule lives in the service layer.
 """
 
@@ -18,6 +19,7 @@ from core_shared.models.tasks import (
     TaskIcon,
     TaskList,
     TaskListArchivedError,
+    TaskListIsTemplateError,
     TaskListKind,
     TaskListValidationError,
     TaskValidationError,
@@ -287,3 +289,47 @@ class TestEnsureWritable:
         assert archived.associated_journal_id == 12
         with pytest.raises(TaskListArchivedError):
             archived.ensure_writable()
+
+
+class TestATemplateHoldsNoWork:
+    """A template is a pattern: the one rule every write to a list's tasks asks."""
+
+    @pytest.mark.parametrize(
+        ("kind", "expected"),
+        [
+            (TaskListKind.ORDINARY, True),
+            (TaskListKind.INSTANCE, True),
+            (TaskListKind.TEMPLATE, False),
+        ],
+    )
+    def test_every_kind_but_a_template_is_a_working_list(
+        self, kind: TaskListKind, expected: bool
+    ) -> None:
+        assert _task_list(kind=kind).is_working_list is expected
+
+    @pytest.mark.parametrize("kind", [TaskListKind.ORDINARY, TaskListKind.INSTANCE])
+    def test_an_active_working_lists_tasks_may_be_written(
+        self, kind: TaskListKind
+    ) -> None:
+        _task_list(id=7, kind=kind).ensure_tasks_writable()
+
+    @pytest.mark.parametrize("archived_at", [None, ARCHIVED_AT])
+    def test_a_template_refuses_as_a_template_even_when_archived(
+        self, archived_at: datetime | None
+    ) -> None:
+        """Unarchiving it would not help, so that is never the answer given."""
+        template = _task_list(id=7, kind=TaskListKind.TEMPLATE, archived_at=archived_at)
+
+        with pytest.raises(TaskListIsTemplateError) as exc_info:
+            template.ensure_tasks_writable()
+
+        assert exc_info.value.status_code == 409
+        assert exc_info.value.task_list_id == 7
+
+    def test_an_archived_working_list_refuses_as_archived(self) -> None:
+        with pytest.raises(TaskListArchivedError):
+            _task_list(id=7, archived_at=ARCHIVED_AT).ensure_tasks_writable()
+
+    def test_a_template_itself_may_still_be_written(self) -> None:
+        """Renaming or archiving a template is not a write to its tasks."""
+        _task_list(id=7, kind=TaskListKind.TEMPLATE).ensure_writable()

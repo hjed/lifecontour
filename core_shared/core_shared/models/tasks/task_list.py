@@ -5,7 +5,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum, unique
 
-from .exceptions import TaskListArchivedError, TaskListValidationError
+from .exceptions import (
+    TaskListArchivedError,
+    TaskListIsTemplateError,
+    TaskListValidationError,
+)
 from .read_model import TaskJournalRef
 from .series_attachment import SeriesAttachment
 from .task_icon import TaskIcon
@@ -116,7 +120,7 @@ class TaskList:
         """Refuse any write to an archived list, until it is unarchived.
 
         The one definition of "archived means read-only" that every list write
-        consults — and that task writes on an archived list will consult too.
+        consults, and every task write through :meth:`ensure_tasks_writable`.
         Unarchiving is the only write it does not guard, being the way out.
 
         Raises:
@@ -127,6 +131,34 @@ class TaskList:
             # id is always there when this refuses.
             assert self.id is not None, "An archived list must be persisted"
             raise TaskListArchivedError(self.id)
+
+    @property
+    def is_working_list(self) -> bool:
+        """Whether the list holds work: every kind but a template, a pattern."""
+        return self.kind is not TaskListKind.TEMPLATE
+
+    def ensure_working_list(self) -> None:
+        """Refuse a template where only a working list will do.
+
+        Raises:
+            TaskListIsTemplateError: The list is a template.
+        """
+        if not self.is_working_list:
+            assert self.id is not None, "A template in use must be persisted"
+            raise TaskListIsTemplateError(self.id)
+
+    def ensure_tasks_writable(self) -> None:
+        """Refuse a write to the list's tasks, or one that adds a task to it.
+
+        A template is refused first: unarchiving an archived one would not
+        make the write succeed.
+
+        Raises:
+            TaskListIsTemplateError: The list is a template.
+            TaskListArchivedError: The list is archived.
+        """
+        self.ensure_working_list()
+        self.ensure_writable()
 
     def _validate_user_id(self) -> None:
         if not self.user_id or not self.user_id.strip():

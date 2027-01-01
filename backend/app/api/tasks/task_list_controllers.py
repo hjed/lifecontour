@@ -207,7 +207,8 @@ async def get_task_list(
 
     Raises:
         400: An out-of-range id.
-        404: No such list, or it is not yours — indistinguishably.
+        404: No such list, it is not yours, or it is a template —
+             indistinguishably.
     """
     view = await task_list_read_service.get_task_list_view(
         user_id=user.id, task_list_id=list_id
@@ -424,15 +425,16 @@ async def move_task_list(
     """Move one of your lists to a new place among your active lists.
 
     ``index`` counts active lists only, 0 at the top; an index past the end
-    moves the list to the bottom. Archived lists keep their place among the
-    others. A move changes other lists' positions too, so the answer is your
+    moves the list to the bottom. Archived lists and templates keep their place
+    among the others. A move changes other lists' positions too, so the answer is your
     active lists in their new order. Reordering records no history.
 
     Raises:
         400: An out-of-range id, a negative or non-integer index, an unknown
              attribute, or another resource type.
         404: No such list, or it is not yours — indistinguishably.
-        409: The list is archived, and read-only until unarchived.
+        409: The list is a template (``TASK_LIST_IS_TEMPLATE``), or is archived,
+             and read-only until unarchived.
     """
     task_lists = await task_list_service.move_task_list(
         user_id=user.id,

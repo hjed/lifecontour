@@ -28,7 +28,13 @@ from uuid import UUID, uuid4
 from core_shared.models.history import Provenance
 from core_shared.models.journals import EventDateRange, Journal
 from core_shared.models.journals.event_state import EventState
-from core_shared.models.tasks import TaskIcon, TaskList, TaskRecurrence, TaskStatus
+from core_shared.models.tasks import (
+    TaskIcon,
+    TaskList,
+    TaskListKind,
+    TaskRecurrence,
+    TaskStatus,
+)
 from dishka import AsyncContainer, Provider, Scope, make_async_container, provide
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -835,6 +841,7 @@ async def seed_task_list(
     icon: TaskIcon | None = None,
     archived_at: datetime | None = None,
     associated_journal_id: int | None = None,
+    kind: TaskListKind = TaskListKind.ORDINARY,
 ) -> TaskList:
     """Insert a task list through the repository and return it as persisted.
 
@@ -850,8 +857,29 @@ async def seed_task_list(
             icon=icon,
             archived_at=archived_at,
             associated_journal_id=associated_journal_id,
+            kind=kind,
         )
     )
+
+
+@dataclass(frozen=True)
+class SeededTemplate:
+    """A template with one task on it."""
+
+    task_list_id: int
+    task_id: int
+
+
+async def seed_template(
+    conn: AsyncConnection, *, user_id: str = USER_ID
+) -> SeededTemplate:
+    """Seed a template as rows: no product write can make one, nor add to it."""
+    template = await seed_task_list(
+        conn, "Trip checklist", user_id=user_id, kind=TaskListKind.TEMPLATE
+    )
+    assert template.id is not None
+    task_id = await create_list_task(conn, task_list_id=template.id, user_id=user_id)
+    return SeededTemplate(task_list_id=template.id, task_id=task_id)
 
 
 # An instant to archive seeded lists at; any fixed one will do.

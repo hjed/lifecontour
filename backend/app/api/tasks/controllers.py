@@ -497,6 +497,7 @@ async def create_list_task(
              exist or is not yours (``TASK_ANCHOR_JOURNAL_NOT_FOUND``,
              ``meta.anchor`` = ``due``); or a referenced contact does not exist.
         409: The list is archived (``TASK_LIST_ARCHIVED``); unarchive it first.
+             Or it is a template (``TASK_LIST_IS_TEMPLATE``).
     """
     attributes = task_request.data.attributes
     created, trail = await task_service.create_list_task_with_trail(
@@ -756,6 +757,7 @@ async def move_task_to_list(
              yours. Each pair is one answer by design.
         409: ``TASK_LIST_ARCHIVED`` when the task's current list is archived
              (named first), or else when the target list is;
+             ``TASK_LIST_IS_TEMPLATE`` when the target list is a template;
              ``TASK_LIST_CHANGED`` when the task moved to another list while
              the move waited — read it again and retry. Nothing is written.
     """

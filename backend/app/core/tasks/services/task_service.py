@@ -295,7 +295,9 @@ class TaskService:
     **A task on an archived list is read-only**, as the list is: every write
     below refuses one with ``TaskListArchivedError`` (409) through
     :meth:`_hold_list_writable`, the one place it consults
-    :meth:`~core_shared.models.tasks.TaskList.ensure_writable`. The list is held
+    :meth:`~core_shared.models.tasks.TaskList.ensure_tasks_writable`. A task on
+    a **template** is refused there too, with ``TaskListIsTemplateError`` (409),
+    as is creating a task on one or moving one onto it. The list is held
     ``FOR SHARE`` after the task has been read or locked — **the task, then its
     list** — so an archive cannot land between the check and the write, and
     writes to different tasks on one list never wait for each other.
@@ -499,6 +501,7 @@ class TaskService:
             TaskAnchorJournalNotFoundError: When the due journal does not exist
                 or is not the acting user's (anchor ``"due"``).
             ContactNotFoundError: When a referenced contact does not exist.
+            TaskListIsTemplateError: When the list is a template.
             TaskListArchivedError: When the list is archived.
             TaskDueDateInPastError: When the due date is before today in the
                 user's timezone.
@@ -528,7 +531,7 @@ class TaskService:
         if due_journal_id is not None and due_journal is None:
             raise TaskAnchorJournalNotFoundError("due", due_journal_id)
         contacts = await self._resolve_contacts(contact_ids, user_id=user_id)
-        task_list.ensure_writable()
+        task_list.ensure_tasks_writable()
         if due_date is not None:
             await self._require_due_date_allowed(user_id, due_date, now)
         if due_journal_id is not None and due_journal is not None:
@@ -829,7 +832,7 @@ class TaskService:
             # Before the no-op answer, as on a retarget: an archived list's
             # task is not writable, even to the journal it already has.
             if names_a_date:
-                await self._refuse_if_list_archived(
+                await self._refuse_if_list_tasks_read_only(
                     peeked.task_list_id, task_id, user_id
                 )
             # A resend, as far as the peek shows, needs no journal lock.
@@ -1852,7 +1855,9 @@ class TaskService:
         # plain read, not the share lock: taking that lock here would put the
         # list ahead of the task row, against the order every other write keeps.
         # The lock — the guard an archive cannot slip past — follows the task's.
-        await self._refuse_if_list_archived(peeked.task_list_id, task_id, user_id)
+        await self._refuse_if_list_tasks_read_only(
+            peeked.task_list_id, task_id, user_id
+        )
         if peeked.due_journal_id == due_journal_id:
             return peeked
 
@@ -1971,6 +1976,8 @@ class TaskService:
             TaskNotFoundError: The task does not exist or is not the user's.
             TaskListNotFoundError: The target list does not exist or is not the
                 user's — the two are indistinguishable by design.
+            TaskListIsTemplateError: The task's own list, or else the target,
+                is a template.
             TaskListArchivedError: The task's own list is archived (named
                 first: nothing about the target can make the move succeed), or
                 else the target is.
@@ -2076,8 +2083,8 @@ class TaskService:
                 # Unreachable while the list's foreign key restricts deletes, as
                 # in ``_hold_list_writable``.
                 raise TaskNotFoundError(task_id)
-            source.ensure_writable()
-        target.ensure_writable()
+            source.ensure_tasks_writable()
+        target.ensure_tasks_writable()
 
     @transactional
     async def remove_from_list(
@@ -2535,6 +2542,7 @@ class TaskService:
                 user's — one answer, so nothing about another user's tasks
                 leaks); an anchor is not one. ``field`` names the argument.
             TaskListNotFoundError: The list does not exist or is not the user's.
+            TaskListIsTemplateError: The list is a template.
             TaskListArchivedError: The list is archived — a no-op included.
             TaskListChangedConcurrentlyError: A named task closed or left the
                 list between the check and the locks; re-read and retry.
@@ -2547,7 +2555,7 @@ class TaskService:
         )
         if task_list is None:
             raise TaskListNotFoundError(task_list_id)
-        task_list.ensure_writable()
+        task_list.ensure_tasks_writable()
 
         open_ids = {
             each.id
@@ -2659,11 +2667,12 @@ class TaskService:
     async def _hold_list_writable(
         self, task_list_id: int | None, task_id: int, user_id: str
     ) -> None:
-        """Refuse a write to a task on an archived list; hold the list otherwise.
+        """Refuse a write to a task on an archived list or a template; hold the
+        list otherwise.
 
-        The one place a task write consults the list's read-only rule, and the
-        rule itself is the entity's — ``TaskList.ensure_writable``, which the
-        list's own writes call — rather than a second reading of ``archived_at``.
+        The one place a task write consults the list's rule, and the rule itself
+        is the entity's — ``TaskList.ensure_tasks_writable`` — rather than a
+        second reading of ``archived_at`` or ``kind``.
 
         A journal-only task (``task_list_id is None``) has no list to ask, so
         nothing is read for it. Otherwise the list is read ``FOR SHARE`` and the
@@ -2688,9 +2697,10 @@ class TaskService:
         would be a lock upgrade two concurrent creates deadlock on. So
         :meth:`create_list_task` reads the list with the update lock (after any
         due journal's key-share lock, the one lock it takes first) and calls
-        ``ensure_writable`` itself.
+        ``ensure_tasks_writable`` itself.
 
         Raises:
+            TaskListIsTemplateError: The list is a template.
             TaskListArchivedError: The list is archived, and so is the task.
             TaskNotFoundError: The list cannot be read: it was deleted after a
                 plain read of the task (a reorder's, or a same-list move's).
@@ -2704,9 +2714,9 @@ class TaskService:
         )
         if task_list is None:
             raise TaskNotFoundError(task_id)
-        task_list.ensure_writable()
+        task_list.ensure_tasks_writable()
 
-    async def _refuse_if_list_archived(
+    async def _refuse_if_list_tasks_read_only(
         self, task_list_id: int | None, task_id: int, user_id: str
     ) -> None:
         """:meth:`_hold_list_writable`'s rule on a plain read, holding nothing.
@@ -2722,7 +2732,7 @@ class TaskService:
         task_list = await self.task_list_repo.find_by_id(task_list_id, user_id)
         if task_list is None:
             raise TaskNotFoundError(task_id)
-        task_list.ensure_writable()
+        task_list.ensure_tasks_writable()
 
     async def _lock_link_journal(self, user_id: str, journal_id: int) -> Journal | None:
         """The user's journal, held ``FOR KEY SHARE``, or ``None``.

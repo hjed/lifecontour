@@ -1180,7 +1180,7 @@ class TestListKinds:
         by_ids = await repository.find_by_ids([template.id, instance.id], USER_ID)
         for_tasks = await repository.find_for_tasks([task_id], USER_ID)
 
-        assert listed == [template, instance]
+        assert listed == [instance]
         assert locked == [template, instance]
         assert by_ids == {template.id: template, instance.id: instance}
         assert for_tasks == {task_id: instance}
@@ -1189,6 +1189,43 @@ class TestListKinds:
             assert await repository.find_by_id(stored.id, USER_ID) == stored
             assert await repository.find_by_id_for_update(stored.id, USER_ID) == stored
             assert await repository.find_by_id_for_share(stored.id, USER_ID) == stored
+
+    @pytest.mark.parametrize("archived", list(TaskListArchiveFilter))
+    async def test_a_listing_neither_returns_nor_counts_templates(
+        self, repository: SqlTaskListRepository, archived: TaskListArchiveFilter
+    ) -> None:
+        """Each filter with and without a name and a page: the total is counted
+        by a statement of its own."""
+        archived_at = (
+            ARCHIVED_LATER if archived is TaskListArchiveFilter.ARCHIVED else None
+        )
+        working, _ = [
+            await repository.save(
+                TaskList(
+                    user_id=USER_ID,
+                    name="Trip checklist",
+                    kind=kind,
+                    archived_at=archived_at,
+                )
+            )
+            for kind in (TaskListKind.ORDINARY, TaskListKind.TEMPLATE)
+        ]
+        only_the_working_list = TaskListPage(task_lists=(working,), total=1)
+
+        unpaged = await repository.list_for_user(
+            USER_ID, TaskListListing(archived=archived)
+        )
+        paged = await repository.list_for_user(
+            USER_ID,
+            TaskListListing(
+                archived=archived,
+                name_contains="checklist",
+                page=TaskListPageWindow(limit=1, offset=0),
+            ),
+        )
+
+        assert unpaged == only_the_working_list
+        assert paged == only_the_working_list
 
     async def test_an_update_attaches_changes_mode_and_detaches(
         self, repository: SqlTaskListRepository, async_connection: AsyncConnection

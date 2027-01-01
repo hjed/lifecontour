@@ -1,4 +1,4 @@
-"""Unit tests for the archived-list guard on every ``TaskService`` task write.
+"""Unit tests for the list guard on every ``TaskService`` task write.
 
 An archived list is read-only until it is unarchived, and the specification
 extends that to its tasks: "Until unarchived the list and its tasks are
@@ -17,7 +17,9 @@ What is pinned here, against mocked ports:
   read-only means not writable, not "writable when nothing changes";
 - the list is read with the **share** lock, by the id the task names;
 - a task on an active list is written as before;
-- a journal-only task never reaches the list repository at all.
+- a journal-only task never reaches the list repository at all;
+- a task on a **template** is refused the same way, with
+  ``TaskListIsTemplateError``.
 """
 
 import datetime
@@ -31,6 +33,8 @@ from core_shared.models.tasks import (
     TaskIcon,
     TaskList,
     TaskListArchivedError,
+    TaskListIsTemplateError,
+    TaskListKind,
     TaskNotFoundError,
     TaskStatus,
 )
@@ -392,6 +396,41 @@ class TestAnArchivedListRefusesEveryTaskWrite:
         task_repo.find_by_id.assert_not_awaited()
         task_repo.find_by_id_for_update.assert_not_awaited()
         task_list_repo.find_by_id_for_share.assert_awaited_once_with(123, USER_ID)
+
+
+class TestATemplateRefusesEveryTaskWrite:
+    """A template's tasks have no status, dates or recurrence, and until its
+    own operations exist nothing about them can be changed."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("write", WRITE_CALLS, ids=WRITE_IDS)
+    async def test_the_write_is_refused_and_nothing_is_written_or_published(
+        self,
+        write: Write,
+        service: TaskService,
+        task_repo: AsyncMock,
+        task_list_repo: AsyncMock,
+        mock_event_publisher: AsyncMock,
+        mock_transaction: AsyncMock,
+    ) -> None:
+        set_list(
+            task_list_repo,
+            TaskList(
+                id=TASK_LIST_ID,
+                user_id=USER_ID,
+                name="Trip checklist",
+                position=0,
+                kind=TaskListKind.TEMPLATE,
+            ),
+        )
+
+        with pytest.raises(TaskListIsTemplateError) as refused:
+            await write(service, mock_transaction)
+
+        assert refused.value.task_list_id == TASK_LIST_ID
+        for method in _ROW_WRITES:
+            getattr(task_repo, method).assert_not_awaited()
+        mock_event_publisher.publish.assert_not_awaited()
 
 
 LINK_WRITES = [

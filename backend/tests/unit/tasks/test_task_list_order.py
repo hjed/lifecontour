@@ -4,13 +4,14 @@
 and answers the new order as ids. The index it is given counts the **active**
 lists only, because that is the view a person reorders (the overview and the
 sidebar never show archived lists); archived lists keep their place relative to
-their neighbours, so unarchiving returns a list near where it was.
+their neighbours, so unarchiving returns a list near where it was. Templates,
+which that view never shows either, are treated the same way.
 """
 
 from datetime import UTC, datetime
 
 import pytest
-from core_shared.models.tasks import TaskList, reorder_task_lists
+from core_shared.models.tasks import TaskList, TaskListKind, reorder_task_lists
 
 pytestmark = pytest.mark.unit
 
@@ -24,6 +25,16 @@ def _list(list_id: int, position: int, *, archived: bool = False) -> TaskList:
         name=f"List {list_id}",
         position=position,
         archived_at=ARCHIVED_AT if archived else None,
+    )
+
+
+def _template(list_id: int, position: int) -> TaskList:
+    return TaskList(
+        id=list_id,
+        user_id="user-1",
+        name=f"Template {list_id}",
+        position=position,
+        kind=TaskListKind.TEMPLATE,
     )
 
 
@@ -132,6 +143,30 @@ class TestArchivedListsKeepTheirPlace:
         assert reorder_task_lists(lists, 3, 0) == [1, 3, 2]
 
 
+class TestTemplatesKeepTheirPlace:
+    # Stored order: 1, 2 (template), 3, 4, 5 (template)
+    def _lists(self) -> list[TaskList]:
+        return [
+            _list(1, 0),
+            _template(2, 1),
+            _list(3, 2),
+            _list(4, 3),
+            _template(5, 4),
+        ]
+
+    def test_the_index_does_not_count_them(self) -> None:
+        assert reorder_task_lists(self._lists(), 4, 1) == [1, 2, 4, 3, 5]
+
+    def test_moving_down_counts_only_the_lists_passed(self) -> None:
+        assert reorder_task_lists(self._lists(), 1, 1) == [2, 3, 1, 4, 5]
+
+    def test_moving_past_the_end_stays_above_a_trailing_template(self) -> None:
+        assert reorder_task_lists(self._lists(), 1, 50) == [2, 3, 4, 1, 5]
+
+    def test_moving_to_its_own_place_changes_nothing(self) -> None:
+        assert reorder_task_lists(self._lists(), 3, 1) == [1, 2, 3, 4, 5]
+
+
 class TestProgrammingErrors:
     """The service resolves and checks the moved list first; these guard it."""
 
@@ -144,6 +179,10 @@ class TestProgrammingErrors:
 
         with pytest.raises(ValueError, match="archived"):
             reorder_task_lists(lists, 2, 0)
+
+    def test_a_template_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="template"):
+            reorder_task_lists([_list(1, 0), _template(2, 1)], 2, 0)
 
     def test_a_negative_index_is_refused(self) -> None:
         with pytest.raises(ValueError, match="index"):

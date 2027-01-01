@@ -726,9 +726,12 @@ class TaskReadService:
         ]
 
     async def _resolve_list(self, user_id: str, task_list_id: int) -> TaskList:
-        """The user's list, or its 404 — the read's ownership check."""
+        """The user's working list, or its 404 — the read's ownership check.
+
+        A template is not a working list, so it is not found either.
+        """
         task_list = await self.task_list_repo.find_by_id(task_list_id, user_id)
-        if task_list is None:
+        if task_list is None or not task_list.is_working_list:
             raise TaskListNotFoundError(task_list_id)
         return task_list
 

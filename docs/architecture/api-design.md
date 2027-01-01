@@ -1382,7 +1382,7 @@ Conventions this surface pins down:
   refused, so a client never reads a 200 as an edit that was applied.
 - **Reordering is a move, not an attribute edit.** `index` counts only the
   active lists — the view a person reorders — so it is not the stored
-  `position`, which orders every list, archived ones included. Archived lists
+  `position`, which orders every list, archived ones and templates included. Those
   keep their place relative to their neighbours (so unarchiving returns a list
   near where it was), every list is then renumbered `0..N-1`, and the answer is
   the whole active order, because one move changes several positions. All the
@@ -1395,10 +1395,17 @@ Conventions this surface pins down:
   routes, with their MCP tools — answers 409 `TASK_LIST_ARCHIVED` (`TaskListArchivedError`), with a message
   naming unarchiving as the way out. Each list write checks
   `TaskList.ensure_writable()` right after its locked read, and each task write
-  checks it on the task's list, held `FOR SHARE` for the unit of work, so even
+  checks it, through `ensure_tasks_writable()`, on the task's list, held `FOR SHARE` for the unit of work, so even
   a no-op is refused and an archive cannot land between the check and the
   write. Creating a task on a list holds the list `FOR NO KEY UPDATE` instead,
   because its insert computes the bottom of that list under the same lock. Reads stay open, and another user's task is still a plain 404.
+- **A template is not a working list.** `GET /api/task-lists` neither returns nor
+  counts templates, and reading one by id, its open tasks or its completed ones
+  answers 404 `TASK_LIST_NOT_FOUND`, as MCP does. Creating a task on a template,
+  moving one onto it, and every write to a task on one answer 409
+  `TASK_LIST_IS_TEMPLATE` (`TaskListIsTemplateError`), which comes before
+  `TASK_LIST_ARCHIVED`. So does `POST .../move` on a template. Nothing creates a
+  template yet.
 - **Archive and unarchive are actions, and idempotent.** They are their own
   routes, not a `PATCH` attribute. Archiving an archived list (or unarchiving an
   active one) answers the list unchanged and records nothing, so a retry

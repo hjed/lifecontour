@@ -21,6 +21,7 @@ from core_shared.models.tasks import (
     TaskListArchivedError,
     TaskListBusyError,
     TaskListChangedConcurrentlyError,
+    TaskListIsTemplateError,
     TaskNotFoundError,
     TaskStatus,
     TaskStatusTransitionError,
@@ -110,6 +111,12 @@ class TestTaskErrorsReachTheClient:
         assert response["error"] == "Task error"
         assert "archived" in response["message"]
         assert "unarchive" in response["message"].lower()
+
+    async def test_a_template_is_a_task_error_not_a_missing_list(self) -> None:
+        response = await _render(TaskListIsTemplateError(12))
+
+        assert response["error"] == "Task error"
+        assert "template" in response["message"]
 
     async def test_a_list_that_changed_under_a_reorder_says_to_read_it_again(
         self,
