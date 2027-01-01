@@ -81,34 +81,28 @@ export function OutdoorLogbookStats() {
     },
   ];
 
-  if (dashboard.isLoading || incomplete.isLoading) {
-    return (
-      <div
-        className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'
-        data-testid='logbook-stats-loading'
-      >
-        {tiles.map(tile => (
-          <Skeleton key={tile.key} className='h-[104px] w-full' />
-        ))}
-      </div>
-    );
-  }
+  const isLoading = dashboard.isLoading || incomplete.isLoading;
 
   return (
     <div
       className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'
-      data-testid='logbook-stats-ready'
+      aria-busy={isLoading}
+      data-testid={isLoading ? 'logbook-stats-loading' : 'logbook-stats-ready'}
     >
       {tiles.map(({ key, value, label, sub, icon: Icon }) => (
         <Card key={key} data-testid={`logbook-stat-${key}`}>
           <CardContent className='flex items-start justify-between gap-3 p-4'>
             <div className='min-w-0'>
-              <p
-                className='text-foreground text-3xl leading-none font-bold tabular-nums'
-                data-testid='stat-value'
-              >
-                {value}
-              </p>
+              {isLoading ? (
+                <Skeleton className='h-[1em] w-12 text-3xl' />
+              ) : (
+                <p
+                  className='text-foreground text-3xl leading-none font-bold tabular-nums'
+                  data-testid='stat-value'
+                >
+                  {value}
+                </p>
+              )}
               <p className='text-foreground mt-2 text-sm font-semibold'>
                 {label}
               </p>

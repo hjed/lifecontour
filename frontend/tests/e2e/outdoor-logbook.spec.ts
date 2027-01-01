@@ -10,6 +10,7 @@ import { test, expect } from './fixtures';
 import { ContactTestHelpers } from './utils/test-helpers';
 
 const LIST_API = '/api/journals/incomplete-outdoor-activities';
+const DASHBOARD_API = '/api/journals/outdoor-dashboard';
 
 /**
  * Noon local time offset by `days` from today, so entries fall on stable
@@ -89,6 +90,58 @@ test.describe('Outdoor Logbook — incomplete activities review', () => {
     // The title links to the journal detail screen
     await item.getByRole('link', { name: journal.title }).click();
     await expect(page).toHaveURL(new RegExp(`/journals/${journal.id}$`));
+  });
+
+  test('keeps the incomplete list in place when the headline numbers load after it', async ({
+    authenticatedPage,
+    testCleanup,
+  }) => {
+    const page = authenticatedPage;
+    const dataManager = new (await import('./data-management')).TestDataManager(
+      page
+    );
+    const contactTestHelpers = new ContactTestHelpers(page);
+
+    await dataManager.clearAllJournals();
+
+    const journal = await dataManager.createJournal({
+      title: 'Steady Canyon',
+      content: 'A canyon trip whose link must not move under the pointer',
+      event_date_range: { start: startedNoon(), end: startedNoon() },
+      types: ['canyoning'],
+    });
+
+    testCleanup(async () => {
+      await dataManager.clearAllJournals();
+    });
+
+    let releaseDashboard = (): void => {};
+    const dashboardReleased = new Promise<void>(resolve => {
+      releaseDashboard = resolve;
+    });
+    await page.route(`**${DASHBOARD_API}`, async route => {
+      await dashboardReleased;
+      await route.continue();
+    });
+
+    await contactTestHelpers.navigateToAuthenticatedPage(
+      '/journals/outdoor-logbook'
+    );
+
+    const link = page
+      .getByTestId(`incomplete-activity-item-${journal.id}`)
+      .getByRole('link', { name: journal.title });
+    await expect(link).toBeVisible();
+    await expect(page.getByTestId('logbook-stats-loading')).toBeVisible();
+    const boxWhileLoading = await link.boundingBox();
+    expect(boxWhileLoading).not.toBeNull();
+
+    releaseDashboard();
+    await expect(page.getByTestId('logbook-stats-ready')).toBeVisible();
+
+    const boxOnceLoaded = await link.boundingBox();
+    expect(boxOnceLoaded).not.toBeNull();
+    expect(boxOnceLoaded!.y).toBeCloseTo(boxWhileLoading!.y, 0);
   });
 
   test('dismisses an entry, reveals it via show-dismissed, and un-dismisses it', async ({
