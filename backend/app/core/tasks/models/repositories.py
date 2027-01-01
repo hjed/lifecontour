@@ -1139,6 +1139,22 @@ class TaskRecurrenceRepository(ABC):
             The tasks changed, in id order. Most series have none.
         """
 
+    @abstractmethod
+    async def delete_tasks_identical_in(
+        self, *, absorbed_series_id: UUID, survivor_series_id: UUID
+    ) -> list[OwnedTask]:
+        """Delete the absorbed series' open tasks that the survivor already has.
+
+        Identical means both open, with the same owner, list, text, due date,
+        flag, icon, contacts and journals (creating, due and linked). The
+        survivor's own task is the one kept. Every task
+        :meth:`replace_series_recurrence` will then change is locked here too,
+        in the same id order.
+
+        Returns:
+            The tasks deleted, in id order.
+        """
+
 
 class TaskListRepository(ABC):
     """Repository interface for task list persistence.

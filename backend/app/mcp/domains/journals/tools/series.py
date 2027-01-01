@@ -356,7 +356,8 @@ async def merge_series(
     (the data changed since the preview) nothing is written and an error is
     returned: preview again. Later calendar syncs of a recurring source series
     add their instances to the destination, and tasks that recur in the source
-    recur in the destination instead.
+    recur in the destination instead; an open task identical to one already
+    recurring there is deleted.
     """
     user_id = await get_current_user_id()
     report = await merge_service.merge_series(

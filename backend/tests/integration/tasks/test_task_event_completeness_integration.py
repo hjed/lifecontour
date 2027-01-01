@@ -191,6 +191,8 @@ class Seeded:
     task_list_id: int = 0
     # The series the task recurs in.
     series_id: UUID | None = None
+    # The series a merge moves them to; one is made when this is unset.
+    survivor_series_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -669,10 +671,26 @@ async def _act_delete_the_series(fixtures: _Fixtures, seeded: Seeded) -> None:
     )
 
 
+async def _seed_identical_tasks_in_two_series(fixtures: _Fixtures) -> Seeded:
+    """Due in no journal, so the merge needs no journal pair to match them."""
+    list_id = await seed_task_list_id(fixtures.connection)
+    survivor, absorbed = [
+        await seed_weekly(fixtures.connection, list_id, due_week=None) for _ in range(2)
+    ]
+    return Seeded(
+        task_id=absorbed.task_id,
+        series_id=absorbed.series_id,
+        survivor_series_id=survivor.series_id,
+    )
+
+
 async def _act_merge_the_series_away(fixtures: _Fixtures, seeded: Seeded) -> None:
     assert seeded.series_id is not None
+    survivor_id = seeded.survivor_series_id or await seed_series(
+        fixtures.connection, "Survivor"
+    )
     await build_journal_series_merge_service(fixtures.connection).merge_series(
-        destination_series_id=await seed_series(fixtures.connection, "Survivor"),
+        destination_series_id=survivor_id,
         source_series_id=seeded.series_id,
         user_id=USER_ID,
         policies=SeriesMergePolicies(),
@@ -945,6 +963,13 @@ WRITE_PATHS: list[WritePath] = [
         seed=_seed_weekly_task,
         act=_act_merge_the_series_away,
         expects=["updated:recurrence"],
+    ),
+    WritePath(
+        name="series merge drops an identical task",
+        ports=frozenset({"delete_tasks_identical_in"}),
+        seed=_seed_identical_tasks_in_two_series,
+        act=_act_merge_the_series_away,
+        expects=["deleted"],
     ),
     # A list delete reaches each of its tasks through one port, and each task
     # announces one fact: it went, or it left the list as a journal-only task.

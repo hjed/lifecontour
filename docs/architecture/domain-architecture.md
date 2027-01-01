@@ -1395,7 +1395,7 @@ one already moved to another list keeps recurring.
 |---|---|
 | runs out | Untouched. Completing the last one makes no copy (above). |
 | is deleted | Keep their journal, date and status, and stop recurring. |
-| is merged into another | Recur in the survivor, keeping their date, status and journal (a confirmed pair's merge moves them to its surviving journal). |
+| is merged into another | Recur in the survivor, keeping their date, status and journal (a confirmed pair's merge moves them to its surviving journal). An open task the survivor already has is deleted instead. |
 
 `JournalSeriesService.delete_series` locks the series `FOR UPDATE`, asks
 `TaskSeriesRecurrenceService.stop_recurring` to clear the tasks' recurrence, then deletes the row.
@@ -1410,7 +1410,15 @@ A merge ends in `SeriesAbsorber.absorb`, shared by `JournalSeriesMergeService` a
 the absorbed series' recurrences, moves its journals, calls
 `TaskSeriesRecurrenceService.follow_survivor` and deletes the row. The tasks follow the journals, so
 the survivor already holds the next journal when a waiting completion looks for it. Each task
-publishes `recurrence: (old series, survivor)`. The sync's processor is built by hand and gets its
+publishes `recurrence: (old series, survivor)`.
+
+**Identical tasks become one.** `follow_survivor` first deletes each open task that matches an open
+one in the survivor on list, text, dates, journals, flag, icon and contacts
+(`delete_tasks_identical_in`), with a `TaskDeleted` each. It runs after the confirmed journal pairs
+have merged, so two tasks due the same day by then share a due journal. Where a day's journals were
+left unmerged the due journals differ, and both tasks stay, as both journals do.
+
+The sync's processor is built by hand and gets its
 absorber from `series_absorber_on`.
 
 A `TaskUpdated` whose only change is `recurrence` marks no daily summary stale: no summary shows it,

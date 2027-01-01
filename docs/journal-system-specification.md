@@ -285,6 +285,9 @@ works like this (`JournalSeriesMergeService`, REST
 7. **Recurring tasks follow D.** A task that recurs in S recurs in D from then
    on, and stays on its journal, or on D's journal if a confirmed pair merged
    its own into that one. Its next copy is due in D's next journal.
+   An open task that D already has an identical one of (same list, text, dates,
+   journals, flag, icon and contacts) is deleted instead, so confirming a pair
+   also merges the same task kept on both days.
 
 Two journals in the **same calendar** merge exactly as a single-journal merge
 merges them: the survivor keeps its own link for that calendar

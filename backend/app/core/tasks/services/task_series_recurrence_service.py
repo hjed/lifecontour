@@ -12,7 +12,11 @@ from core_shared.models.history import Provenance
 from core_shared.models.tasks import SeriesRecurrence
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core.tasks.models.events import TaskUpdated, recurrence_event_value
+from app.core.tasks.models.events import (
+    TaskDeleted,
+    TaskUpdated,
+    recurrence_event_value,
+)
 from app.core.tasks.models.repositories import TaskRecurrenceRepository
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 from app.infrastructure.unit_of_work import transactional
@@ -59,8 +63,25 @@ class TaskSeriesRecurrenceService:
     ) -> None:
         """Make every task of a series about to be absorbed recur in the survivor.
 
-        The caller holds both series and has moved the journals across.
+        An open task the survivor already has is deleted instead, so a routine
+        kept in both series is not done twice. The caller holds both series and
+        has merged and moved the journals, which is what makes two tasks due on
+        one day share a due journal.
         """
+        duplicates = await self.task_recurrence_repo.delete_tasks_identical_in(
+            absorbed_series_id=absorbed_series_id,
+            survivor_series_id=survivor_series_id,
+        )
+        for duplicate in duplicates:
+            await self.event_publisher.publish(
+                TaskDeleted(
+                    task_id=duplicate.task_id,
+                    user_id=duplicate.user_id,
+                    source=source,
+                    changed_by=changed_by,
+                    transaction=transaction,
+                )
+            )
         await self._replace(
             absorbed_series_id,
             SeriesRecurrence(series_id=survivor_series_id),

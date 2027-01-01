@@ -6,7 +6,9 @@ survivor. Only deleting the journal itself takes
 a task off it.
 """
 
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Any
 from unittest.mock import patch
 from uuid import UUID
 
@@ -21,6 +23,7 @@ from core_shared.models.tasks import (
     RecurrenceIntervalUnit,
     SeriesRecurrence,
     Task,
+    TaskIcon,
     TaskStatus,
 )
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -45,11 +48,15 @@ from tests.integration.series_merge_seeding import (
 from tests.integration.tasks.task_seeding import (
     OTHER_USER_ID,
     USER_ID,
+    create_contact,
     create_list_task,
+    link_contact,
+    link_intermediate_journal,
     seed_series,
     seed_task_list_id,
     service_on,
     task_events,
+    task_exists,
 )
 from tests.integration.tasks.weekly_series_seeding import (
     WEEKS,
@@ -378,6 +385,186 @@ class TestTheSeriesIsMergedAway:
 
         assert (await _task(async_connection, own.task_id)).recurrence == own.recurrence
         assert await task_events(async_connection, task_id=own.task_id) == []
+
+
+@dataclass(frozen=True)
+class Twins:
+    """A task in the series merged away, and its twin in the survivor."""
+
+    absorbed: UUID
+    survivor: UUID
+    duplicate_id: int
+    kept_id: int
+
+
+class TestIdenticalTasksInMergedSeries:
+    @staticmethod
+    async def _seed(
+        conn: AsyncConnection, *, shared: dict[str, Any], kept: dict[str, Any]
+    ) -> Twins:
+        fields = {"task_list_id": await seed_task_list_id(conn), **shared}
+        absorbed = await seed_series(conn, "Absorbed")
+        survivor = await seed_series(conn, "Survivor")
+        duplicate_id = await create_list_task(
+            conn, recurrence=SeriesRecurrence(series_id=absorbed), **fields
+        )
+        kept_id = await create_list_task(
+            conn, recurrence=SeriesRecurrence(series_id=survivor), **{**fields, **kept}
+        )
+        return Twins(absorbed, survivor, duplicate_id, kept_id)
+
+    @staticmethod
+    async def _merge(conn: AsyncConnection, twins: Twins) -> None:
+        await build_journal_series_merge_service(conn).merge_series(
+            destination_series_id=twins.survivor,
+            source_series_id=twins.absorbed,
+            user_id=USER_ID,
+            policies=SeriesMergePolicies(),
+            pairs=[],
+            transaction=conn,
+            source=Provenance.MCP,
+            changed_by="mcp",
+        )
+
+    async def _assert_both_kept(self, conn: AsyncConnection, twins: Twins) -> None:
+        for task_id in (twins.duplicate_id, twins.kept_id):
+            task = await _task(conn, task_id)
+            assert task.recurrence == SeriesRecurrence(series_id=twins.survivor)
+
+    async def test_tasks_on_a_merged_pair_of_journals_become_one(
+        self, async_connection: AsyncConnection, weekly: Weekly
+    ) -> None:
+        """Their due journals differ until the pair merges."""
+        own = await seed_weekly(async_connection, weekly.list_id)
+
+        await _merge_into(
+            async_connection,
+            weekly,
+            own.series_id,
+            pairs=[SeriesMergePair(weekly.journals[0], own.journals[0])],
+        )
+
+        (task,) = await open_tasks(async_connection, weekly.list_id)
+        assert task.id == own.task_id
+        assert task.due_journal_id == own.journals[0]
+
+    async def test_tasks_on_days_left_unmerged_both_stay(
+        self, async_connection: AsyncConnection, weekly: Weekly
+    ) -> None:
+        own = await seed_weekly(async_connection, weekly.list_id)
+
+        await _merge_into(async_connection, weekly, own.series_id)
+
+        kept = await open_tasks(async_connection, weekly.list_id)
+        assert {task.id for task in kept} == {weekly.task_id, own.task_id}
+
+    async def test_the_duplicate_is_deleted_by_name_and_the_twin_untouched(
+        self, async_connection: AsyncConnection
+    ) -> None:
+        twins = await self._seed(
+            async_connection, shared={"due_date": date(2026, 8, 1)}, kept={}
+        )
+        journal_id = await seed_member(
+            async_connection, twins.survivor, title="Notes", start=WEEKS[0]
+        )
+        contact_id = await create_contact(async_connection, first_name="Sarah")
+        for task_id in (twins.duplicate_id, twins.kept_id):
+            await link_intermediate_journal(
+                async_connection, task_id=task_id, journal_id=journal_id
+            )
+            await link_contact(async_connection, task_id=task_id, contact_id=contact_id)
+
+        await self._merge(async_connection, twins)
+
+        assert not await task_exists(async_connection, twins.duplicate_id)
+        assert await task_exists(async_connection, twins.kept_id)
+        (event,) = await task_events(async_connection)
+        assert (event.event_type, event.aggregate_id) == (
+            "TaskDeleted",
+            twins.duplicate_id,
+        )
+        assert event.payload["user_id"] == USER_ID
+        assert event.payload["source"] == Provenance.MCP.value
+        assert event.payload["changed_by"] == "mcp"
+
+    @pytest.mark.parametrize(
+        "differing",
+        [
+            {"text": "pack the spare torch"},
+            {"flagged": True},
+            {"icon": TaskIcon.STAR},
+            {"due_date": date(2026, 8, 2)},
+            {"due_date": None},
+            {"status": TaskStatus.DONE},
+        ],
+        ids=lambda differing: "-".join(map(str, differing.items())),
+    )
+    async def test_tasks_differing_in_one_field_both_stay(
+        self, async_connection: AsyncConnection, differing: dict[str, Any]
+    ) -> None:
+        twins = await self._seed(
+            async_connection, shared={"due_date": date(2026, 8, 1)}, kept=differing
+        )
+
+        await self._merge(async_connection, twins)
+
+        await self._assert_both_kept(async_connection, twins)
+
+    async def test_tasks_on_different_lists_both_stay(
+        self, async_connection: AsyncConnection
+    ) -> None:
+        other_list = await seed_task_list_id(async_connection)
+        twins = await self._seed(
+            async_connection, shared={}, kept={"task_list_id": other_list}
+        )
+
+        await self._merge(async_connection, twins)
+
+        await self._assert_both_kept(async_connection, twins)
+
+    @pytest.mark.parametrize("anchor", ["creating_journal_id", "due_journal_id"])
+    async def test_tasks_anchored_to_different_journals_both_stay(
+        self, async_connection: AsyncConnection, weekly: Weekly, anchor: str
+    ) -> None:
+        twins = await self._seed(
+            async_connection,
+            shared={anchor: weekly.journals[0]},
+            kept={anchor: weekly.journals[1]},
+        )
+
+        await self._merge(async_connection, twins)
+
+        await self._assert_both_kept(async_connection, twins)
+
+    @pytest.mark.parametrize("linked", ["duplicate_id", "kept_id"])
+    async def test_a_contact_on_only_one_keeps_both(
+        self, async_connection: AsyncConnection, linked: str
+    ) -> None:
+        twins = await self._seed(async_connection, shared={}, kept={})
+        await link_contact(
+            async_connection,
+            task_id=getattr(twins, linked),
+            contact_id=await create_contact(async_connection, first_name="Sarah"),
+        )
+
+        await self._merge(async_connection, twins)
+
+        await self._assert_both_kept(async_connection, twins)
+
+    @pytest.mark.parametrize("linked", ["duplicate_id", "kept_id"])
+    async def test_a_linked_journal_on_only_one_keeps_both(
+        self, async_connection: AsyncConnection, weekly: Weekly, linked: str
+    ) -> None:
+        twins = await self._seed(async_connection, shared={}, kept={})
+        await link_intermediate_journal(
+            async_connection,
+            task_id=getattr(twins, linked),
+            journal_id=weekly.journals[0],
+        )
+
+        await self._merge(async_connection, twins)
+
+        await self._assert_both_kept(async_connection, twins)
 
 
 @pytest.mark.slow

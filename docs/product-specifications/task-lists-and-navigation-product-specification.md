@@ -276,7 +276,7 @@ The copy's date follows the task's recurrence mode:
 
 **No next journal, no copy.** In *next journal in a series* mode a copy is created only if such a journal already exists in the series at the moment the task is completed. If none exists, no copy is made and the chain stops there: the completed task is marked "did not recur — no next *series name* journal", and nothing is created later when a journal appears. The user restarts the routine by adding the task again. There is never an undated placeholder waiting for a journal.
 
-If the series is merged, the task follows the surviving series. If the series is deleted, its tasks stop recurring: each stays on its journal with its date and status, and completing one makes no copy. Only deleting the journal itself takes a task off it.
+If the series is merged, the task follows the surviving series; an open task identical to one already there (same list, text, dates, journals, flag, icon and contacts) merges into it. If the series is deleted, its tasks stop recurring: each stays on its journal with its date and status, and completing one makes no copy. Only deleting the journal itself takes a task off it.
 
 **Undoing a completion.** Reopening a completed recurring task never removes the copy that completion made, whether or not it has been changed. The routine carries on from the copy, and the reopened original stops recurring. After an accidental tick and un-tick, both are open and only the copy recurs. If that copy has already been deleted, or none was made, the original keeps recurring. If it was cancelled, that ended the routine, and neither recurs.
 
