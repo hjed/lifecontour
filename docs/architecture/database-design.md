@@ -1050,6 +1050,11 @@ be renamed, merged or deleted. `ck_tasks_stopped_series_only_when_done` keeps it
 write that moves a task off *done* must clear it in the same statement. The downgrade refuses while
 any task has one.
 
+Migration `0157` adds `redated_by_hand` (`boolean`, default false): the user has changed when this list
+task is due. It keeps a recurring task's copy where they put it when an event in its series is
+cancelled or restored. The retained intermediate link cannot stand in for it, because the user can
+remove that link and deleting the journal takes it away.
+
 ### Photo Integration (Iteration 4)
 ```sql
 -- To be implemented when Immich integration is added

@@ -2767,7 +2767,12 @@ class TaskService:
         if (new_journal, new_date) == (task.due_journal_id, task.due_date):
             return updated, None
 
-        updated = replace(updated, due_journal_id=new_journal, due_date=new_date)
+        updated = replace(
+            updated,
+            due_journal_id=new_journal,
+            due_date=new_date,
+            redated_by_hand=True,
+        )
         if new_journal != task.due_journal_id:
             changed_fields["due_journal_id"] = (task.due_journal_id, new_journal)
             if new_journal is not None:

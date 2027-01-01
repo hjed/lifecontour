@@ -5826,10 +5826,11 @@ can set a recurrence until Phase 9.
 
 #### Phase 6: Series merge and delete ✅ DONE
 
-**Status:** ✅ Done — stacked PRs: series delete, the shared absorber, identical tasks, the
-copier, the cancelled-event rules, the app and MCP, Google sync, merges.
+**Status:** ✅ Done — eleven stacked PRs: series delete, the shared absorber, identical tasks, the
+copier, the cancelled-event rules, acting by hand, the app and MCP, Google sync, merges, the split
+fold, re-dated copies.
 **Prerequisites:** Phase 4, Phase 5.
-**Estimated diff:** ~70 production → **~500 tracked** · **Actual:** **~6,700 tracked**. The
+**Estimated diff:** ~70 production → **~500 tracked** · **Actual:** **~7,000 tracked**. The
 estimate covered only merge and delete; cancelled events were added in plan review, and are most of
 the difference.
 
@@ -5849,7 +5850,8 @@ the difference.
   `JournalOutboxEventProcessor`, `JournalMergeService` and `follow_survivor`.
 - The rules are in
   [Domain Architecture → When a recurring task's series changes](../architecture/domain-architecture.md#when-a-recurring-tasks-series-changes)
-  and the section after it. No migration, endpoint, MCP tool or UI change.
+  and the section after it. No endpoint, MCP tool or UI change.
+- Migration `0157`, `Task.redated_by_hand`.
 
 **Tests:** integration `test_task_series_recurrence_integration.py`,
 `test_task_event_cancellation_integration.py`, `test_cancelled_event_merges_integration.py`,
@@ -5865,6 +5867,8 @@ Phase 9.
 - **The kept setting marks a waiting task**; there is no column for it. A cancel by hand clears it.
 - **One rule over the series' present state**, not a handler per event, so the order a calendar reports
   things in does not matter.
+- **A re-date by hand has its own column** (user decision). The link it leaves behind was the first
+  sign used, but that can be removed, and then the next calendar change moved the copy back.
 - **A split stays one series** (user decision). An unrelated new id that matches no day and title stays
   separate until the user merges the two.
 

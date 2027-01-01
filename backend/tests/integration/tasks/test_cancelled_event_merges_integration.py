@@ -431,6 +431,33 @@ class TestTwoSeriesMerge:
             Row(OPEN, 1, True),
         ]
 
+    async def test_a_copy_redated_by_hand_is_not_removed_with_its_original(
+        self, async_connection: AsyncConnection, service: TaskService
+    ) -> None:
+        series = await _two_series(async_connection, both_have_task=True)
+        await _cancel(async_connection, series.old, 0)
+        copy_id = await async_connection.scalar(
+            text("SELECT id FROM tasks WHERE recurrence_of_task_id = :id"),
+            {"id": series.old.task_id},
+        )
+        await service.retarget_due_journal(
+            user_id=USER_ID,
+            task_id=copy_id,
+            due_journal_id=series.old.journals[3],
+            transaction=async_connection,
+            now=FIRST_WEEK - timedelta(days=1),
+        )
+        await service.detach_intermediate_journal(
+            user_id=USER_ID,
+            task_id=copy_id,
+            journal_id=series.old.journals[1],
+            transaction=async_connection,
+        )
+
+        await series.merge(0, 1, 2, 3)
+
+        assert await series.rows() == [Row(OPEN, 0, True), Row(OPEN, 3, True)]
+
     async def test_a_removed_copy_is_not_made_again(
         self, async_connection: AsyncConnection
     ) -> None:

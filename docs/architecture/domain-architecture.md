@@ -1473,11 +1473,12 @@ event, so the outcome does not depend on the order a calendar reports cancellati
    event is still cancelled, its one copy belongs in the first live journal after it, and is made,
    moved or reopened there, or cancelled beside it when there is none.
 
-A copy is left alone once it is done, cancelled by hand or re-dated. A re-date leaves an intermediate
-link, which is how it is told apart, so settling adds no link when it moves a copy. Such a copy waits
-for its own event, as does one whose original's journal has left the series or been deleted. Tasks on archived lists are skipped,
-except that a waiting copy there still gives the routine up when its original takes it back. Both would
-recur once the list was restored otherwise.
+A copy is left alone once it is done, cancelled by hand or re-dated. `TaskService` sets
+`redated_by_hand` whenever the user changes when a list task is due, and settling never does. It adds
+no intermediate link to the journal a copy leaves either, since the user never put it there. Such a
+copy waits for its own event, as does one whose original's journal has left the series or been deleted.
+Tasks on archived lists are skipped, except that a waiting copy there still gives the routine up when
+its original takes it back. Both would recur once the list was restored otherwise.
 
 `TaskService` keeps one routine when the user acts on these tasks. Reopening or completing a waiting
 task asks `take_back_routine` too. Re-dating one ends its recurrence, and so does deleting its copy

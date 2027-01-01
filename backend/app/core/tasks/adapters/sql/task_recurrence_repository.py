@@ -115,6 +115,7 @@ _FIND_IDENTICAL = text(
       AND twins.kept_recurs
       AND original.recurrence_series_id IS NULL
       AND copy.status = :open
+      AND NOT copy.redated_by_hand
       AND copy.linked_journal_ids = '{{}}'
       AND {_COPY_IS_UNEDITED}
     """

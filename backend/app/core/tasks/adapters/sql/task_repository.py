@@ -65,6 +65,7 @@ _TASK_COLUMN_NAMES = (
     "recurrence_series_id",
     "recurrence_of_task_id",
     "stopped_series_name",
+    "redated_by_hand",
     "created_at",
     "updated_at",
 )
@@ -488,6 +489,7 @@ def _row_to_task(row: Any) -> Task:
         recurrence=_row_to_recurrence(row),
         recurrence_of_task_id=row.recurrence_of_task_id,
         stopped_series_name=row.stopped_series_name,
+        redated_by_hand=row.redated_by_hand,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -692,6 +694,7 @@ class SqlTaskRepository(TaskRepository):
                 recurrence_interval_unit = :recurrence_interval_unit,
                 recurrence_series_id = :recurrence_series_id,
                 stopped_series_name = :stopped_series_name,
+                redated_by_hand = :redated_by_hand,
                 updated_at = now()
             WHERE id = :id AND user_id = :user_id
             RETURNING {_TASK_COLUMNS}
@@ -710,6 +713,7 @@ class SqlTaskRepository(TaskRepository):
                 "flagged": task.flagged,
                 "icon": _icon_value(task),
                 "stopped_series_name": task.stopped_series_name,
+                "redated_by_hand": task.redated_by_hand,
                 **recurrence_columns(task.recurrence),
             },
         )

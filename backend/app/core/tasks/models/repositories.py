@@ -1181,7 +1181,7 @@ class RoutineCopy:
     """The copy that carries a closed task's routine on."""
 
     task_id: int
-    placed_by_hand: bool
+    redated_by_hand: bool
     has_copy: bool
 
 
