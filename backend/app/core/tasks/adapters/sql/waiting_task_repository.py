@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.tasks.models.repositories import (
+    EndedWait,
     RoutineCopy,
     RoutinePlace,
     WaitingTaskRepository,
@@ -158,6 +159,30 @@ _IS_MEMBER = text(
     """
 )
 
+_END_WAIT_OF_ORIGINAL = text(
+    """
+    WITH waiting AS (
+        SELECT original.id, original.recurrence_series_id AS series_id
+        FROM tasks copy
+        JOIN tasks original ON original.id = copy.recurrence_of_task_id
+        WHERE copy.id = :copy_id
+          AND copy.user_id = :user_id
+          AND original.user_id = :user_id
+          AND original.status = :cancelled
+          AND original.recurrence_series_id IS NOT NULL
+          AND copy.created_at >= original.closed_at
+        FOR NO KEY UPDATE OF original
+    )
+    UPDATE tasks
+    SET recurrence_mode = NULL,
+        recurrence_series_id = NULL,
+        updated_at = now()
+    FROM waiting
+    WHERE tasks.id = waiting.id
+    RETURNING tasks.id, waiting.series_id
+    """
+).bindparams(cancelled=TaskStatus.CANCELLED.value)
+
 
 class SqlWaitingTaskRepository(WaitingTaskRepository):
     """Finds the tasks a cancelled event left waiting, over a request connection."""
@@ -231,6 +256,15 @@ class SqlWaitingTaskRepository(WaitingTaskRepository):
             },
         )
         return bool(member)
+
+    async def end_wait_of_original(
+        self, copy_id: int, user_id: str
+    ) -> EndedWait | None:
+        result = await self.conn.execute(
+            _END_WAIT_OF_ORIGINAL, {"copy_id": copy_id, "user_id": user_id}
+        )
+        row = result.one_or_none()
+        return None if row is None else EndedWait(row.id, row.series_id)
 
 
 def _affected(

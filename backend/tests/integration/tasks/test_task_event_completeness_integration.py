@@ -112,6 +112,7 @@ from tests.integration.tasks.task_seeding import (
     task_events,
 )
 from tests.integration.tasks.weekly_series_seeding import (
+    open_tasks,
     seed_weekly,
     set_event_state,
 )
@@ -750,6 +751,16 @@ async def _seed_waiting_task(fixtures: _Fixtures) -> Seeded:
     return seeded
 
 
+async def _seed_waiting_tasks_copy(fixtures: _Fixtures) -> Seeded:
+    weekly = await seed_weekly(
+        fixtures.connection, await seed_task_list_id(fixtures.connection)
+    )
+    await _act_cancel_its_event(fixtures, Seeded(task_id=weekly.task_id))
+    (copy,) = await open_tasks(fixtures.connection, weekly.list_id)
+    assert copy.id is not None
+    return Seeded(task_id=copy.id, series_id=weekly.series_id)
+
+
 async def _seed_list_with_one_task(
     fixtures: _Fixtures, *, both_journals: bool
 ) -> Seeded:
@@ -788,7 +799,8 @@ async def _act_delete_the_list(fixtures: _Fixtures, seeded: Seeded) -> None:
 # one event for each.
 RECURRING_COMPLETION = "completing a recurring task"
 EVENT_CANCELLATION = "its event is cancelled, and the routine carries on"
-TWO_TASK_PATHS = {RECURRING_COMPLETION, EVENT_CANCELLATION}
+COPY_DELETION = "deleting a waiting task's copy ends the wait"
+TWO_TASK_PATHS = {RECURRING_COMPLETION, EVENT_CANCELLATION, COPY_DELETION}
 
 WRITE_PATHS: list[WritePath] = [
     WritePath(
@@ -1038,6 +1050,13 @@ WRITE_PATHS: list[WritePath] = [
         seed=_seed_waiting_task,
         act=_act_restore_its_event,
         expects=["updated:status"],
+    ),
+    WritePath(
+        name=COPY_DELETION,
+        ports=frozenset({"end_wait_of_original", "delete"}),
+        seed=_seed_waiting_tasks_copy,
+        act=_act_delete,
+        expects=["updated:recurrence", "deleted"],
     ),
     # A list delete reaches each of its tasks through one port, and each task
     # announces one fact: it went, or it left the list as a journal-only task.

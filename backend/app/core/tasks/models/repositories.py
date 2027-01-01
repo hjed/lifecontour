@@ -1173,6 +1173,14 @@ class RoutineCopy:
     has_copy: bool
 
 
+@dataclass(frozen=True)
+class EndedWait:
+    """A waiting task that no longer recurs, and the series it recurred in."""
+
+    task_id: int
+    series_id: UUID
+
+
 class WaitingTaskRepository(ABC):
     """The tasks an event's cancellation reaches, and the copies they leave.
 
@@ -1231,6 +1239,12 @@ class WaitingTaskRepository(ABC):
     @abstractmethod
     async def is_member(self, place: RoutinePlace, user_id: str) -> bool:
         """Whether the place's journal is in its series."""
+
+    @abstractmethod
+    async def end_wait_of_original(
+        self, copy_id: int, user_id: str
+    ) -> EndedWait | None:
+        """Stop the waiting task this is the copy of from recurring, if there is one."""
 
 
 class TaskListRepository(ABC):

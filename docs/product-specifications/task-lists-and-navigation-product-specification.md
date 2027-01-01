@@ -287,6 +287,7 @@ If the series is merged, the task follows the surviving series; an open task ide
 | The event is un-cancelled | Reopens. It recurs again only if it has no copy, or its copy was waiting too | Kept as it is |
 | A journal joins, or a later event is un-cancelled | Unchanged | Moves to the first live journal after the cancelled event |
 | The user re-dates, completes or cancels the copy | Unchanged | Left where the user put it |
+| The user deletes the copy, or re-dates the cancelled task | Stops recurring | Not made again |
 
 A task the user cancelled is never reopened by its event.
 

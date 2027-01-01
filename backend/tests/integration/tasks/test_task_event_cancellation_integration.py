@@ -6,7 +6,7 @@ marks it as *waiting*; its copy carries the routine on in the next live journal.
 
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -564,6 +564,22 @@ class TestTheUserChangesTheCopy:
 
         assert await weekly.rows() == [Row(OPEN, 0, False), *expected]
 
+    async def test_deleting_it_ends_the_routine(self, weekly: Routine) -> None:
+        await weekly.cancel(0)
+        copy = await weekly.task(1)
+        assert copy.id is not None
+
+        await weekly.service.delete_task(
+            user_id=USER_ID, task_id=copy.id, transaction=weekly.conn
+        )
+        await weekly.settle()
+
+        assert await weekly.rows() == [Row(CANCELLED, 0, False)]
+        ended = (await task_events(weekly.conn, task_id=weekly.weekly.task_id))[-1]
+        assert ended.payload["changed_fields"] == {
+            "recurrence": [f"series:{weekly.weekly.series_id}", None]
+        }
+
     async def test_losing_its_journal_leaves_it_undated(self, weekly: Routine) -> None:
         await weekly.cancel(0)
         await weekly.lose_journal(1)
@@ -587,6 +603,54 @@ class TestTheUserChangesTheWaitingTask:
             Row(CANCELLED, 1, True),
             Row(OPEN, 2, True),
         ]
+
+    @pytest.mark.parametrize("status", [OPEN, DONE])
+    async def test_acting_on_it_leaves_the_routine_with_its_open_copy(
+        self, weekly: Routine, status: TaskStatus
+    ) -> None:
+        await weekly.cancel(0)
+
+        await weekly.set_status(0, status)
+
+        expected = [Row(status, 0, False), Row(OPEN, 1, True)]
+        assert await weekly.rows() == expected
+        await weekly.settle()
+        assert await weekly.rows() == expected
+
+    async def test_reopening_it_takes_the_routine_from_a_waiting_copy(
+        self, weekly: Routine
+    ) -> None:
+        for week in range(4):
+            await weekly.cancel(week)
+
+        await weekly.set_status(0, OPEN)
+        await weekly.settle()
+
+        assert await weekly.rows() == [Row(OPEN, 0, True), Row(CANCELLED, 0, False)]
+
+    async def test_reopened_it_stays_open_when_another_journal_joins(
+        self, last_week: Routine
+    ) -> None:
+        await last_week.cancel(3)
+        await last_week.set_status(0, OPEN)
+
+        await last_week.join(WEEKS[3] + timedelta(weeks=1))
+
+        assert await last_week.rows() == [Row(OPEN, 3, True)]
+
+    async def test_redating_it_ends_the_routine(self, last_week: Routine) -> None:
+        await last_week.cancel(3)
+
+        await last_week.service.update_task(
+            user_id=USER_ID,
+            task_id=last_week.weekly.task_id,
+            due_date=date(2026, 9, 30),
+            transaction=last_week.conn,
+            now=NOW,
+        )
+        await last_week.join(WEEKS[3] + timedelta(weeks=1))
+
+        assert await last_week.rows() == [Row(CANCELLED, None, False)]
 
 
 class TestAJournalJoinsTheSeries:

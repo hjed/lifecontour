@@ -219,6 +219,30 @@ class RecurringTaskCopier:
         )
         return True
 
+    async def forget_copy(
+        self,
+        copy_id: int,
+        user_id: str,
+        *,
+        source: Provenance,
+        changed_by: str,
+        transaction: AsyncConnection,
+    ) -> None:
+        """End the wait of the task this is the copy of, before the copy goes.
+
+        Otherwise the next change to the series would make the copy again.
+        """
+        ended = await self.waiting_repo.end_wait_of_original(copy_id, user_id)
+        if ended is not None:
+            await self._announce_end(
+                ended.task_id,
+                user_id,
+                ended.series_id,
+                source=source,
+                changed_by=changed_by,
+                transaction=transaction,
+            )
+
     async def _announce_end(
         self,
         task_id: int,
