@@ -20,6 +20,8 @@ from app.core.journal.adapters.sql.journal_series_repository import (
 )
 from app.core.journal.models.series_merge import SeriesMergePair, SeriesMergePolicies
 from app.core.journal.services.journal_merge_service import journal_merge_service_on
+from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
+from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from app.core.tasks.services.task_event_cancellation_service import EventWatch
 from app.core.tasks.services.task_service import TaskService
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
@@ -54,19 +56,21 @@ OPEN = TaskStatus.NOT_DONE
 CANCELLED = TaskStatus.CANCELLED
 
 
-async def _cancel(conn: AsyncConnection, weekly: Weekly, *weeks: int) -> None:
+async def _cancel(
+    conn: AsyncConnection, weekly: Weekly, *weeks: int, user_id: str = USER_ID
+) -> None:
     """Cancel the weeks' events and settle, as a calendar sync would."""
     service = cancellation_service_on(conn)
     journals = [weekly.journals[week] for week in weeks]
     watch = await service.watch(
         journals,
-        user_id=USER_ID,
+        user_id=user_id,
         transaction=conn,
         source=Provenance.GOOGLE_CALENDAR,
         changed_by="google",
     )
     for journal_id in journals:
-        await set_event_state(conn, journal_id, EventState.CANCELLED)
+        await set_event_state(conn, journal_id, EventState.CANCELLED, user_id=user_id)
     await watch.settle()
 
 
@@ -188,6 +192,27 @@ class TestTwoJournalsMerge:
         )
 
         assert await routine(async_connection, weekly) == [Row(OPEN, 1, True)]
+
+    async def test_moving_the_copys_live_event_earlier_moves_the_copy_on(
+        self, async_connection: AsyncConnection, weekly: Weekly
+    ) -> None:
+        """Its journal is now before the cancelled event the routine skips."""
+        await async_connection.execute(
+            text("UPDATE tasks SET due_journal_id = :journal WHERE id = :id"),
+            {"journal": weekly.journals[1], "id": weekly.task_id},
+        )
+        await _cancel(async_connection, weekly, 1)
+
+        await _merge_journals(
+            async_connection,
+            target_id=weekly.journals[0],
+            source_id=weekly.journals[2],
+        )
+
+        assert await routine(async_connection, weekly) == [
+            Row(CANCELLED, 1, True),
+            Row(OPEN, 3, True),
+        ]
 
 
 @dataclass(frozen=True)
@@ -349,6 +374,28 @@ class TestTwoSeriesMerge:
 
         assert _recurring_open(await series.rows()) == [Row(OPEN, 0, True)]
 
+    async def test_a_completed_task_whose_copy_was_doubled_reopens_as_a_one_off(
+        self, async_connection: AsyncConnection, service: TaskService
+    ) -> None:
+        series = await _two_series(async_connection, both_have_task=True)
+
+        async def set_status(task_id: int, status: TaskStatus) -> None:
+            await service.update_task(
+                user_id=USER_ID,
+                task_id=task_id,
+                status=status,
+                transaction=async_connection,
+            )
+
+        await set_status(series.old.task_id, TaskStatus.DONE)
+        await set_status(series.new.task_id, TaskStatus.DONE)
+        await series.merge(0, 1, 2, 3)
+        assert _recurring_open(await series.rows()) == [Row(OPEN, 1, True)]
+
+        await set_status(series.old.task_id, OPEN)
+
+        assert _recurring_open(await series.rows()) == [Row(OPEN, 1, True)]
+
     async def test_a_restored_task_whose_copy_was_reworded_replaces_nothing(
         self, async_connection: AsyncConnection, service: TaskService
     ) -> None:
@@ -438,6 +485,48 @@ class TestAJournalMergeOverlapsAnotherWrite:
 
             async with async_engine.connect() as check:
                 assert await routine(check, weekly) == [Row(OPEN, 1, False)]
+
+    async def test_editing_a_waiting_task_on_a_list_of_the_merged_journal(
+        self, async_engine: AsyncEngine
+    ) -> None:
+        """An edit holds its task, then shares the task's list."""
+        async with committed_weekly(async_engine) as (owner, weekly):
+            async with async_engine.begin() as setup:
+                for journal_id in weekly.journals:
+                    await set_event_state(
+                        setup, journal_id, EventState.CONFIRMED, user_id=owner
+                    )
+                await setup.execute(
+                    text(
+                        "UPDATE task_lists SET associated_journal_id = :j WHERE id = :l"
+                    ),
+                    {"j": weekly.journals[2], "l": weekly.list_id},
+                )
+                await _cancel(setup, weekly, 0, user_id=owner)
+
+            async def hold_task(conn: AsyncConnection) -> None:
+                await SqlTaskRepository(conn).find_by_id_for_update(
+                    weekly.task_id, owner
+                )
+
+            async def share_list(conn: AsyncConnection) -> None:
+                await SqlTaskListRepository(conn).find_by_id_for_share(
+                    weekly.list_id, owner
+                )
+
+            async def merge(conn: AsyncConnection) -> None:
+                await _merge_journals(
+                    conn, target_id=weekly.journals[3], source_id=weekly.journals[2]
+                )
+
+            await overlap(async_engine, hold_task, merge, then=share_list)
+
+            async with async_engine.connect() as check:
+                merged = await SqlTaskListRepository(check).find_by_id(
+                    weekly.list_id, owner
+                )
+            assert merged is not None
+            assert merged.associated_journal_id == weekly.journals[3]
 
     async def test_cancelling_an_event_whose_next_week_has_the_lower_id(
         self, async_engine: AsyncEngine

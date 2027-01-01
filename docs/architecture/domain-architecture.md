@@ -1434,7 +1434,8 @@ tasks stay, as both journals do. A cancelled event on one side adds two cases:
 - A task the merge reopened as a one-off matches too, and its untouched copy goes with it: the
   survivor's own task carries that routine on.
 - A waiting task stops recurring when it matches a waiting one, or when its copy is deleted here.
-  Otherwise the next settle would make the copy again.
+  Otherwise the next settle would make the copy again. So does a completed task whose copy is deleted
+  here: reopened, it would recur beside the survivor's own.
 
 The sync's processor is built by hand and gets its absorber from `series_absorber_on`.
 
@@ -1490,8 +1491,9 @@ which is how a waiting task finds a live event added later. `JournalSeriesServic
 the user adds a journal to a series.
 
 `JournalMergeService` watches both journals before it moves anything and calls `settle_merge` once the
-survivor has its final state. A task that lands in the journal its copy is already in stays cancelled
-and gives the routine to the copy.
+survivor has its final state, whether or not either was cancelled: a copy can land before the task it
+came from. A task that the merge brings to the journal its copy is in stays cancelled and gives the
+routine to the copy.
 
 A join settles while holding the recurrence key and the new journal, so it can deadlock with a merge
 of the same series. PostgreSQL aborts one side whole; the stream redelivers, or the user retries.

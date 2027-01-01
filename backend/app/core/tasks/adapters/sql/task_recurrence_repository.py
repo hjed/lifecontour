@@ -120,23 +120,25 @@ _FIND_IDENTICAL = text(
     """
 ).bindparams(**_STATUSES)
 
-_END_DUPLICATE_WAITS = text(
+# A task whose copy is deleted here gave its routine to that copy, so it must not
+# take it back once it is reopened: the survivor's own task carries it on.
+_END_DUPLICATE_ROUTINES = text(
     f"""
     WITH {_ROUTINES}
-    UPDATE tasks AS waiting
+    UPDATE tasks AS closed
     SET recurrence_mode = NULL,
         recurrence_interval_count = NULL,
         recurrence_interval_unit = NULL,
         recurrence_series_id = NULL,
         updated_at = now()
-    WHERE waiting.status = :cancelled
-      AND waiting.recurrence_series_id = :survivor_id
-      AND (waiting.id IN (SELECT id FROM twins WHERE status = :cancelled)
+    WHERE closed.status <> :open
+      AND closed.recurrence_series_id = :survivor_id
+      AND (closed.id IN (SELECT id FROM twins WHERE status = :cancelled)
            OR EXISTS (SELECT 1 FROM tasks copy
                       WHERE copy.id = ANY(:duplicate_ids)
-                        AND copy.recurrence_of_task_id = waiting.id
-                        AND copy.created_at >= waiting.closed_at))
-    RETURNING waiting.id, waiting.user_id
+                        AND copy.recurrence_of_task_id = closed.id
+                        AND copy.created_at >= closed.closed_at))
+    RETURNING closed.id, closed.user_id
     """
 ).bindparams(**_STATUSES)
 
@@ -188,13 +190,13 @@ class SqlTaskRecurrenceRepository(TaskRecurrenceRepository):
         await self.conn.execute(_LOCK_TASKS_TO_COMPARE, compared)
         duplicate_ids = list(await self.conn.scalars(_FIND_IDENTICAL, compared))
         ended = await self.conn.execute(
-            _END_DUPLICATE_WAITS, {**compared, "duplicate_ids": duplicate_ids}
+            _END_DUPLICATE_ROUTINES, {**compared, "duplicate_ids": duplicate_ids}
         )
         deleted = await self.conn.execute(
             _DELETE_TASKS, {"duplicate_ids": duplicate_ids}
         )
         return DuplicateRoutines(
-            deleted=_owned_in_order(deleted), no_longer_waiting=_owned_in_order(ended)
+            deleted=_owned_in_order(deleted), no_longer_recurring=_owned_in_order(ended)
         )
 
 

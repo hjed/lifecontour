@@ -59,6 +59,7 @@ class _Settling:
 
     user_id: str
     locked_journals: frozenset[int]
+    merged_journal_id: int | None
     now: datetime.datetime | None
     transaction: AsyncConnection
     source: Provenance
@@ -150,6 +151,7 @@ class TaskEventCancellationService:
         source: Provenance,
         changed_by: str,
         cancelled_journal_ids: Collection[int] = (),
+        merged_journal_id: int | None = None,
         now: datetime.datetime | None = None,
     ) -> None:
         """Bring the tasks recurring in these series in line with their events.
@@ -157,7 +159,9 @@ class TaskEventCancellationService:
         Open tasks due in ``cancelled_journal_ids``, the journals that have only
         now become cancelled, are cancelled with them. Every waiting task in the
         series is then settled: reopened if its event is live again, otherwise
-        given its one copy in the first live journal after it.
+        given its one copy in the first live journal after it. One that a journal
+        merge has just brought to its copy's side, in ``merged_journal_id``, is
+        left cancelled instead, and the copy carries on alone.
         """
         await self.series_repo.lock_for_settling(series_ids, user_id)
         places = await self.waiting_repo.find_places(
@@ -168,6 +172,7 @@ class TaskEventCancellationService:
         settling = _Settling(
             user_id=user_id,
             locked_journals=await self._lock_next_journals(places, user_id, now),
+            merged_journal_id=merged_journal_id,
             now=now,
             transaction=transaction,
             source=source,
@@ -232,6 +237,8 @@ class TaskEventCancellationService:
 
     async def _is_replaced_there(self, waiting: Task, settling: _Settling) -> bool:
         """Whether a journal merge brought the task to the journal its copy is in."""
+        if waiting.due_journal_id != settling.merged_journal_id:
+            return False
         assert waiting.id is not None  # read from its row
         found = await self.waiting_repo.find_copy(waiting.id, settling.user_id)
         if found is None:
@@ -385,26 +392,30 @@ class EventWatch:
             await self._settle(self.live_before - live)
 
     async def settle_merge(self, survivor_id: int) -> None:
-        """Settle after the watched events became one, unless all stayed live.
+        """Settle after the watched events became one, whatever their states.
 
-        Two cancelled ones settle too: a task moving to the other's day may leave
-        its copy before it.
+        Even with all live or all cancelled, a task or a copy moved to the
+        other's day can leave a copy before the task it came from.
         """
         if not self.series_ids:
             return
         live = await self.cancellation.waiting_repo.find_live_journals(
             [survivor_id], self.user_id
         )
-        if live and self.live_before == set(self.journal_ids):
-            return
         newly_cancelled = [survivor_id] if self.live_before and not live else []
-        await self._settle(newly_cancelled)
+        await self._settle(newly_cancelled, merged_journal_id=survivor_id)
 
-    async def _settle(self, cancelled_journal_ids: Collection[int]) -> None:
+    async def _settle(
+        self,
+        cancelled_journal_ids: Collection[int],
+        *,
+        merged_journal_id: int | None = None,
+    ) -> None:
         await self.cancellation.settle(
             self.series_ids,
             user_id=self.user_id,
             cancelled_journal_ids=cancelled_journal_ids,
+            merged_journal_id=merged_journal_id,
             transaction=self.transaction,
             source=self.source,
             changed_by=self.changed_by,
