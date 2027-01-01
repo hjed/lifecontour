@@ -420,6 +420,14 @@ export interface JournalSeries {
   auto_created?: boolean;
 }
 
+export const MAX_SERIES_NAME_LENGTH = 500;
+
+/** A series in the series list. */
+export interface JournalSeriesListItem extends JournalSeries {
+  /** Has a journal today or later that is not a cancelled event. */
+  is_active: boolean;
+}
+
 /** A field whose surviving value the user picks for every merged pair. */
 export type SeriesMergeField =
   'title' | 'content' | 'timing' | 'location' | 'event_description';
