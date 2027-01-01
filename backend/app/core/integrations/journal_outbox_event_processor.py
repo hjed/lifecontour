@@ -1102,6 +1102,7 @@ class JournalOutboxEventProcessor:
         # Update calendar info. A maintenance stays linked when its journal's Event
         # type is removed or moved to another calendar: writing it would bring the
         # type back, or put the maintenance's details on an event of its own.
+        restored = False
         if saved_journal.id is not None and (
             payload.integration_source != "snipeit_maintenance"
             or self._is_displayed_calendar(
@@ -1111,9 +1112,15 @@ class JournalOutboxEventProcessor:
                 calendar_id,
             )
         ):
-            await self._save_calendar_info(saved_journal.id, calendar_info_data)
+            restored = await self._save_calendar_info(
+                saved_journal.id, calendar_info_data
+            )
         if watch is not None:
             await watch.settle()
+        elif restored:
+            await self._settle_restored(
+                saved_journal, integration_source=payload.integration_source
+            )
 
         # Update external event link ETag (and backfill the recurring id)
         await self._update_external_event_link_etag(
@@ -1988,6 +1995,21 @@ class JournalOutboxEventProcessor:
             changed_by=integration_source or "system",
         )
 
+    async def _settle_restored(
+        self, journal: Journal, *, integration_source: str | None
+    ) -> None:
+        """Settle for an event cancelled while this sync waited to restore it."""
+        assert journal.id is not None
+        await self.task_event_cancellation.settle(
+            await self.task_event_cancellation.hold_series(
+                [journal.id], journal.user_id
+            ),
+            user_id=journal.user_id,
+            transaction=self.connection,
+            source=_provenance_for_source(integration_source),
+            changed_by=integration_source or "system",
+        )
+
     async def _has_live_links(self, journal_id: int) -> bool:
         """Whether any calendar still holds this event.
 
@@ -2816,8 +2838,8 @@ class JournalOutboxEventProcessor:
 
     async def _save_calendar_info(
         self, journal_id: int, calendar_info_data: dict[str, Any]
-    ) -> None:
-        """Save calendar info for a journal using raw SQL.
+    ) -> bool:
+        """Save calendar info for a journal, and say whether that restored the event.
 
         The journal's calendar is set when the row is first written and
         never reassigned afterwards. A journal holds exactly one
@@ -2842,6 +2864,14 @@ class JournalOutboxEventProcessor:
         end_time = self._parse_time(calendar_info_data.get("end_time"))
         event_state = calendar_info_data.get("event_state") or "confirmed"
 
+        previous_state = await self.connection.scalar(
+            text("""
+                SELECT event_state FROM journal_calendar_info
+                WHERE journal_id = :journal_id
+                FOR UPDATE
+            """),
+            {"journal_id": journal_id},
+        )
         await self.connection.execute(
             text("""
                 INSERT INTO journal_calendar_info
@@ -2874,6 +2904,8 @@ class JournalOutboxEventProcessor:
                 "now": datetime.now(UTC),
             },
         )
+        cancelled = EventState.CANCELLED.value
+        return previous_state == cancelled and event_state != cancelled
 
     @staticmethod
     def _parse_time(value: str | time | None) -> time | None:

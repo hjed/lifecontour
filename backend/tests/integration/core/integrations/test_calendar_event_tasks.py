@@ -7,9 +7,10 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from core_shared.models.history import Provenance
+from core_shared.models.journals import EventState
 from core_shared.models.tasks import SeriesRecurrence, TaskStatus
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.core.integrations.journal_outbox_event_processor import (
     JournalOutboxEventProcessor,
@@ -17,6 +18,12 @@ from app.core.integrations.journal_outbox_event_processor import (
 from app.core.journal.adapters.sql.journal_series_repository import (
     SqlJournalSeriesRepository,
 )
+from app.core.tasks.services.task_event_cancellation_service import (
+    task_event_cancellation_on,
+)
+from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
+from app.infrastructure.unit_of_work import unit_of_work
+from tests.integration.concurrency_helpers import overlap
 from tests.integration.core.integrations.journal_sync_seeding import (
     MASTER_ID,
     USER_ID,
@@ -31,7 +38,14 @@ from tests.integration.tasks.task_seeding import (
     seed_task_list_id,
     task_events,
 )
-from tests.integration.tasks.weekly_series_seeding import Row, Weekly, routine
+from tests.integration.tasks.weekly_series_seeding import (
+    WEEKS,
+    Row,
+    Weekly,
+    committed_weekly,
+    routine,
+    set_event_state,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -342,3 +356,57 @@ class TestTheRecurrenceSplits:
 
         rows = await synced.rows()
         assert [row for row in rows if row.status is OPEN] == [Row(OPEN, 4, True)]
+
+
+async def test_an_event_cancelled_while_sync_waits_to_restore_it_reopens_its_task(
+    async_engine: AsyncEngine,
+) -> None:
+    async with committed_weekly(async_engine) as (owner, weekly):
+        event_id = weekly.journals[0]
+        async with async_engine.begin() as setup:
+            calendar_id = await create_calendar(setup, user_id=owner)
+            await set_event_state(setup, event_id, EventState.CONFIRMED, user_id=owner)
+
+        async def cancel(conn: AsyncConnection) -> None:
+            watch = await task_event_cancellation_on(
+                conn, OutboxEventPublisher(conn)
+            ).watch(
+                [event_id],
+                user_id=owner,
+                transaction=conn,
+                source=Provenance.UI,
+                changed_by="ui",
+            )
+            await set_event_state(conn, event_id, EventState.CANCELLED, user_id=owner)
+            await watch.settle()
+
+        async def sync(conn: AsyncConnection, *, etag: str = '"etag-2"') -> None:
+            async with unit_of_work(conn):
+                await build_processor(conn).process_event(
+                    sync_event(
+                        "journal_event.updated",
+                        user_id=owner,
+                        calendar_id=calendar_id,
+                        external_event_id="weekly-review",
+                        start=WEEKS[0],
+                        etag=etag,
+                        existing_journal_id=event_id,
+                    )
+                )
+
+        try:
+            async with async_engine.connect() as linking:
+                await sync(linking, etag='"etag-1"')
+            await overlap(async_engine, cancel, sync)
+
+            async with async_engine.connect() as check:
+                assert await routine(check, weekly) == [
+                    Row(OPEN, 0, False),
+                    Row(OPEN, 1, True),
+                ]
+        finally:
+            async with async_engine.begin() as cleanup:
+                await cleanup.execute(
+                    text("DELETE FROM calendars WHERE user_id = :owner"),
+                    {"owner": owner},
+                )
