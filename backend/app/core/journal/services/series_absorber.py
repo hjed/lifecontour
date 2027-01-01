@@ -33,6 +33,7 @@ from app.infrastructure.unit_of_work import transactional
 class AbsorbedTasks:
     """The tasks an absorbed series brought to the survivor."""
 
+    user_id: str
     survivor_series_id: UUID
     moved_task_ids: list[int]
 
@@ -78,9 +79,9 @@ class SeriesAbsorber:
             changed_by=changed_by,
         )
         await self.series_repo.delete(absorbed.id, absorbed.user_id)
-        return AbsorbedTasks(into_series_id, moved_task_ids)
+        return AbsorbedTasks(absorbed.user_id, into_series_id, moved_task_ids)
 
-    async def remove_duplicate_routines(
+    async def settle_survivor(
         self,
         absorbed: AbsorbedTasks,
         *,
@@ -89,9 +90,10 @@ class SeriesAbsorber:
         changed_by: str,
     ) -> None:
         """Finish an absorption that left the survivor's settling to its caller."""
-        await self.task_series_recurrence.remove_duplicate_routines(
-            moved_task_ids=absorbed.moved_task_ids,
+        await self.task_series_recurrence.settle_survivor(
             survivor_series_id=absorbed.survivor_series_id,
+            moved_task_ids=absorbed.moved_task_ids,
+            user_id=absorbed.user_id,
             transaction=transaction,
             source=source,
             changed_by=changed_by,

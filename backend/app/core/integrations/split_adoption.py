@@ -177,9 +177,8 @@ class SplitAdopter:
         """Fold the new recurrence into the old series; note where the journal was.
 
         Call it before the update re-points the link, which is what moves the
-        journal out of the old recurrence. The caller settles the series' waiting
-        tasks once the journal is live again, then calls
-        :meth:`remove_duplicate_routines`: settled here, a task cancelled in
+        journal out of the old recurrence. The caller calls :meth:`settle_fold`
+        once the journal is live again: settled here, a task cancelled in
         this journal would have its copy sent past it. The old recurrence is
         locked first, before anything is written, in the order the cancel
         handlers take it.
@@ -215,7 +214,7 @@ class SplitAdopter:
             absorbed=absorbed,
         )
 
-    async def remove_duplicate_routines(
+    async def settle_fold(
         self,
         adoption: SplitAdoption,
         *,
@@ -223,9 +222,9 @@ class SplitAdopter:
         source: Provenance,
         changed_by: str,
     ) -> None:
-        """Make one of each routine both recurrences held, now they are settled."""
+        """Settle the tasks of the series the new recurrence was folded into, if any."""
         if adoption.absorbed is not None:
-            await self.series_absorber.remove_duplicate_routines(
+            await self.series_absorber.settle_survivor(
                 adoption.absorbed,
                 transaction=transaction,
                 source=source,

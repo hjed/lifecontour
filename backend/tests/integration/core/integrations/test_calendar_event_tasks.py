@@ -4,6 +4,7 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 import pytest
 import pytest_asyncio
@@ -37,6 +38,7 @@ from tests.integration.core.integrations.journal_sync_seeding import (
 )
 from tests.integration.tasks.task_seeding import (
     create_list_task,
+    seed_series,
     seed_task_list_id,
     task_events,
 )
@@ -143,6 +145,29 @@ class SyncedRoutine:
             )
         )
 
+    async def merge_away_the_event_adopted_in(self, week: int) -> None:
+        """Alias the new instance to another journal, so its update is skipped."""
+        adopting = self.starts[week] + timedelta(minutes=10)
+        merged = merged_alias_key("google", f"{UNRELATED_ID}_{adopting:%Y%m%d}")
+        assert merged is not None
+        await self.conn.execute(
+            text(
+                """
+                INSERT INTO journal_merged_aliases
+                    (journal_id, user_id, integration_source, external_id,
+                     calendar_id)
+                VALUES (:journal_id, :user_id, :source, :external_id, :calendar_id)
+                """
+            ),
+            {
+                "journal_id": self.weekly.journals[0],
+                "calendar_id": self.calendar_id,
+                "user_id": USER_ID,
+                "source": merged.integration_source,
+                "external_id": merged.external_id,
+            },
+        )
+
     async def _add(self, event: Any) -> dict[str, Any]:
         result: dict[str, Any] = await self.processor.process_event(event)
         if result["journal_id"] not in self.weekly.journals:
@@ -214,6 +239,14 @@ async def _waiting_beside_a_new_version(
         )
     await synced.cancel(3)
     return synced
+
+
+async def _series_row_locker(conn: AsyncConnection, series_id: UUID) -> str:
+    """The transaction, or savepoint, that last locked the series' row."""
+    found = await conn.execute(
+        text("SELECT xmax::text FROM journal_series WHERE id = :id"), {"id": series_id}
+    )
+    return str(found.scalar_one())
 
 
 @pytest_asyncio.fixture
@@ -396,31 +429,45 @@ class TestTheRecurrenceSplits:
         synced = await _waiting_beside_a_new_version(
             async_connection, new_version_has_task=new_version_has_task
         )
-        adopting = synced.starts[1] + timedelta(minutes=10)
-        merged = merged_alias_key("google", f"{UNRELATED_ID}_{adopting:%Y%m%d}")
-        assert merged is not None
-        await async_connection.execute(
-            text(
-                """
-                INSERT INTO journal_merged_aliases
-                    (journal_id, user_id, integration_source, external_id,
-                     calendar_id)
-                VALUES (:journal_id, :user_id, :source, :external_id, :calendar_id)
-                """
-            ),
-            {
-                "journal_id": synced.weekly.journals[0],
-                "calendar_id": synced.calendar_id,
-                "user_id": USER_ID,
-                "source": merged.integration_source,
-                "external_id": merged.external_id,
-            },
-        )
+        await synced.merge_away_the_event_adopted_in(1)
 
         adoption = await synced.adopt(1)
 
         assert adoption["reason"] == "merged_alias"
         assert await synced.rows() == [Row(CANCELLED, 3, True), Row(OPEN, 4, True)]
+
+    async def test_a_fold_settles_its_series_when_the_adopted_journal_has_left_it(
+        self, async_connection: AsyncConnection
+    ) -> None:
+        synced = await _waiting_beside_a_new_version(
+            async_connection, new_version_has_task=False
+        )
+        await SqlJournalSeriesRepository(async_connection).remove_member(
+            synced.weekly.series_id, synced.weekly.journals[1]
+        )
+        await synced.merge_away_the_event_adopted_in(1)
+
+        await synced.adopt(1)
+
+        assert await synced.rows() == [Row(CANCELLED, 3, True), Row(OPEN, 4, True)]
+
+    async def test_a_fold_locks_no_other_series_the_adopted_journal_is_in(
+        self, async_connection: AsyncConnection
+    ) -> None:
+        """One taken after the fold's own pair could deadlock with a merge."""
+        synced = await _waiting_beside_a_new_version(
+            async_connection, new_version_has_task=False
+        )
+        other = await seed_series(async_connection, user_id=USER_ID)
+        await SqlJournalSeriesRepository(async_connection).add_member(
+            other, synced.weekly.journals[1]
+        )
+        before = await _series_row_locker(async_connection, other)
+
+        async with async_connection.begin_nested():
+            await synced.adopt(1)
+
+        assert await _series_row_locker(async_connection, other) == before
 
     async def test_with_the_adopted_journal_deleted_it_recurs_in_the_new_one(
         self, synced: SyncedRoutine

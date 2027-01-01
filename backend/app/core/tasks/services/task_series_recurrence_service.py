@@ -77,7 +77,7 @@ class TaskSeriesRecurrenceService:
         The caller holds both series and has merged and moved the journals,
         which is what makes two tasks due on one day share a due journal. One
         about to restore an event in the survivor passes ``settle_waiting=False``,
-        settles afterwards, and then calls :meth:`remove_duplicate_routines`.
+        and calls :meth:`settle_survivor` itself afterwards.
 
         Returns:
             The ids of the tasks that moved.
@@ -88,16 +88,10 @@ class TaskSeriesRecurrenceService:
         )
         moved_task_ids = [task.task_id for task in moved]
         if settle_waiting:
-            await self.task_event_cancellation.settle(
-                [survivor_series_id],
-                user_id=user_id,
-                transaction=transaction,
-                source=source,
-                changed_by=changed_by,
-            )
-            await self.remove_duplicate_routines(
-                moved_task_ids=moved_task_ids,
+            await self.settle_survivor(
                 survivor_series_id=survivor_series_id,
+                moved_task_ids=moved_task_ids,
+                user_id=user_id,
                 transaction=transaction,
                 source=source,
                 changed_by=changed_by,
@@ -105,16 +99,24 @@ class TaskSeriesRecurrenceService:
         return moved_task_ids
 
     @transactional
-    async def remove_duplicate_routines(
+    async def settle_survivor(
         self,
         *,
-        moved_task_ids: Collection[int],
         survivor_series_id: UUID,
+        moved_task_ids: Collection[int],
+        user_id: str,
         transaction: AsyncConnection,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
     ) -> None:
-        """Make one of each routine that the moved tasks and the survivor both hold."""
+        """Settle the survivor's waiting tasks, then make one of each doubled routine."""
+        await self.task_event_cancellation.settle(
+            [survivor_series_id],
+            user_id=user_id,
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
+        )
         if not moved_task_ids:
             return
         duplicates = await self.task_recurrence_repo.remove_duplicate_routines(
