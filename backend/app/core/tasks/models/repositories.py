@@ -1160,8 +1160,9 @@ class TaskRecurrenceRepository(ABC):
         ``moved_task_ids`` are the tasks :meth:`replace_series_recurrence` has
         just moved here. One that is open and identical to a task of the
         survivor's own is deleted: same owner, list, text, due date, flag,
-        icon, contacts and journals (creating, due and linked). So is its
-        untouched copy, if the merge reopened it as a one-off. A waiting one
+        icon, contacts and journals (creating, due and linked). The one kept is
+        then ``redated_by_hand`` if either was. The untouched copy of one the
+        merge reopened as a one-off is deleted too. A waiting one
         that is identical to a waiting task stays cancelled and stops recurring.
         So does a closed task whose copy is deleted here, waiting or done: its
         copy is not made again, and reopened it is a one-off.
@@ -1236,8 +1237,8 @@ class WaitingTaskRepository(ABC):
     async def is_placed_copy(self, task_id: int, user_id: str) -> bool:
         """Whether an original whose event is cancelled decides where this is due.
 
-        Not once the user has re-dated it: that leaves an intermediate link,
-        and the task then waits for its own event.
+        Not once the user has re-dated it, which ``redated_by_hand`` records:
+        the task then waits for its own event.
         """
 
     @abstractmethod
