@@ -47,9 +47,6 @@ from app.core.journal.adapters.sql.calendar_info_repository import (
     SqlCalendarInfoRepository,
 )
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
-from app.core.journal.adapters.sql.journal_series_repository import (
-    SqlJournalSeriesRepository,
-)
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.settings.adapters.sql.user_settings_repository import (
     SqlUserSettingsRepository,
@@ -73,6 +70,7 @@ from tests.integration.tasks.task_seeding import (
     create_list_task,
     linked_contact_ids,
     make_task_container,
+    recurring_copier_on,
     seed_task_list,
     stored_status,
     task_events,
@@ -1619,7 +1617,7 @@ def _task_service(conn: AsyncConnection) -> TaskService:
         task_repo=SqlTaskRepository(conn),
         task_list_repo=SqlTaskListRepository(conn),
         journal_repo=SqlJournalRepository(conn),
-        series_repo=SqlJournalSeriesRepository(conn),
+        recurring_copier=recurring_copier_on(conn),
         contact_repo=SqlContactRepository(conn),
         date_resolver=JournalDateResolver(
             user_settings_repo=SqlUserSettingsRepository(conn)

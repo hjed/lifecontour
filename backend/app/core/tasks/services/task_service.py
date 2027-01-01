@@ -51,7 +51,6 @@ from core_shared.models.tasks import (
     TaskValidationError,
     ensure_due_date_allowed,
     is_status_transition_allowed,
-    next_recurring_copy,
 )
 from sqlalchemy.exc import IntegrityError
 
@@ -59,11 +58,9 @@ from app.core.contacts.models.exceptions import ContactNotFoundError
 from app.core.journal.services.journal_date_resolver import (
     is_future_dated,
     journal_date,
-    local_day_window,
     today_in,
 )
 from app.core.tasks.models.events import (
-    TaskCreated,
     TaskDeleted,
     TaskDueJournalRetargeted,
     TaskJournalLinked,
@@ -74,27 +71,26 @@ from app.core.tasks.models.events import (
     contact_field_name,
     recurrence_event_value,
 )
-from app.infrastructure.unit_of_work import savepoint, transactional
+from app.core.tasks.services.driver_message import driver_message
+from app.core.tasks.services.task_creation_recorder import TaskCreationRecorder
+from app.infrastructure.unit_of_work import transactional
 from app.shared.patch import UNSET, Unset
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
-    from uuid import UUID
 
     from core_shared.models.journals import Journal
     from core_shared.models.tasks import TaskIcon, TaskList
     from sqlalchemy.ext.asyncio import AsyncConnection
 
     from app.core.contacts.models.repositories import ContactRepository
-    from app.core.journal.models.repositories import (
-        JournalRepository,
-        JournalSeriesRepository,
-    )
+    from app.core.journal.models.repositories import JournalRepository
     from app.core.journal.services.journal_date_resolver import JournalDateResolver
     from app.core.tasks.models.repositories import (
         TaskListRepository,
         TaskRepository,
     )
+    from app.core.tasks.services.recurring_task_copier import RecurringTaskCopier
     from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 
 
@@ -119,20 +115,9 @@ _ANCHOR_COLUMNS: tuple[tuple[TaskJournalAnchor, str], ...] = (
 _INTERMEDIATE_JOURNAL_FK = "task_intermediate_journals_journal_id_fkey"
 
 
-def _driver_message(error: IntegrityError) -> str:
-    """The database's own message, without the statement SQLAlchemy appends.
-
-    This distinction is the whole of the matching below. ``str(error)`` includes
-    the failing ``INSERT``, whose column list names **both** anchors, so any
-    match against it reports whichever the loop tests first — a bug that passes
-    every test built on a hand-written error and fails against a real one.
-    """
-    return str(error.orig) if error.orig is not None else ""
-
-
 def _violated_anchor(error: IntegrityError) -> TaskJournalAnchor | None:
     """Which anchor a foreign-key violation is about, if it is about one."""
-    message = _driver_message(error)
+    message = driver_message(error)
     for anchor, column in _ANCHOR_COLUMNS:
         if column in message:
             return anchor
@@ -308,7 +293,7 @@ class TaskService:
         task_repo: TaskRepository,
         task_list_repo: TaskListRepository,
         journal_repo: JournalRepository,
-        series_repo: JournalSeriesRepository,
+        recurring_copier: RecurringTaskCopier,
         contact_repo: ContactRepository,
         date_resolver: JournalDateResolver,
         event_publisher: OutboxEventPublisher,
@@ -316,10 +301,13 @@ class TaskService:
         self.task_repo = task_repo
         self.task_list_repo = task_list_repo
         self.journal_repo = journal_repo
-        self.series_repo = series_repo
+        self.recurring_copier = recurring_copier
         self.contact_repo = contact_repo
         self.date_resolver = date_resolver
         self.event_publisher = event_publisher
+        self.creation_recorder = TaskCreationRecorder(
+            task_repo, contact_repo, event_publisher
+        )
 
     @transactional
     async def create_task(
@@ -409,7 +397,7 @@ class TaskService:
         # set; a saved row without one is a broken invariant, not a list task.
         created.require_anchor("creating")
         created.require_anchor("due")
-        await self._link_and_announce_created(
+        await self.creation_recorder.link_and_announce(
             created,
             contacts,
             transaction=transaction,
@@ -538,7 +526,7 @@ class TaskService:
             await self._require_future_dated(user_id, due_journal_id, due_journal, now)
 
         created = await self._save(task)
-        await self._link_and_announce_created(
+        await self.creation_recorder.link_and_announce(
             created,
             contacts,
             transaction=transaction,
@@ -546,53 +534,6 @@ class TaskService:
             changed_by=changed_by,
         )
         return created
-
-    async def _link_and_announce_created(
-        self,
-        created: Task,
-        contacts: Sequence[int],
-        *,
-        transaction: AsyncConnection,
-        source: Provenance,
-        changed_by: str,
-    ) -> None:
-        """Link a new task's contacts, then publish its ``TaskCreated``.
-
-        Last, and deliberately: the event announces a create that finished,
-        links included, following the journal tag service's ordering. It reads
-        the *persisted* task because the id it carries exists only after the
-        save, and that id is what the history projection files rows under.
-
-        ``linked`` rather than ``contacts``: the payload names the ids a row was
-        actually written for, as every other event here names what happened
-        rather than what was asked for. The two coincide on a create — a new
-        task has no links to collide with — which is exactly why taking the
-        written set costs nothing and stops mattering only if that ever changes.
-        """
-        assert created.id is not None, "Task ID must be set after save"
-        linked = await self._link_contacts(
-            created.id, contacts, created.user_id, transaction
-        )
-        await self.event_publisher.publish(
-            TaskCreated(
-                task_id=created.id,
-                user_id=created.user_id,
-                text=created.text,
-                status=created.status,
-                task_list_id=created.task_list_id,
-                due_date=created.due_date,
-                flagged=created.flagged,
-                icon=created.icon,
-                creating_journal_id=created.creating_journal_id,
-                due_journal_id=created.due_journal_id,
-                recurrence=created.recurrence,
-                recurrence_of_task_id=created.recurrence_of_task_id,
-                contact_ids=linked,
-                source=source,
-                changed_by=changed_by,
-                transaction=transaction,
-            )
-        )
 
     @transactional
     async def create_list_task_with_trail(
@@ -847,11 +788,8 @@ class TaskService:
                 and peeked.status is not TaskStatus.DONE
                 and isinstance(peeked.recurrence, SeriesRecurrence)
             ):
-                await self.series_repo.find_and_hold(
-                    peeked.recurrence.series_id, user_id
-                )
                 stays_due_in = None if leaving is not None else peeked.due_journal_id
-                following = await self._find_next_journal(
+                following = await self.recurring_copier.hold_next_journal(
                     peeked.recurrence.series_id,
                     user_id,
                     due_journal_id=joining or stays_due_in,
@@ -982,8 +920,12 @@ class TaskService:
             return task
 
         copy = None
-        if updated.status is TaskStatus.DONE and task.status is not TaskStatus.DONE:
-            updated, copy = await self._recur(
+        if (
+            updated.recurrence is not None
+            and updated.status is TaskStatus.DONE
+            and task.status is not TaskStatus.DONE
+        ):
+            updated, copy = await self.recurring_copier.recur(
                 updated, locked_journals=journals, now=now
             )
         if updated.stopped_series_name != task.stopped_series_name:
@@ -1002,7 +944,7 @@ class TaskService:
             transaction=transaction,
         )
         if copy is not None:
-            await self._create_next_copy(
+            await self.recurring_copier.create_next_copy(
                 copy,
                 original_id=task_id,
                 source=source,
@@ -1025,111 +967,6 @@ class TaskService:
             return False
         assert task.id is not None  # read from its row
         return await self.task_repo.has_copy_from_completion(task.id, user_id)
-
-    async def _find_next_journal(
-        self,
-        series_id: UUID,
-        user_id: str,
-        *,
-        due_journal_id: int | None,
-        now: datetime.datetime | None,
-    ) -> int | None:
-        """Where a copy goes after ``due_journal_id``, or after the user's today.
-
-        A plain read: the journal answered is not locked.
-        """
-        tz = await self.date_resolver.timezone_for(user_id)
-        tomorrow = today_in(tz, now) + datetime.timedelta(days=1)
-        return await self.series_repo.find_next_journal_id(
-            series_id,
-            user_id,
-            due_journal_id=due_journal_id,
-            tomorrow=local_day_window(tomorrow, tz).start,
-        )
-
-    async def _settle_next_journal(
-        self,
-        completed: Task,
-        series_id: UUID,
-        *,
-        locked: Iterable[int],
-        now: datetime.datetime | None,
-    ) -> int | None:
-        """The journal the copy of a task held under lock is due in, locked too.
-
-        Looked up again from the locked task: the journal found before the locks
-        may since have been deleted, merged away, cancelled or moved. It is the
-        answer only once it is among ``locked``; a different one is locked and
-        the lookup repeated, so ``None`` always comes from a read that found
-        none.
-        """
-        held = set(locked)
-        while True:
-            next_id = await self._find_next_journal(
-                series_id,
-                completed.user_id,
-                due_journal_id=completed.due_journal_id,
-                now=now,
-            )
-            if next_id is None or next_id in held:
-                return next_id
-            held |= set(await self._lock_journals(completed.user_id, next_id))
-
-    async def _recur(
-        self,
-        completed: Task,
-        *,
-        locked_journals: Iterable[int],
-        now: datetime.datetime | None,
-    ) -> tuple[Task, Task | None]:
-        """A task being completed, and its unsaved next copy if it leaves one.
-
-        The task comes back naming its series when that has no next journal.
-        """
-        if completed.recurrence is None:
-            return completed, None
-        next_journal_id = None
-        if isinstance(completed.recurrence, SeriesRecurrence):
-            series_id = completed.recurrence.series_id
-            series = await self.series_repo.find_and_hold(series_id, completed.user_id)
-            if series is None:
-                raise RuntimeError(
-                    f"task {completed.id} recurs in series {series_id}, "
-                    "which its owner does not have"
-                )
-            next_journal_id = await self._settle_next_journal(
-                completed, series_id, locked=locked_journals, now=now
-            )
-            if next_journal_id is None:
-                completed = replace(completed, stopped_series_name=series.name)
-        return completed, next_recurring_copy(
-            completed,
-            await self.date_resolver.today(completed.user_id, now),
-            next_journal_id=next_journal_id,
-        )
-
-    async def _create_next_copy(
-        self,
-        copy: Task,
-        *,
-        original_id: int,
-        source: Provenance,
-        changed_by: str,
-        transaction: AsyncConnection,
-    ) -> None:
-        """Store a completed task's next copy, with its people, and announce it.
-
-        The caller holds the task's row and its list ``FOR SHARE``. Contacts are
-        linked in ascending id, the order a contact merge locks them in.
-        """
-        contacts = await self.task_repo.list_contact_ids(original_id, copy.user_id)
-        await self._link_and_announce_created(
-            await self.task_repo.insert_recurring_copy(copy),
-            sorted(contacts),
-            transaction=transaction,
-            source=source,
-            changed_by=changed_by,
-        )
 
     @transactional
     async def link_contact(
@@ -1195,7 +1032,9 @@ class TaskService:
         contacts = await self._resolve_contacts([contact_id], user_id=user_id)
         # After the contact, so a request that was already wrong keeps its 404.
         await self._require_writable_task(task_id, user_id)
-        created = await self._link_contacts(task_id, contacts, user_id, transaction)
+        created = await self.creation_recorder.link_contacts(
+            task_id, contacts, user_id, transaction
+        )
         linked = contact_id in created
         if linked:
             await self._publish_contact_change(
@@ -1416,7 +1255,7 @@ class TaskService:
             # journal. Unreachable while the insert is ``ON CONFLICT DO NOTHING``
             # — which is exactly the kind of "safe today" the ``str(error)`` bug
             # in Phase 4 also was.
-            if _INTERMEDIATE_JOURNAL_FK not in _driver_message(error):
+            if _INTERMEDIATE_JOURNAL_FK not in driver_message(error):
                 raise
             raise JournalNotFoundError(journal_id) from error
 
@@ -2748,62 +2587,6 @@ class TaskService:
             user_id, [journal_id]
         )
         return locked[0] if locked else None
-
-    async def _link_contacts(
-        self,
-        task_id: int,
-        contact_ids: Sequence[int],
-        user_id: str,
-        transaction: AsyncConnection,
-    ) -> list[int]:
-        """Link every contact in one write, keeping the promised error.
-
-        The same race as :meth:`_save`, one row over: the contacts were proved
-        to exist a few statements ago, and a delete since then must still read
-        as ``ContactNotFoundError`` rather than as a raw integrity error.
-
-        With one insert per contact the vanished id was whichever one was being
-        written. A batched insert has to work it out, and **the id is found by
-        re-reading rather than by parsing the error.** PostgreSQL does put it in
-        the violation's ``DETAIL`` (``Key (contact_id)=(999) is not present…``),
-        but that is prose: it is localised by ``lc_messages``, it is a driver's
-        choice whether to surface it separately from the primary message, and
-        this module already learned in Phase 4 that matching against the wrong
-        rendering of an error passes every test built on a hand-written one. A
-        second ``SELECT`` on the ids the caller named answers the same question
-        from data.
-
-        **That re-read is what the savepoint is for.** PostgreSQL puts the whole
-        transaction into a failed state on a constraint violation, so the lookup
-        would itself raise ``InFailedSQLTransactionError``; wrapping the insert
-        in a ``SAVEPOINT`` rolls back only the failed statement and leaves the
-        connection usable. The integration test was mutation-checked against
-        exactly that.
-
-        If the re-read finds every contact still present, the violation is about
-        something else and is re-raised untouched: naming an arbitrary id would
-        send the caller looking for a contact that exists.
-        """
-        if not contact_ids:
-            # Nothing to link, so the repository is not called at all — not even
-            # for its ownership guard, which would otherwise cost a locking read
-            # on every create that names no contacts. The guard still runs
-            # whenever the method *is* called, empty list included; this is a
-            # caller declining to make the call.
-            return []
-
-        wanted = list(contact_ids)
-        try:
-            async with savepoint(transaction):
-                return await self.task_repo.add_contacts(task_id, wanted, user_id)
-        except IntegrityError as error:
-            if "contact_id" not in _driver_message(error):
-                raise
-            known = await self.contact_repo.find_names_by_ids(wanted, user_id=user_id)
-            missing = [cid for cid in wanted if cid not in known]
-            if not missing:
-                raise
-            raise ContactNotFoundError(missing[0]) from error
 
     async def _journals_by_id(
         self, user_id: str, journal_ids: Sequence[int]

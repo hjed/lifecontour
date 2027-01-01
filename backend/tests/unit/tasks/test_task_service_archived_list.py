@@ -193,7 +193,7 @@ def service(
         task_repo=task_repo,
         task_list_repo=task_list_repo,
         journal_repo=journal_repo,
-        series_repo=AsyncMock(),
+        recurring_copier=AsyncMock(),
         contact_repo=contact_repo,
         date_resolver=JournalDateResolver(mock_settings_repo),
         event_publisher=mock_event_publisher,

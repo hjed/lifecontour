@@ -550,7 +550,7 @@ class TestTaskCreated:
         """Not sorted here.
 
         ``TaskService._resolve_contacts`` de-duplicates while preserving the
-        caller's order and ``_link_contacts`` returns the ids a row was written
+        caller's order and ``link_contacts`` returns the ids a row was written
         for, so the list already means something by the time it arrives.
         Re-ordering it would discard that for no gain.
         """
