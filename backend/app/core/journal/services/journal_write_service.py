@@ -72,6 +72,10 @@ from app.core.journal.services.journal_patch import JournalPatch
 from app.core.journal.services.journal_service import JournalService
 from app.core.journal.services.journal_tag_service import JournalTagService
 from app.core.journal.services.journal_write_guard import guard_journal_write
+from app.core.tasks.services.task_event_cancellation_service import (
+    EventWatch,
+    TaskEventCancellationService,
+)
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 from app.infrastructure.unit_of_work import savepoint, transactional
 
@@ -386,6 +390,7 @@ class JournalWriteService:
         gear_usage_data_repo: GearUsageDataRepository,
         tag_repo: JournalTagRepository,
         event_publisher: OutboxEventPublisher,
+        task_event_cancellation: TaskEventCancellationService,
     ) -> None:
         self.journal_service = journal_service
         self.journal_contact_service = journal_contact_service
@@ -416,6 +421,34 @@ class JournalWriteService:
         self.gear_usage_data_repo = gear_usage_data_repo
         self.tag_repo = tag_repo
         self.event_publisher = event_publisher
+        self.task_event_cancellation = task_event_cancellation
+
+    async def _watch_event(
+        self,
+        journal_id: int,
+        transaction: AsyncConnection,
+        *,
+        touched: bool,
+        changed_by: str,
+        source: Provenance,
+    ) -> EventWatch | None:
+        """Note the event's state before a write that can reach the EVENT row.
+
+        Taken before the journal's own lock, and settled after the write, so the
+        recurring tasks due there are cancelled or reopened with it.
+        """
+        if not touched:
+            return None
+        journal = await self.journal_service.journal_repo.find_by_id(journal_id)
+        if journal is None:
+            return None
+        return await self.task_event_cancellation.watch(
+            [journal_id],
+            user_id=journal.user_id,
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
+        )
 
     # ------------------------------------------------------------------ #
     # Composite write operations                                          #
@@ -560,6 +593,14 @@ class JournalWriteService:
         runs first, so a stale precondition refuses before any type, tag or
         relationship row is touched.
         """
+        watch = await self._watch_event(
+            journal_id,
+            transaction,
+            touched=types is not None
+            or any(name.lower() == JournalType.EVENT.value for name in type_data or {}),
+            changed_by=changed_by,
+            source=source,
+        )
         updated = await self.journal_service.patch_journal(
             journal_id,
             patch,
@@ -599,6 +640,9 @@ class JournalWriteService:
                     changed_by=changed_by,
                     source=source,
                 )
+
+        if watch is not None:
+            await watch.settle()
 
         if relationships is not None:
             await self._replace_contact_relationships(
@@ -651,6 +695,13 @@ class JournalWriteService:
         expected_etags: Sequence[str] | None = None,
     ) -> list[JournalType]:
         """Add a type (with dependencies), its default rows, and optional data."""
+        watch = await self._watch_event(
+            journal_id,
+            transaction,
+            touched=journal_type is JournalType.EVENT,
+            changed_by=changed_by,
+            source=source,
+        )
         # The journal's lock first, before anything below reads what it will
         # rewrite; and a stale precondition refused before anything is written.
         await guard_journal_write(
@@ -682,6 +733,9 @@ class JournalWriteService:
                 journal_id, wrapped_type_data, transaction
             )
 
+        if watch is not None:
+            await watch.settle()
+
         return added_types
 
     @transactional
@@ -696,6 +750,13 @@ class JournalWriteService:
         expected_etags: Sequence[str] | None = None,
     ) -> None:
         """Remove a type and delete its type-specific data row."""
+        watch = await self._watch_event(
+            journal_id,
+            transaction,
+            touched=journal_type is JournalType.EVENT,
+            changed_by=changed_by,
+            source=source,
+        )
         # The journal's lock first, before anything below reads what it will
         # rewrite; and a stale precondition refused before anything is written.
         await guard_journal_write(
@@ -723,6 +784,8 @@ class JournalWriteService:
                 changed_by=changed_by,
                 source=source,
             )
+        if watch is not None:
+            await watch.settle()
 
     @transactional
     async def update_type_data(
@@ -745,6 +808,13 @@ class JournalWriteService:
         the Google Calendar outbound worker re-syncs (the history projection skips
         the non-pair marker and records only the real field diffs).
         """
+        watch = await self._watch_event(
+            journal_id,
+            transaction,
+            touched=journal_type is JournalType.EVENT,
+            changed_by=changed_by,
+            source=source,
+        )
         # The journal's lock first, before anything below reads what it will
         # rewrite; and a stale precondition refused before anything is written.
         await guard_journal_write(
@@ -789,6 +859,8 @@ class JournalWriteService:
             changed_by=changed_by,
             source=source,
         )
+        if watch is not None:
+            await watch.settle()
 
     @transactional
     async def set_gear_usage_item(

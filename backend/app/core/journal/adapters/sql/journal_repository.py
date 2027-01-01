@@ -1,6 +1,6 @@
 """SQL implementation of JournalRepository."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, time
 from typing import Any
@@ -635,6 +635,22 @@ class SqlJournalRepository(JournalRepository):
             if row is not None:
                 locked.append(self._row_to_journal(row))
         return locked
+
+    async def lock_for_event_change(
+        self, journal_ids: Collection[int], user_id: str
+    ) -> None:
+        """Lock the user's journals ``FOR UPDATE``, one statement each, low to high."""
+        query = text(
+            """
+            SELECT 1 FROM journals
+            WHERE id = :journal_id AND user_id = :user_id
+            FOR UPDATE
+            """
+        )
+        for journal_id in sorted(set(journal_ids)):
+            await self.conn.execute(
+                query, {"journal_id": journal_id, "user_id": user_id}
+            )
 
     async def get_by_ids_for_user(
         self,

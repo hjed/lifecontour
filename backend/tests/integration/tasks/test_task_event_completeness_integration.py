@@ -1107,7 +1107,7 @@ PORT_READ_METHODS = frozenset(
         "lock_affected",
         "is_placed_copy",
         "find_copy",
-        "is_live",
+        "find_live_journals",
         "is_member",
         "list_intermediate_journal_ids",
         "list_contact_ids",

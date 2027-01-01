@@ -2045,7 +2045,9 @@ async def update_type_data(
     """
     Update type-specific data for a journal.
 
-    The journal must already have the specified type.
+    The journal must already have the specified type. Cancelling an event also
+    cancels the open task due in it that recurs in its series, whose next copy is
+    made in the series' next live journal; un-cancelling it reopens that task.
     """
     base_url = get_request_base_url(request)
 

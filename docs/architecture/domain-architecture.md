@@ -1462,9 +1462,14 @@ otherwise make the copy again.
 **Lock order** is a completion's. The caller takes `hold_series` first, which queues it behind any
 other write settling those series (`JournalSeriesRepository.lock_for_settling`): two at once would
 each miss the journal the other was cancelling or adding. Then it takes each journal it cancels
-`FOR UPDATE`, which a completion's `FOR KEY SHARE` respects, so no copy lands in a journal as it is
-cancelled. `settle` locks the next live journals, then the tasks in id order, then their lists, and
+`FOR UPDATE` (`JournalRepository.lock_for_event_change`), which a completion's `FOR KEY SHARE`
+respects, so no copy lands in a journal as it is cancelled. `settle` locks the next live journals, then the tasks in id order, then their lists, and
 looks the next journal up again once the tasks are held.
+
+**Callers.** `watch` notes which events are live before a write and its `settle` compares them after
+it, so a write that leaves the state alone touches no task. `JournalWriteService` puts one around every
+write that can reach the EVENT row: an event edit, adding or removing the type, and a replace-all of
+types. A replace-all that keeps EVENT rebuilds the event without its state, which un-cancels it.
 
 ### A list's tasks
 

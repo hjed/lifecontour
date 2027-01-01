@@ -423,6 +423,10 @@ async def update_journal_entry(
     them in ``types_removed`` and the populated fields lost in
     ``type_data_discarded``.
 
+    Setting an event's ``event_state`` to cancelled also cancels the open task due
+    in it that recurs in its series, and leaves the next copy in the series' next
+    live journal. Setting it back, or dropping the EVENT type, reopens that task.
+
     To edit safely, pass the ``version`` from get_journal as
     ``expected_version``: the update is then refused, with nothing written, if
     the journal changed in between. The refusal carries ``current_version`` to

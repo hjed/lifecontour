@@ -227,6 +227,9 @@ from app.core.tasks.adapters.sql.task_recurrence_repository import (
     SqlTaskRecurrenceRepository,
 )
 from app.core.tasks.models.repositories import TaskAnchorRepository
+from app.core.tasks.services.task_event_cancellation_service import (
+    TaskEventCancellationService,
+)
 from app.core.tasks.services.task_journal_deletion_service import (
     TaskJournalDeletionService,
 )
@@ -986,6 +989,7 @@ class JournalProvider(Provider):
         gear_usage_data_repo: GearUsageDataRepository,
         tag_repo: JournalTagRepository,
         event_publisher: OutboxEventPublisher,
+        task_event_cancellation: TaskEventCancellationService,
     ) -> JournalWriteService:
         """Provide a JournalWriteService instance (composite journal writes)."""
         return JournalWriteService(
@@ -1018,6 +1022,7 @@ class JournalProvider(Provider):
             gear_usage_data_repo=gear_usage_data_repo,
             tag_repo=tag_repo,
             event_publisher=event_publisher,
+            task_event_cancellation=task_event_cancellation,
         )
 
     @provide(scope=Scope.REQUEST)

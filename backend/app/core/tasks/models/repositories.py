@@ -1237,8 +1237,10 @@ class WaitingTaskRepository(ABC):
         """The copy made since this closed task last closed, if it still exists."""
 
     @abstractmethod
-    async def is_live(self, journal_id: int, user_id: str) -> bool:
-        """Whether the journal exists and is not a cancelled event."""
+    async def find_live_journals(
+        self, journal_ids: Collection[int], user_id: str
+    ) -> set[int]:
+        """Those of the journals that exist and are not cancelled events."""
 
     @abstractmethod
     async def is_member(self, place: RoutinePlace, user_id: str) -> bool:
