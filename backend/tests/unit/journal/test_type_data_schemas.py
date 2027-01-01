@@ -348,6 +348,32 @@ class TestRetirementNeedsAReason:
         assert parsed.retirement_reason is None
 
 
+class TestMaintainedGear:
+    """GEAR_MAINTENANCE lists its gear; the single field stays accepted."""
+
+    ROPE = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+    HARNESS = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+
+    def test_several_gear_items_are_accepted(self) -> None:
+        parsed = GearMaintenanceTypeData.model_validate(
+            {
+                "gear_item_ids": [self.ROPE, self.HARNESS],
+                "maintenance_type": "routine inspection",
+            }
+        )
+
+        assert [str(item) for item in parsed.gear_item_ids or []] == [
+            self.ROPE,
+            self.HARNESS,
+        ]
+
+    def test_an_entry_without_gear_is_refused(self) -> None:
+        with pytest.raises(ValidationError, match="gear_item_ids"):
+            GearMaintenanceTypeData.model_validate(
+                {"maintenance_type": "routine inspection"}
+            )
+
+
 class TestRulesDecidableFromThePayload:
     """Cross-field rules the boundary can hold without seeing the stored row."""
 
@@ -600,7 +626,8 @@ class TestUnboundedStringsAreDeliberate:
                     and flat.get("items", {}).get("type") == "string"
                 )
                 # A format (uuid, date-time, time) is its own bound.
-                if not is_string or "enum" in flat or "format" in flat:
+                has_format = "format" in flat or "format" in flat.get("items", {})
+                if not is_string or "enum" in flat or has_format:
                     continue
                 if "$ref" in str(spec):
                     continue

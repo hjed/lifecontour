@@ -1,4 +1,4 @@
-"""Merging two GEAR_MAINTENANCE journals keeps the chosen side's whole gear list."""
+"""Merging two GEAR_MAINTENANCE journals never drops gear from a longer list."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -80,7 +80,7 @@ class TestMergeGearMaintenance:
         assert stored is not None
         return stored.gear_item_ids
 
-    async def test_the_target_keeps_its_list_by_default(
+    async def test_a_longer_list_keeps_the_gear_of_both(
         self,
         merge_service: JournalMergeService,
         gear: list[UUID],
@@ -92,10 +92,14 @@ class TestMergeGearMaintenance:
 
         await merge_service.merge_journals(target_id, source_id, clean_database)
 
-        assert await self._gear_of(clean_database, target_id) == (rope, harness)
+        assert await self._gear_of(clean_database, target_id) == (
+            rope,
+            harness,
+            helmet,
+        )
 
     @pytest.mark.parametrize("target_has_gear", [True, False])
-    async def test_choosing_the_sources_gear_takes_its_whole_list(
+    async def test_chosen_gear_leads_the_list_of_both(
         self,
         merge_service: JournalMergeService,
         gear: list[UUID],
@@ -111,7 +115,11 @@ class TestMergeGearMaintenance:
             target_id, source_id, clean_database, overrides=_choosing(harness)
         )
 
-        assert await self._gear_of(clean_database, target_id) == (harness, helmet)
+        assert await self._gear_of(clean_database, target_id) == (
+            harness,
+            *target_gear,
+            helmet,
+        )
 
     @pytest.mark.parametrize("target_has_gear", [True, False])
     async def test_choosing_gear_neither_lists_first_keeps_only_that(
@@ -132,7 +140,7 @@ class TestMergeGearMaintenance:
 
         assert await self._gear_of(clean_database, target_id) == (pulley,)
 
-    async def test_sides_sharing_their_first_item_keep_the_survivors_whole_list(
+    async def test_sides_sharing_their_first_item_list_it_once(
         self,
         merge_service: JournalMergeService,
         gear: list[UUID],
@@ -144,7 +152,11 @@ class TestMergeGearMaintenance:
 
         await merge_service.merge_journals(target_id, source_id, clean_database)
 
-        assert await self._gear_of(clean_database, target_id) == (rope, harness)
+        assert await self._gear_of(clean_database, target_id) == (
+            rope,
+            harness,
+            helmet,
+        )
 
     async def test_the_target_keeps_its_list_after_its_first_item_was_deleted(
         self,
@@ -175,13 +187,33 @@ class TestMergeGearMaintenance:
                 target_id, source_id, clean_database, overrides=_choosing(None)
             )
 
+    async def test_choosing_a_whole_list_is_refused(
+        self,
+        merge_service: JournalMergeService,
+        gear: list[UUID],
+        clean_database: AsyncConnection,
+    ) -> None:
+        """Accepting the override without applying it would lose gear unnoticed."""
+        target_id = await self._journal(clean_database, gear[0])
+        source_id = await self._journal(clean_database, gear[1])
+
+        with pytest.raises(JournalValidationError, match="gear_item_ids"):
+            await merge_service.merge_journals(
+                target_id,
+                source_id,
+                clean_database,
+                overrides={
+                    "type_data": {"gear_maintenance": {"gear_item_ids": [str(gear[1])]}}
+                },
+            )
+
 
 class TestSurvivingMaintainedGear:
-    """Which side's gear list a merge keeps."""
+    """The gear a merged maintenance entry lists."""
 
     ROPE, HARNESS, HELMET = uuid4(), uuid4(), uuid4()
 
-    def test_the_source_wins_with_its_whole_list(self) -> None:
+    def test_an_item_both_sides_list_appears_once(self) -> None:
         assert surviving_maintained_gear(
             (self.ROPE,), (self.ROPE, self.HARNESS), source_wins=True, chosen=None
         ) == (self.ROPE, self.HARNESS)
@@ -191,13 +223,13 @@ class TestSurvivingMaintainedGear:
             (self.ROPE,), (), source_wins=True, chosen=None
         ) == (self.ROPE,)
 
-    def test_a_choice_both_sides_list_first_falls_to_the_survivor(self) -> None:
+    def test_the_survivors_gear_comes_before_the_others(self) -> None:
         assert surviving_maintained_gear(
             (self.ROPE, self.HELMET),
             (self.ROPE, self.HARNESS),
             source_wins=True,
             chosen=self.ROPE,
-        ) == (self.ROPE, self.HARNESS)
+        ) == (self.ROPE, self.HARNESS, self.HELMET)
 
 
 def _choosing(gear_item_id: UUID | None) -> dict[str, Any]:

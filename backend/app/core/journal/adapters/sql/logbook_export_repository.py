@@ -504,8 +504,11 @@ class SqlLogbookExportRepository(LogbookExportRepository):
             if abseiling and abseiling.get("template_id"):
                 entry.template_name = template_names.get(abseiling["template_id"])
 
-            if maintained := maintained_gear.get(row.id):
-                entry.gear_item_name = gear_item_names.get(maintained[0])
+            entry.gear_item_names = [
+                gear_item_names[gear_item_id]
+                for gear_item_id in maintained_gear.get(row.id, ())
+                if gear_item_id in gear_item_names
+            ]
 
             entry.album_shared_links = album_shared_links.get(row.id, [])
             entry.route_gpx_data = route_gpx_data.get(row.id, [])

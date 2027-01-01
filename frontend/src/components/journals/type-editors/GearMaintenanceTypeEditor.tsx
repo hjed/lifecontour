@@ -76,6 +76,16 @@ const MAINTENANCE_TYPES = [
   'configuration change',
 ] as const;
 
+/**
+ * This editor changes one gear item. Sending back the list it loaded would
+ * contradict that change, or gear added to the journal since.
+ */
+function withoutGearList(data: GearMaintenanceData): GearMaintenanceData {
+  const changes = { ...data };
+  delete changes.gear_item_ids;
+  return changes;
+}
+
 export function GearMaintenanceTypeEditor({
   journalId: _journalId,
   data,
@@ -108,7 +118,9 @@ export function GearMaintenanceTypeEditor({
     handleCancel,
   } = useTypeEditorState({
     initialData: data ?? DEFAULT_DATA,
-    onSave,
+    onSave:
+      onSave &&
+      ((saved: GearMaintenanceData) => onSave(withoutGearList(saved))),
     createMode,
     onChange,
   });

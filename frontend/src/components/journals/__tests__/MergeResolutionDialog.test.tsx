@@ -161,6 +161,38 @@ describe('MergeResolutionDialog', () => {
     expect(screen.getByText(/No conflicts detected/i)).toBeInTheDocument();
   });
 
+  it('asks about maintained gear once, by the field the merge accepts', () => {
+    const withMaintenance = (gearItemIds: string[]) => {
+      const journal = JSON.parse(JSON.stringify(mockTarget));
+      journal.attributes.type_data = {
+        gear_maintenance: {
+          gear_item_id: gearItemIds[0],
+          gear_item_ids: gearItemIds,
+        },
+      };
+      return journal;
+    };
+    const renderMerge = (sourceGear: string[]) => (
+      <MergeResolutionDialog
+        targetJournal={withMaintenance(['g1'])}
+        sourceJournal={withMaintenance(sourceGear)}
+        open={true}
+        isPending={false}
+        onOpenChange={mockOnOpenChange}
+        onResolve={mockOnResolve}
+        onCloseAutoFocus={jest.fn()}
+      />
+    );
+
+    const { unmount } = render(renderMerge(['g1']));
+    expect(screen.getByText(/No conflicts detected/i)).toBeInTheDocument();
+    unmount();
+
+    render(renderMerge(['g2']));
+    expect(screen.queryByText(/No conflicts detected/i)).toBeNull();
+    expect(screen.queryByText(/gear item ids/i)).toBeNull();
+  });
+
   describe('calendar conflicts', () => {
     const TARGET_CAL_ID = '11111111-1111-1111-1111-111111111111';
     const SOURCE_CAL_ID = '22222222-2222-2222-2222-222222222222';

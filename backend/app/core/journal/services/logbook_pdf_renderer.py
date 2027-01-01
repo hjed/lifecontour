@@ -704,10 +704,9 @@ class LogbookPdfRenderer:
             story.append(
                 Paragraph(f"Based on: {_safe_str(entry.template_name)}", label_style)
             )
-        if entry.gear_item_name:
-            story.append(
-                Paragraph(f"Gear Item: {_safe_str(entry.gear_item_name)}", label_style)
-            )
+        if entry.gear_item_names:
+            gear_names = ", ".join(_safe_str(name) for name in entry.gear_item_names)
+            story.append(Paragraph(f"Gear: {gear_names}", label_style))
 
         # Outdoor activity data
         if entry.outdoor_activity_data:

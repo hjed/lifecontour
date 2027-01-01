@@ -73,7 +73,7 @@ class LogbookEntryData:
 
     # Additional enriched data
     template_name: str | None = None
-    gear_item_name: str | None = None
+    gear_item_names: list[str] = field(default_factory=list)
 
     # Immich photo album public shared links, one per linked album, in the
     # order the link store returns them. Empty when the entry has no album.

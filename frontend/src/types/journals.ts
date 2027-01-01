@@ -348,6 +348,8 @@ export interface OutdoorTrainingData {
 
 export interface GearMaintenanceData {
   gear_item_id?: string | null;
+  /** Every gear item maintained, in order; `gear_item_id` is the first. */
+  gear_item_ids?: string[];
   maintenance_type?: string | null;
   activity_types?: string[] | null;
   retirement_reason?: string | null;

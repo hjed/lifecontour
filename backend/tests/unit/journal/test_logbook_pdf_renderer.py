@@ -178,7 +178,7 @@ def _make_entry_with_template_and_gear(entry_id: int) -> LogbookEntryData:
         entry_id, title="Gear Maintenance Log", types=["GEAR_MAINTENANCE"]
     )
     entry.template_name = "Claustral Canyon"
-    entry.gear_item_name = "10mm Static Rope"
+    entry.gear_item_names = ["10mm Static Rope", "Sit Harness"]
     entry.gear_maintenance_data = GearMaintenanceData(
         journal_id=entry_id,
         gear_item_ids=(uuid.UUID("00000000-0000-0000-0000-000000000001"),),
@@ -737,6 +737,17 @@ class TestLogbookPdfRenderer:
         assert "Based on:" in text
         assert "Claustral Canyon" in text
         assert "10mm Static Rope" in text
+
+    def test_every_maintained_gear_item_is_named(self) -> None:
+        data = LogbookExportData(
+            entries=[_make_entry_with_template_and_gear(1)],
+            yearly_summaries=[],
+            participant_index=[],
+        )
+
+        text = _extract_pdf_text(self._renderer().render(data))
+
+        assert "Gear: 10mm Static Rope, Sit Harness" in text
 
     def test_template_reference_rendered_for_abseiling_entry(self) -> None:
         """The 'Based on: <template>' reference renders for abseiling-derived types."""
