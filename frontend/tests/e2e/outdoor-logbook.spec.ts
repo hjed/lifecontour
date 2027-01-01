@@ -6,7 +6,9 @@
  * abseil templates done).
  */
 
-import { test, expect } from './fixtures';
+import type { Page } from '@playwright/test';
+import { test, expect, type TestJournal } from './fixtures';
+import { TestDataManager } from './data-management';
 import { ContactTestHelpers } from './utils/test-helpers';
 
 const LIST_API = '/api/journals/incomplete-outdoor-activities';
@@ -36,31 +38,39 @@ function startedNoon(): string {
   return noonOffsetDays(-3);
 }
 
+/**
+ * Make the review hold exactly one entry: a canyoning journal with no type
+ * attributes, no template and no participants, so it matches all three
+ * incompleteness rules.
+ */
+async function seedOnlyIncompleteCanyon(
+  page: Page,
+  testCleanup: (cleanupFn: () => Promise<void>) => void,
+  title: string
+): Promise<TestJournal> {
+  const dataManager = new TestDataManager(page);
+  testCleanup(() => dataManager.clearAllJournals());
+  await dataManager.clearAllJournals();
+  return dataManager.createJournal({
+    title,
+    content: 'A canyon trip missing its details',
+    event_date_range: { start: startedNoon(), end: startedNoon() },
+    types: ['canyoning'],
+  });
+}
+
 test.describe('Outdoor Logbook — incomplete activities review', () => {
   test('flags an incomplete canyoning journal with its reasons and links to the journal', async ({
     authenticatedPage,
     testCleanup,
   }) => {
     const page = authenticatedPage;
-    const dataManager = new (await import('./data-management')).TestDataManager(
-      page
-    );
     const contactTestHelpers = new ContactTestHelpers(page);
-
-    await dataManager.clearAllJournals();
-
-    // A canyoning journal with no type attributes, no template, and no
-    // participants matches all three incompleteness rules.
-    const journal = await dataManager.createJournal({
-      title: 'Incomplete Canyon Trip',
-      content: 'A canyon trip missing its details',
-      event_date_range: { start: startedNoon(), end: startedNoon() },
-      types: ['canyoning'],
-    });
-
-    testCleanup(async () => {
-      await dataManager.clearAllJournals();
-    });
+    const journal = await seedOnlyIncompleteCanyon(
+      page,
+      testCleanup,
+      'Incomplete Canyon Trip'
+    );
 
     await contactTestHelpers.navigateToAuthenticatedPage(
       '/journals/outdoor-logbook'
@@ -97,23 +107,12 @@ test.describe('Outdoor Logbook — incomplete activities review', () => {
     testCleanup,
   }) => {
     const page = authenticatedPage;
-    const dataManager = new (await import('./data-management')).TestDataManager(
-      page
-    );
     const contactTestHelpers = new ContactTestHelpers(page);
-
-    await dataManager.clearAllJournals();
-
-    const journal = await dataManager.createJournal({
-      title: 'Steady Canyon',
-      content: 'A canyon trip whose link must not move under the pointer',
-      event_date_range: { start: startedNoon(), end: startedNoon() },
-      types: ['canyoning'],
-    });
-
-    testCleanup(async () => {
-      await dataManager.clearAllJournals();
-    });
+    const journal = await seedOnlyIncompleteCanyon(
+      page,
+      testCleanup,
+      'Steady Canyon'
+    );
 
     let releaseDashboard = (): void => {};
     const dashboardReleased = new Promise<void>(resolve => {
@@ -149,23 +148,12 @@ test.describe('Outdoor Logbook — incomplete activities review', () => {
     testCleanup,
   }) => {
     const page = authenticatedPage;
-    const dataManager = new (await import('./data-management')).TestDataManager(
-      page
-    );
     const contactTestHelpers = new ContactTestHelpers(page);
-
-    await dataManager.clearAllJournals();
-
-    const journal = await dataManager.createJournal({
-      title: 'Genuinely Solo Canyon',
-      content: 'A solo canyon trip that is fine as-is',
-      event_date_range: { start: startedNoon(), end: startedNoon() },
-      types: ['canyoning'],
-    });
-
-    testCleanup(async () => {
-      await dataManager.clearAllJournals();
-    });
+    const journal = await seedOnlyIncompleteCanyon(
+      page,
+      testCleanup,
+      'Genuinely Solo Canyon'
+    );
 
     await contactTestHelpers.navigateToAuthenticatedPage(
       '/journals/outdoor-logbook'
