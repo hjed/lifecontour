@@ -560,6 +560,16 @@ class TestTheUserChangesTheCopy:
         await weekly.restore(0)
         assert await weekly.rows() == [Row(OPEN, 0, False), Row(OPEN, 3, True)]
 
+    async def test_a_copy_moved_onto_the_cancelled_event_stays_beside_its_task(
+        self, weekly: Routine
+    ) -> None:
+        await weekly.cancel(0)
+        await self._redate(weekly, 1, 0)
+
+        await weekly.restore(0)
+
+        assert await weekly.rows() == [Row(OPEN, 0, False), Row(OPEN, 0, True)]
+
     async def test_a_redated_copy_is_cancelled_with_its_new_event(
         self, weekly: Routine
     ) -> None:

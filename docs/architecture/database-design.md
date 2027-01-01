@@ -1033,10 +1033,11 @@ month and year steps need the domain's
 - **A copy is never older than its original's close.** `insert_recurring_copy` stamps `created_at`
   with the later of `now()` and the original's `closed_at`. `now()` is when the transaction began, so
   a sync begun just before a cancellation would otherwise make a copy that did not count as one.
-- **Two rare deadlocks are accepted**, where the caller already holds something later in that order:
+- **A few rare deadlocks are accepted**, where the caller already holds something later in that order:
   a journal joining a series from Google (holding the recurrence key and the journal) against a merge
-  of that series; and a series merge, which settles while holding its tasks, against a delete of one of
-  its journals. PostgreSQL aborts one side whole; the stream redelivers, or the user retries.
+  of that series; a series merge, or the sync's split fold, which settles while holding its tasks,
+  against a delete of one of its journals; and a series merge, which holds the lists its confirmed
+  pairs moved while it compares tasks, against an edit of a task on one of those lists. PostgreSQL aborts one side whole; the stream redelivers, or the user retries.
 - The downgrade refuses while any task recurs or records its original.
 
 Migration `0152` adds `stopped_series_name` (`varchar(500)`, as `journal_series.name`): the series a

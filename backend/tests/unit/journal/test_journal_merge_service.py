@@ -1312,6 +1312,9 @@ class TestTaskLinkRepointing:
         journal first — and ``save(target)`` locks the target. So the re-point
         has to come before every journal write, not merely before the delete,
         and this asserts the stronger order.
+
+        The lists come after settling, the merge's last task lock, and before
+        the delete clears their association.
         """
         self._arrange(mock_journal_repo)
         order: list[str] = []
@@ -1326,12 +1329,20 @@ class TestTaskLinkRepointing:
         mock_task_merge_service.repoint_list_associations.side_effect = record(
             "repoint_lists"
         )
+        watch = mock_task_merge_service.watch_events.return_value
+        watch.settle_merge.side_effect = record("settle")
         mock_journal_repo.save.side_effect = record("save_target")
         mock_journal_repo.delete.side_effect = record("delete_source")
 
         await merge_service.merge_journals(1, 2, mock_transaction)
 
-        assert order == ["repoint", "repoint_lists", "save_target", "delete_source"]
+        assert order == [
+            "repoint",
+            "save_target",
+            "settle",
+            "repoint_lists",
+            "delete_source",
+        ]
 
     @pytest.mark.asyncio
     async def test_merge_touches_nothing_else_on_a_task(

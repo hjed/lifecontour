@@ -1125,7 +1125,7 @@ class DuplicateRoutines:
     """What removing a merged series' duplicate routines did, each in id order."""
 
     deleted: list[OwnedTask]
-    no_longer_waiting: list[OwnedTask]
+    no_longer_recurring: list[OwnedTask]
 
 
 class TaskRecurrenceRepository(ABC):
@@ -1162,8 +1162,9 @@ class TaskRecurrenceRepository(ABC):
         survivor's own is deleted: same owner, list, text, due date, flag,
         icon, contacts and journals (creating, due and linked). So is its
         untouched copy, if the merge reopened it as a one-off. A waiting one
-        that is identical to a waiting task, or whose copy is deleted here,
-        stays cancelled and stops recurring, so its copy is not made again.
+        that is identical to a waiting task stays cancelled and stops recurring.
+        So does a closed task whose copy is deleted here, waiting or done: its
+        copy is not made again, and reopened it is a one-off.
         """
 
 

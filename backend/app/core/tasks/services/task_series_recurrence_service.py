@@ -107,7 +107,7 @@ class TaskSeriesRecurrenceService:
                 )
             )
         await self._announce(
-            duplicates.no_longer_waiting,
+            duplicates.no_longer_recurring,
             survivor,
             None,
             transaction,

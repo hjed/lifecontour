@@ -336,18 +336,6 @@ class JournalMergeService:
             source=source,
             changed_by=changed_by,
         )
-        # The lists associated with the absorbed journal follow the survivor,
-        # under the journal locks the re-point above has just taken and after
-        # its task locks — journals, tasks, lists, as a journal delete takes
-        # them. Both journals are this owner's, checked above.
-        await self.task_merge_service.repoint_list_associations(
-            source_journal_id=source_id,
-            target_journal_id=target_id,
-            user_id=target.user_id,
-            transaction=transaction,
-            source=source,
-            changed_by=changed_by,
-        )
 
         # What the source was imported from, read before anything moves: the
         # moves below drop whatever link the target cannot take over, and the
@@ -424,7 +412,24 @@ class JournalMergeService:
             target_id, source_id, target.user_id, transaction
         )
 
-        # 11. Publish Events & Cleanup Source
+        # 11. Settle the recurring tasks of both events, now that the survivor
+        # has its final state.
+        await event_watch.settle_merge(target_id)
+
+        # 12. The lists associated with the absorbed journal follow the survivor.
+        # After every task lock the merge takes, and before the journal goes:
+        # journals, tasks, lists, as a journal delete takes them. Both journals
+        # are this owner's, checked above.
+        await self.task_merge_service.repoint_list_associations(
+            source_journal_id=source_id,
+            target_journal_id=target_id,
+            user_id=target.user_id,
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
+        )
+
+        # 13. Publish Events & Cleanup Source
         await self._publish_events_and_cleanup(
             target_id,
             source_id,
@@ -434,9 +439,6 @@ class JournalMergeService:
             provenance=source,
             changed_by=changed_by,
         )
-
-        # 12. Cancel or reopen recurring tasks if a cancelled event was merged
-        await event_watch.settle_merge(target_id)
 
         logger.info(
             "Journals merged successfully", target_id=target_id, source_id=source_id

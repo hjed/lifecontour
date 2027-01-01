@@ -170,7 +170,8 @@ class TaskJournalMergeService:
         move too, since an archived list keeps its association.
 
         **Called after** :meth:`repoint_journal_links`, which locks both
-        journals and then the tasks, so the lists are taken last — the order a
+        journals and then the tasks, and after the watch is settled, which locks
+        the series' tasks, so the lists are taken last — the order a
         journal delete takes them in, with the same remaining window against a
         move or a removal that ``TaskJournalDeletionService.unassociate_lists``
         describes.
