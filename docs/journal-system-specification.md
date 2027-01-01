@@ -336,6 +336,14 @@ The recurrence is locked for the rest of the transaction before it is read,
 so cancellations of adjacent occurrences processed at once are planned one
 after the other rather than each reading the other as still live.
 
+An open task that recurs in the series and is due in a cancelled occurrence is
+cancelled with it, and its copy goes to the next live one (see
+[When a recurring task's event is cancelled](architecture/domain-architecture.md#when-a-recurring-tasks-event-is-cancelled)).
+A deleted series is marked cancelled as a whole first, so no copy is made in an
+occurrence about to go. The tasks change **before** the tidy, so the copy has
+already left a continuation and does not keep it. With no live occurrence left
+the task waits, and carries on if one is restored or a new one joins the series.
+
 Known limits: history is projected asynchronously, so an edit made seconds
 before a cancellation can be missed, and protection is checked when the
 cancellation arrives rather than again later.
@@ -369,7 +377,10 @@ sends the new one as an update of the old journal carrying
   recurrence lock the cancellations take.
 
 Adoption is an update, so it requests no duplicate detection. If the journal
-was deleted in the meantime, the instance is created instead.
+was deleted in the meantime, the instance is created instead. Either way a task
+recurring in the series carries on in the new recurrence: it stays on an adopted
+journal, reopens with one that had been cancelled, and otherwise has its copy
+made when the first new instance joins.
 
 When the halves arrive in **different** syncs the worker cannot pair them: the
 cancellations land first and the keep-next rule leaves the old recurrence's

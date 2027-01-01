@@ -746,6 +746,7 @@ class JournalProvider(Provider):
         journal_repo: JournalRepository,
         date_resolver: JournalDateResolver,
         task_series_recurrence: TaskSeriesRecurrenceService,
+        task_event_cancellation: TaskEventCancellationService,
     ) -> JournalSeriesService:
         """Provide a JournalSeriesService instance."""
         return JournalSeriesService(
@@ -753,6 +754,7 @@ class JournalProvider(Provider):
             journal_repo=journal_repo,
             date_resolver=date_resolver,
             task_series_recurrence=task_series_recurrence,
+            task_event_cancellation=task_event_cancellation,
         )
 
     @provide(scope=Scope.REQUEST)

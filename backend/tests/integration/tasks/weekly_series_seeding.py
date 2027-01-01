@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 from uuid import UUID
 
+from core_shared.models.history import Provenance
 from core_shared.models.journals import EventState
 from core_shared.models.tasks import SeriesRecurrence, Task, TaskStatus
 from sqlalchemy import text
@@ -16,10 +17,12 @@ from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from tests.integration.series_merge_seeding import seed_member
 from tests.integration.tasks.task_seeding import (
     USER_ID,
+    cancellation_service_on,
     committed_task_list,
     create_list_task,
     mark_journal_as_event,
     seed_series,
+    seed_task_list_id,
 )
 
 FIRST_WEEK = datetime(2026, 8, 1, 9, 0, tzinfo=UTC)
@@ -63,6 +66,26 @@ async def seed_weekly(
         user_id=user_id,
     )
     return Weekly(list_id, series_id, journals, task_id)
+
+
+async def seed_waiting_weekly(conn: AsyncConnection) -> Weekly:
+    """One cancelled event whose task waits, and a journal not yet in the series."""
+    weekly = await seed_weekly(conn, await seed_task_list_id(conn), weeks=[FIRST_WEEK])
+    service = cancellation_service_on(conn)
+    watch = await service.watch(
+        weekly.journals,
+        user_id=USER_ID,
+        transaction=conn,
+        source=Provenance.GOOGLE_CALENDAR,
+        changed_by="google",
+    )
+    await set_event_state(conn, weekly.journals[0], EventState.CANCELLED)
+    await watch.settle()
+    elsewhere = await seed_series(conn, name="Elsewhere")
+    weekly.journals.append(
+        await seed_member(conn, elsewhere, title="Weekly review", start=WEEKS[1])
+    )
+    return weekly
 
 
 @asynccontextmanager

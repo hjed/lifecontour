@@ -1592,8 +1592,8 @@ class JournalSeriesRepository(ABC):
         pass
 
     @abstractmethod
-    async def add_member(self, series_id: UUID, journal_id: int) -> None:
-        """Add a journal to a series (no-op if already a member)."""
+    async def add_member(self, series_id: UUID, journal_id: int) -> bool:
+        """Add a journal to a series; ``False`` if it was a member already."""
         pass
 
     @abstractmethod

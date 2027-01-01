@@ -62,6 +62,7 @@ from app.core.tasks.models.task_list_events import TASK_LIST_EVENT_TYPES
 from app.core.tasks.services.recurring_task_copier import RecurringTaskCopier
 from app.core.tasks.services.task_event_cancellation_service import (
     TaskEventCancellationService,
+    task_event_cancellation_on,
 )
 from app.core.tasks.services.task_service import TaskService
 from app.infrastructure.di.contacts import ContactProvider
@@ -707,15 +708,7 @@ def cancellation_service_on(
     connection: AsyncConnection,
 ) -> TaskEventCancellationService:
     """A ``TaskEventCancellationService`` over real adapters on ``connection``."""
-    return TaskEventCancellationService(
-        waiting_repo=SqlWaitingTaskRepository(connection),
-        task_repo=SqlTaskRepository(connection),
-        task_list_repo=SqlTaskListRepository(connection),
-        journal_repo=SqlJournalRepository(connection),
-        series_repo=SqlJournalSeriesRepository(connection),
-        recurring_copier=recurring_copier_on(connection),
-        event_publisher=OutboxEventPublisher(connection),
-    )
+    return task_event_cancellation_on(connection, OutboxEventPublisher(connection))
 
 
 def service_on(

@@ -46,6 +46,9 @@ from app.core.tasks.adapters.sql.task_recurrence_repository import (
     SqlTaskRecurrenceRepository,
 )
 from app.core.tasks.models.repositories import TaskAnchorRepository, TaskListRepository
+from app.core.tasks.services.task_event_cancellation_service import (
+    task_event_cancellation_on,
+)
 from app.core.tasks.services.task_journal_deletion_service import (
     TaskJournalDeletionService,
 )
@@ -119,6 +122,9 @@ def build_journal_series_service(connection: AsyncConnection) -> JournalSeriesSe
         task_series_recurrence=TaskSeriesRecurrenceService(
             task_recurrence_repo=SqlTaskRecurrenceRepository(connection),
             event_publisher=OutboxEventPublisher(connection),
+        ),
+        task_event_cancellation=task_event_cancellation_on(
+            connection, OutboxEventPublisher(connection)
         ),
     )
 

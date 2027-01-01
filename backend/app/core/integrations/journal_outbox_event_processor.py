@@ -119,6 +119,10 @@ from app.core.journal.adapters.sql.review_item_repository import (
 from app.core.journal.adapters.sql.route_repository import SqlRouteRepository
 from app.core.journal.services.journal_service import JournalService
 from app.core.journal.services.series_absorber import series_absorber_on
+from app.core.tasks.services.task_event_cancellation_service import (
+    EventWatch,
+    task_event_cancellation_on,
+)
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 from app.infrastructure.unit_of_work import savepoint
 
@@ -384,6 +388,9 @@ class JournalOutboxEventProcessor:
         )
         self.series_repo = SqlJournalSeriesRepository(connection)
         self.series_absorber = series_absorber_on(
+            connection, OutboxEventPublisher(connection)
+        )
+        self.task_event_cancellation = task_event_cancellation_on(
             connection, OutboxEventPublisher(connection)
         )
         self.split_adopter = SplitAdopter(
@@ -663,6 +670,7 @@ class JournalOutboxEventProcessor:
             recurring_event_id=payload.recurring_event_id,
             series_recurring_event_id=payload.series_recurring_event_id,
             series_name=created_journal.title,
+            integration_source=payload.integration_source,
         )
 
         # Sync contact relationships (e.g. invitees)
@@ -903,6 +911,7 @@ class JournalOutboxEventProcessor:
                     recurring_event_id=payload.recurring_event_id,
                     series_recurring_event_id=payload.series_recurring_event_id,
                     series_name=existing_journal.title,
+                    integration_source=payload.integration_source,
                 )
                 logger.info(
                     "Backfilled recurring id on unchanged event",
@@ -1039,6 +1048,16 @@ class JournalOutboxEventProcessor:
         # concurrent edit, and it keeps a no-op sync off the journal's lock,
         # which would otherwise be taken ahead of the series locks below - the
         # opposite order to a split adoption.
+        watch = None
+        if (
+            existing_calendar_info is not None
+            and existing_calendar_info.event_state == EventState.CANCELLED.value
+        ):
+            watch = await self._watch_events(
+                [existing_journal_id],
+                user_id=existing_journal.user_id,
+                integration_source=payload.integration_source,
+            )
         saved_journal = existing_journal
         fields_changed = False
         # Against a base, which fields are protected depends on the calendar
@@ -1093,6 +1112,8 @@ class JournalOutboxEventProcessor:
             )
         ):
             await self._save_calendar_info(saved_journal.id, calendar_info_data)
+        if watch is not None:
+            await watch.settle()
 
         # Update external event link ETag (and backfill the recurring id)
         await self._update_external_event_link_etag(
@@ -1128,6 +1149,7 @@ class JournalOutboxEventProcessor:
             recurring_event_id=payload.recurring_event_id,
             series_recurring_event_id=payload.series_recurring_event_id,
             series_name=saved_journal.title,
+            integration_source=payload.integration_source,
         )
 
         # Sync contact relationships (e.g. invitees)
@@ -1604,10 +1626,23 @@ class JournalOutboxEventProcessor:
                 "journal_id": existing_journal_id,
             }
 
+        journal = await self._find_journal_by_id(existing_journal_id)
+        watch = (
+            None
+            if journal is None
+            else await self._watch_events(
+                [existing_journal_id],
+                user_id=journal.user_id,
+                integration_source=payload.integration_source,
+            )
+        )
         await self._mark_journal_cancelled(
             journal_id=existing_journal_id,
             calendar_id=UUID(calendar_id),
         )
+        if watch is not None:
+            # Before the tidier, which keeps a journal that a task is due in.
+            await watch.settle()
 
         if linked is not None and recurring_event_id:
             outcome = await self.recurrence_tidier.tidy(
@@ -1671,16 +1706,29 @@ class JournalOutboxEventProcessor:
             recurring_event_id=payload.recurring_event_id,
         )
 
+        # Already happened — mirrors the worker's past-event skip.
+        # Falls back to the start when the end date is missing.
+        to_cancel = [
+            linked
+            for linked in linked_journals
+            if (end := linked.event_date_range_end or linked.event_date_range_start)
+            is None
+            or end >= now - _SERIES_DELETION_BUFFER
+        ]
+        skipped_past = len(linked_journals) - len(to_cancel)
+        watch = (
+            await self._watch_events(
+                [linked.journal_id for linked in to_cancel],
+                user_id=to_cancel[0].user_id,
+                integration_source=payload.integration_source,
+            )
+            if to_cancel
+            else None
+        )
+
         cancelled = 0
-        skipped_past = 0
         errors = 0
-        for linked in linked_journals:
-            # Already happened — mirrors the worker's past-event skip.
-            # Falls back to the start when the end date is missing.
-            range_end = linked.event_date_range_end or linked.event_date_range_start
-            if range_end is not None and range_end < now - _SERIES_DELETION_BUFFER:
-                skipped_past += 1
-                continue
+        for linked in to_cancel:
             try:
                 async with savepoint(self.connection):
                     await self._mark_journal_cancelled(
@@ -1695,6 +1743,12 @@ class JournalOutboxEventProcessor:
                     journal_id=linked.journal_id,
                     recurring_event_id=payload.recurring_event_id,
                 )
+
+        # Once, after every journal is marked, so no copy is made in one that is
+        # about to be cancelled; and before the tidier, which keeps a journal
+        # that a task is due in.
+        if watch is not None:
+            await watch.settle()
 
         outcome = await self.recurrence_tidier.tidy(
             calendar_id=calendar_id,
@@ -1922,6 +1976,18 @@ class JournalOutboxEventProcessor:
         # is regenerated — and this write publishes nothing.
         await self._invalidate_summary_for_journal(journal_id)
 
+    async def _watch_events(
+        self, journal_ids: list[int], *, user_id: str, integration_source: str | None
+    ) -> EventWatch:
+        """Watch events this sync may cancel or restore, for the tasks due there."""
+        return await self.task_event_cancellation.watch(
+            journal_ids,
+            user_id=user_id,
+            transaction=self.connection,
+            source=_provenance_for_source(integration_source),
+            changed_by=integration_source or "system",
+        )
+
     async def _has_live_links(self, journal_id: int) -> bool:
         """Whether any calendar still holds this event.
 
@@ -1969,6 +2035,7 @@ class JournalOutboxEventProcessor:
         recurring_event_id: str | None,
         series_recurring_event_id: str | None,
         series_name: str,
+        integration_source: str | None,
     ) -> None:
         """Link a synced recurring instance into its journal series.
 
@@ -1993,6 +2060,9 @@ class JournalOutboxEventProcessor:
         one weekly meeting, both listing the same journals. Same rule as the
         calendar assignment itself: the calendar the journal is displayed in
         owns it, and the others contribute a link and nothing more.
+
+        A journal that is new to the series settles the tasks waiting there for
+        a live one.
         """
         series_key = series_recurring_event_id or recurring_event_id
         if not series_key:
@@ -2013,8 +2083,16 @@ class JournalOutboxEventProcessor:
                 recurring_event_id if recurring_event_id != series_key else None
             ),
         )
-        if series.id is not None:
-            await self.series_repo.add_member(series.id, journal_id)
+        if series.id is not None and await self.series_repo.add_member(
+            series.id, journal_id
+        ):
+            await self.task_event_cancellation.settle(
+                [series.id],
+                user_id=user_id,
+                transaction=self.connection,
+                source=_provenance_for_source(integration_source),
+                changed_by=integration_source or "system",
+            )
 
     # ── Helper methods ──────────────────────────────────────────────────
 
@@ -2895,13 +2973,14 @@ class JournalOutboxEventProcessor:
         """Find calendar info for a journal by its ID.
 
         Returns the raw row or None if no calendar info exists. Used to
-        check private_description during inbound sync, and for the values a
-        merge against the synced base compares.
+        check private_description during inbound sync, for the values a merge
+        against the synced base compares, and for whether the event was
+        cancelled until now.
         """
         result = await self.connection.execute(
             text("""
                 SELECT private_description, calendar_id, is_all_day,
-                       start_time, end_time, timezone, location
+                       start_time, end_time, timezone, location, event_state
                 FROM journal_calendar_info
                 WHERE journal_id = :journal_id
             """),

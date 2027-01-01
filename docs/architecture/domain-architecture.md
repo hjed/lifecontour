@@ -1470,6 +1470,14 @@ looks the next journal up again once the tasks are held.
 it, so a write that leaves the state alone touches no task. `JournalWriteService` puts one around every
 write that can reach the EVENT row: an event edit, adding or removing the type, and a replace-all of
 types. A replace-all that keeps EVENT rebuilds the event without its state, which un-cancels it.
+`JournalOutboxEventProcessor` does the same for calendar sync, through `task_event_cancellation_on`:
+around a cancellation, around a whole series' (every journal marked, then settled once) and around an
+update of a cancelled event. It also settles when `add_member` reports a journal new to the series,
+which is how a waiting task finds a live event added later. `JournalSeriesService` does the same when
+the user adds a journal to a series.
+
+A join settles while holding the recurrence key and the new journal, so it can deadlock with a merge
+of the same series. PostgreSQL aborts one side whole; the stream redelivers, or the user retries.
 
 ### A list's tasks
 

@@ -265,12 +265,18 @@ async def add_journal_to_series(
     connection: FromDishka[AsyncConnection],
     user: FromDishka[SessionUser],
 ) -> None:
-    """Add a journal to a series (idempotent)."""
+    """Add a journal to a series (idempotent).
+
+    A recurring task whose event was cancelled with no later one to move to may
+    get its next copy in this journal.
+    """
     await series_service.add_journal_to_series(
         series_id=parse_series_id(relationship_request.data.id),
         journal_id=journal_id,
         user_id=user.id,
         transaction=connection,
+        source=Provenance.UI,
+        changed_by="ui",
     )
 
 

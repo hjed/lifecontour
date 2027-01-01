@@ -20,6 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.core.journal.models.journal_series import JournalSeries, ListedSeries
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.journal.services.journal_series_service import JournalSeriesService
+from app.core.tasks.services.task_event_cancellation_service import (
+    TaskEventCancellationService,
+)
 from app.core.tasks.services.task_series_recurrence_service import (
     TaskSeriesRecurrenceService,
 )
@@ -83,17 +86,24 @@ def task_series_recurrence() -> AsyncMock:
 
 
 @pytest.fixture
+def task_event_cancellation() -> AsyncMock:
+    return AsyncMock(spec=TaskEventCancellationService)
+
+
+@pytest.fixture
 def service(
     series_repo: AsyncMock,
     journal_repo: AsyncMock,
     user_settings_repo: AsyncMock,
     task_series_recurrence: AsyncMock,
+    task_event_cancellation: AsyncMock,
 ) -> JournalSeriesService:
     return JournalSeriesService(
         series_repo=series_repo,
         journal_repo=journal_repo,
         date_resolver=JournalDateResolver(user_settings_repo=user_settings_repo),
         task_series_recurrence=task_series_recurrence,
+        task_event_cancellation=task_event_cancellation,
     )
 
 
@@ -263,6 +273,29 @@ class TestAddJournalToSeries:
         )
 
         series_repo.add_member.assert_awaited_once_with(series.id, 42)
+
+    @pytest.mark.parametrize("is_new_member", [True, False])
+    async def test_settles_waiting_tasks_only_for_a_new_member(
+        self,
+        service: JournalSeriesService,
+        series_repo: AsyncMock,
+        journal_repo: AsyncMock,
+        task_event_cancellation: AsyncMock,
+        is_new_member: bool,
+    ) -> None:
+        series = _make_series()
+        series_repo.find_by_id.return_value = series
+        series_repo.add_member.return_value = is_new_member
+        journal_repo.find_by_id.return_value = _make_journal(journal_id=42)
+
+        await service.add_journal_to_series(
+            series_id=_series_uuid(series),
+            journal_id=42,
+            user_id=USER_ID,
+            transaction=NO_TRANSACTION,
+        )
+
+        assert task_event_cancellation.settle.await_count == int(is_new_member)
 
     async def test_unknown_series_raises_not_found(
         self,

@@ -1,0 +1,344 @@
+"""What calendar sync does to a task recurring in the series it is changing."""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+import pytest_asyncio
+from core_shared.models.history import Provenance
+from core_shared.models.tasks import SeriesRecurrence, TaskStatus
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from app.core.integrations.journal_outbox_event_processor import (
+    JournalOutboxEventProcessor,
+)
+from app.core.journal.adapters.sql.journal_series_repository import (
+    SqlJournalSeriesRepository,
+)
+from tests.integration.core.integrations.journal_sync_seeding import (
+    MASTER_ID,
+    USER_ID,
+    build_processor,
+    create_calendar,
+    journal_exists,
+    series_cancelled_event,
+    sync_event,
+)
+from tests.integration.tasks.task_seeding import (
+    create_list_task,
+    seed_task_list_id,
+    task_events,
+)
+from tests.integration.tasks.weekly_series_seeding import Row, Weekly, routine
+
+pytestmark = pytest.mark.integration
+
+OPEN = TaskStatus.NOT_DONE
+CANCELLED = TaskStatus.CANCELLED
+
+SPLIT_ID = f"{MASTER_ID}_R20270101T090000"
+UNRELATED_ID = "9p7kac2r5m992mshlenq0j10pf"
+
+
+@dataclass(frozen=True)
+class SyncedRoutine:
+    """A synced weekly event and the task recurring in its series."""
+
+    conn: AsyncConnection
+    processor: JournalOutboxEventProcessor
+    calendar_id: str
+    starts: list[datetime]
+    weekly: Weekly
+
+    async def rows(self) -> list[Row]:
+        return await routine(self.conn, self.weekly)
+
+    async def surviving_weeks(self) -> set[int]:
+        return {
+            week
+            for week, journal_id in enumerate(self.weekly.journals)
+            if await journal_exists(self.conn, journal_id)
+        }
+
+    async def cancel(self, *weeks: int) -> None:
+        for week in weeks:
+            await self.processor.process_event(
+                sync_event(
+                    "journal_event.cancelled",
+                    calendar_id=self.calendar_id,
+                    external_event_id=f"{MASTER_ID}_week{week}",
+                    existing_journal_id=self.weekly.journals[week],
+                    recurring_event_id=MASTER_ID,
+                )
+            )
+
+    async def restore(self, week: int) -> None:
+        await self.processor.process_event(
+            sync_event(
+                "journal_event.updated",
+                calendar_id=self.calendar_id,
+                external_event_id=f"{MASTER_ID}_week{week}",
+                title="Pilates",
+                start=self.starts[week],
+                etag='"etag-restored"',
+                existing_journal_id=self.weekly.journals[week],
+                recurring_event_id=MASTER_ID,
+                series_recurring_event_id=MASTER_ID,
+            )
+        )
+
+    async def create(
+        self,
+        start: datetime,
+        *,
+        recurring_event_id: str = MASTER_ID,
+        series_recurring_event_id: str = MASTER_ID,
+    ) -> None:
+        """Sync a new instance, which becomes the next week number if it is new."""
+        await self._add(
+            sync_event(
+                "journal_event.created",
+                calendar_id=self.calendar_id,
+                external_event_id=f"{recurring_event_id}_{start:%Y%m%d}",
+                title="Pilates",
+                start=start,
+                recurring_event_id=recurring_event_id,
+                series_recurring_event_id=series_recurring_event_id,
+            )
+        )
+
+    async def adopt(self, week: int) -> None:
+        """The worker's update pairing an old instance with its unrelated new id."""
+        start = self.starts[week] + timedelta(minutes=10)
+        await self._add(
+            sync_event(
+                "journal_event.updated",
+                calendar_id=self.calendar_id,
+                external_event_id=f"{UNRELATED_ID}_{start:%Y%m%d}",
+                title="Pilates",
+                start=start,
+                etag='"etag-new"',
+                existing_journal_id=self.weekly.journals[week],
+                recurring_event_id=UNRELATED_ID,
+                series_recurring_event_id=UNRELATED_ID,
+                split_adopted_from=MASTER_ID,
+            )
+        )
+
+    async def _add(self, event: Any) -> None:
+        result = await self.processor.process_event(event)
+        if result["journal_id"] not in self.weekly.journals:
+            self.weekly.journals.append(result["journal_id"])
+
+
+async def _sync_routine(conn: AsyncConnection, *, due_week: int) -> SyncedRoutine:
+    """Four weekly events synced from a calendar, the task due in one of them."""
+    calendar_id = await create_calendar(conn)
+    processor = build_processor(conn)
+    first = datetime.now(UTC).replace(hour=9, minute=0, second=0, microsecond=0)
+    starts = [first + timedelta(weeks=week) for week in range(1, 5)]
+    journals: list[int] = []
+    for week, start in enumerate(starts):
+        created = await processor.process_event(
+            sync_event(
+                "journal_event.created",
+                calendar_id=calendar_id,
+                external_event_id=f"{MASTER_ID}_week{week}",
+                title="Pilates",
+                start=start,
+                recurring_event_id=MASTER_ID,
+                series_recurring_event_id=MASTER_ID,
+            )
+        )
+        journals.append(created["journal_id"])
+    [series] = await SqlJournalSeriesRepository(conn).find_all(USER_ID)
+    assert series.id is not None
+    list_id = await seed_task_list_id(conn, user_id=USER_ID)
+    task_id = await create_list_task(
+        conn,
+        task_list_id=list_id,
+        due_journal_id=journals[due_week],
+        recurrence=SeriesRecurrence(series_id=series.id),
+        user_id=USER_ID,
+    )
+    return SyncedRoutine(
+        conn,
+        processor,
+        calendar_id,
+        starts,
+        Weekly(list_id, series.id, journals, task_id),
+    )
+
+
+@pytest_asyncio.fixture
+async def synced(async_connection: AsyncConnection) -> SyncedRoutine:
+    """The task is due in the first of the four weeks."""
+    return await _sync_routine(async_connection, due_week=0)
+
+
+@pytest_asyncio.fixture
+async def synced_second(async_connection: AsyncConnection) -> SyncedRoutine:
+    """The task is due in the second of the four weeks."""
+    return await _sync_routine(async_connection, due_week=1)
+
+
+class TestOneEventIsCancelled:
+    async def test_its_task_moves_on_to_the_next_week(
+        self, synced: SyncedRoutine
+    ) -> None:
+        await synced.cancel(0)
+
+        assert await synced.rows() == [Row(CANCELLED, 0, True), Row(OPEN, 1, True)]
+        events = await task_events(synced.conn)
+        assert len(events) == 2
+        for event in events:
+            assert event.payload["source"] == Provenance.GOOGLE_CALENDAR.value
+            assert event.payload["changed_by"] == "google"
+
+    async def test_restoring_it_reopens_the_task(self, synced: SyncedRoutine) -> None:
+        await synced.cancel(0)
+        await synced.restore(0)
+
+        assert await synced.rows() == [Row(OPEN, 0, False), Row(OPEN, 1, True)]
+
+    async def test_a_redelivery_leaves_a_reopened_task_open(
+        self, synced: SyncedRoutine
+    ) -> None:
+        await synced.cancel(0)
+        await synced.conn.execute(
+            text(
+                "UPDATE tasks SET status = 'not_done', closed_at = NULL WHERE id = :id"
+            ),
+            {"id": synced.weekly.task_id},
+        )
+        reopened = await synced.rows()
+
+        await synced.cancel(0)
+
+        assert await synced.rows() == reopened
+        assert reopened[0] == Row(OPEN, 0, True)
+
+    async def test_one_still_live_in_another_calendar_keeps_its_task(
+        self, synced: SyncedRoutine
+    ) -> None:
+        await synced.conn.execute(
+            text(
+                """
+                INSERT INTO journal_external_event_links
+                    (journal_id, calendar_id, external_event_id,
+                     sync_capability, sync_status)
+                VALUES (:journal_id, :calendar_id, 'other-event',
+                        'bidirectional', 'synced')
+                """
+            ),
+            {
+                "journal_id": synced.weekly.journals[0],
+                "calendar_id": await create_calendar(
+                    synced.conn, name="Another calendar"
+                ),
+            },
+        )
+
+        await synced.cancel(0)
+
+        assert await synced.rows() == [Row(OPEN, 0, True)]
+
+
+class TestTheRecurrenceEnds:
+    async def test_deleting_it_leaves_the_task_cancelled_on_its_journal(
+        self, synced: SyncedRoutine
+    ) -> None:
+        await synced.processor.process_event(series_cancelled_event(synced.calendar_id))
+
+        assert await synced.rows() == [Row(CANCELLED, 0, True)]
+        assert await synced.surviving_weeks() == {0}
+
+    @pytest.mark.parametrize("order", [(1, 2, 3), (3, 2, 1), (2, 3, 1), (1, 3, 2)])
+    async def test_shortening_it_leaves_nothing_open_and_no_extra_journal(
+        self, synced_second: SyncedRoutine, order: tuple[int, ...]
+    ) -> None:
+        await synced_second.cancel(*order)
+
+        assert set(await synced_second.rows()) == {Row(CANCELLED, 1, True)}
+        assert await synced_second.surviving_weeks() == {0, 1}
+
+    async def test_an_event_added_later_takes_the_routine_up_again(
+        self, synced: SyncedRoutine
+    ) -> None:
+        await synced.processor.process_event(series_cancelled_event(synced.calendar_id))
+
+        await synced.create(synced.starts[3] + timedelta(weeks=1))
+
+        assert await synced.rows() == [Row(CANCELLED, 0, True), Row(OPEN, 4, True)]
+
+
+class TestTheRecurrenceSplits:
+    """The routine carries on in the new version, with one open recurring task."""
+
+    async def test_paired_in_one_sync_the_task_stays_on_its_journal(
+        self, synced_second: SyncedRoutine
+    ) -> None:
+        for week in (1, 2, 3):
+            await synced_second.adopt(week)
+
+        assert await synced_second.rows() == [Row(OPEN, 1, True)]
+
+    async def test_on_the_same_day_in_a_later_sync_the_task_reopens(
+        self, synced_second: SyncedRoutine
+    ) -> None:
+        await synced_second.cancel(1, 2, 3)
+
+        await synced_second.create(
+            synced_second.starts[1] + timedelta(minutes=10),
+            recurring_event_id=UNRELATED_ID,
+            series_recurring_event_id=UNRELATED_ID,
+        )
+
+        rows = await synced_second.rows()
+        assert [row for row in rows if row.status is OPEN] == [Row(OPEN, 1, True)]
+        assert [row.recurs for row in rows].count(True) == 1
+
+    @pytest.mark.parametrize("cancel_first", [True, False])
+    async def test_moved_to_another_day_the_task_carries_on_there(
+        self, synced_second: SyncedRoutine, cancel_first: bool
+    ) -> None:
+        if cancel_first:
+            await synced_second.cancel(1, 2, 3)
+        for start in synced_second.starts[1:]:
+            await synced_second.create(
+                start + timedelta(days=1), recurring_event_id=SPLIT_ID
+            )
+        if not cancel_first:
+            await synced_second.cancel(1, 2, 3)
+
+        rows = await synced_second.rows()
+        assert rows == [Row(CANCELLED, 1, True), Row(OPEN, 4, True)]
+
+    async def test_into_a_series_already_started_the_task_reopens(
+        self, synced_second: SyncedRoutine
+    ) -> None:
+        await synced_second.create(
+            synced_second.starts[3] + timedelta(weeks=1),
+            recurring_event_id=UNRELATED_ID,
+            series_recurring_event_id=UNRELATED_ID,
+        )
+        await synced_second.cancel(1, 2, 3)
+
+        await synced_second.adopt(1)
+
+        rows = await synced_second.rows()
+        assert [row for row in rows if row.status is OPEN] == [Row(OPEN, 1, True)]
+        assert [row.recurs for row in rows].count(True) == 1
+
+    async def test_with_the_adopted_journal_deleted_it_recurs_in_the_new_one(
+        self, synced: SyncedRoutine
+    ) -> None:
+        await synced.cancel(0, 1, 2, 3)
+        assert await synced.surviving_weeks() == {0}
+
+        await synced.adopt(1)
+
+        rows = await synced.rows()
+        assert [row for row in rows if row.status is OPEN] == [Row(OPEN, 4, True)]

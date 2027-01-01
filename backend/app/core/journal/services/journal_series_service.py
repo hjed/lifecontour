@@ -26,6 +26,9 @@ from app.core.journal.services.journal_date_resolver import (
     local_day_window,
     today_in,
 )
+from app.core.tasks.services.task_event_cancellation_service import (
+    TaskEventCancellationService,
+)
 from app.core.tasks.services.task_series_recurrence_service import (
     TaskSeriesRecurrenceService,
 )
@@ -54,11 +57,13 @@ class JournalSeriesService:
         journal_repo: JournalRepository,
         date_resolver: JournalDateResolver,
         task_series_recurrence: TaskSeriesRecurrenceService,
+        task_event_cancellation: TaskEventCancellationService,
     ) -> None:
         self.series_repo = series_repo
         self.journal_repo = journal_repo
         self.date_resolver = date_resolver
         self.task_series_recurrence = task_series_recurrence
+        self.task_event_cancellation = task_event_cancellation
 
     async def get_series(self, series_id: UUID, user_id: str) -> JournalSeries:
         """Get a series by ID.
@@ -165,8 +170,14 @@ class JournalSeriesService:
         journal_id: int,
         user_id: str,
         transaction: AsyncConnection,
+        *,
+        source: Provenance = Provenance.SYSTEM,
+        changed_by: str = "system",
     ) -> None:
         """Add a journal to a series after validating ownership of both.
+
+        A recurring task waiting since its event was cancelled may carry on in
+        the new journal, recorded as made by ``source`` and ``changed_by``.
 
         Raises:
             JournalSeriesNotFoundError: If the series doesn't exist for the user.
@@ -177,7 +188,14 @@ class JournalSeriesService:
         journal = await self.journal_repo.find_by_id(journal_id)
         if journal is None or journal.user_id != user_id:
             raise JournalNotFoundError(journal_id)
-        await self.series_repo.add_member(series_id, journal_id)
+        if await self.series_repo.add_member(series_id, journal_id):
+            await self.task_event_cancellation.settle(
+                [series_id],
+                user_id=user_id,
+                transaction=transaction,
+                source=source,
+                changed_by=changed_by,
+            )
 
     @transactional
     async def remove_journal_from_series(
