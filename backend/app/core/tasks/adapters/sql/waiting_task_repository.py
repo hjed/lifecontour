@@ -23,6 +23,9 @@ _IS_PLACED_COPY = """(
         JOIN journal_series_members place
           ON place.series_id = original.recurrence_series_id
          AND place.journal_id = original.due_journal_id
+        JOIN journal_calendar_info event
+          ON event.journal_id = original.due_journal_id
+         AND event.event_state = :event_cancelled
         WHERE original.id = t.recurrence_of_task_id
           AND original.user_id = t.user_id
           AND original.recurrence_series_id = t.recurrence_series_id
@@ -39,7 +42,13 @@ _IS_AFFECTED = f"""
     t.user_id = :user_id
     AND t.recurrence_series_id = ANY(:series_ids)
     AND (t.status = :cancelled
-         OR (t.status = :open AND t.due_journal_id = ANY(:journal_ids)))
+         OR (t.status = :open
+             AND t.due_journal_id = ANY(:journal_ids)
+             AND EXISTS (
+                 SELECT 1 FROM journal_series_members m
+                 WHERE m.series_id = t.recurrence_series_id
+                   AND m.journal_id = t.due_journal_id
+             )))
     AND EXISTS (
         SELECT 1 FROM task_lists l
         WHERE l.id = t.task_list_id AND l.archived_at IS NULL
@@ -50,6 +59,7 @@ _IS_AFFECTED = f"""
 _STATUSES = {
     "cancelled": TaskStatus.CANCELLED.value,
     "open": TaskStatus.NOT_DONE.value,
+    "event_cancelled": EventState.CANCELLED.value,
 }
 
 _FIND_SERIES_OF_JOURNALS = text(
@@ -74,11 +84,19 @@ _FIND_PLACES = text(
     """
 ).bindparams(**_STATUSES)
 
+# The copies are locked with them: one taken afterwards would be out of id order.
 _LOCK_AFFECTED = text(
     f"""
-    SELECT t.id
+    SELECT t.id, ({_IS_AFFECTED}) AS is_affected
     FROM tasks t
-    WHERE {_IS_AFFECTED}
+    WHERE ({_IS_AFFECTED})
+       OR EXISTS (
+           SELECT 1 FROM tasks original
+           WHERE original.id = t.recurrence_of_task_id
+             AND original.user_id = :user_id
+             AND original.recurrence_series_id = ANY(:series_ids)
+             AND original.status = :cancelled
+       )
     ORDER BY t.id
     FOR NO KEY UPDATE OF t
     """
@@ -90,7 +108,9 @@ _IS_PLACED = text(
     FROM tasks t
     WHERE t.id = :task_id AND t.user_id = :user_id
     """
-).bindparams(cancelled=TaskStatus.CANCELLED.value)
+).bindparams(
+    cancelled=TaskStatus.CANCELLED.value, event_cancelled=EventState.CANCELLED.value
+)
 
 _FIND_COPY = text(
     """
@@ -173,10 +193,10 @@ class SqlWaitingTaskRepository(WaitingTaskRepository):
         *,
         cancelled_journal_ids: Collection[int],
     ) -> list[int]:
-        rows = await self.conn.scalars(
+        rows = await self.conn.execute(
             _LOCK_AFFECTED, _affected(series_ids, user_id, cancelled_journal_ids)
         )
-        return list(rows)
+        return [row.id for row in rows if row.is_affected]
 
     async def is_placed_copy(self, task_id: int, user_id: str) -> bool:
         placed = await self.conn.scalar(

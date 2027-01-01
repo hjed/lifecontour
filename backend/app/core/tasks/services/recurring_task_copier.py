@@ -205,6 +205,7 @@ class RecurringTaskCopier:
             not copy.is_waiting
             or found.has_copy
             or not isinstance(copy.recurrence, SeriesRecurrence)
+            or copy.recurrence != waiting.recurrence
         ):
             return False
         await self.task_repo.save(replace(copy, recurrence=None))

@@ -1208,12 +1208,13 @@ class WaitingTaskRepository(ABC):
         """Lock the series' waiting tasks, and the open ones due in these journals.
 
         In id order, so an original comes before its copies. Tasks on archived
-        lists are left out, and so is a copy that a waiting original places.
+        lists are left out, and so is a copy that a waiting original places:
+        that is locked too, but not answered.
         """
 
     @abstractmethod
     async def is_placed_copy(self, task_id: int, user_id: str) -> bool:
-        """Whether a waiting original decides where this task is due.
+        """Whether an original whose event is cancelled decides where this is due.
 
         Not once the user has re-dated it: that leaves an intermediate link,
         and the task then waits for its own event.

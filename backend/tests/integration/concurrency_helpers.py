@@ -95,11 +95,15 @@ async def overlap(
     async_engine: AsyncEngine,
     first: Callable[[AsyncConnection], Coroutine[Any, Any, object]],
     second: Callable[[AsyncConnection], Coroutine[Any, Any, object]],
+    *,
+    then: Callable[[AsyncConnection], Coroutine[Any, Any, object]] | None = None,
 ) -> None:
     """Run ``first`` holding its transaction until ``second`` blocks on a lock.
 
     Each runs on a connection of its own; ``first`` commits once ``second`` is
-    waiting, and ``second`` is then awaited to the end.
+    waiting, and ``second`` is then awaited to the end. ``then`` is the rest of
+    the first's work, done while ``second`` waits: it deadlocks if ``second``
+    already holds something it needs.
     """
     async with async_engine.connect() as one, async_engine.connect() as two:
         overlapping: asyncio.Task[object] | None = None
@@ -109,6 +113,8 @@ async def overlap(
                 await first(one)
                 overlapping = asyncio.create_task(second(two))
                 await wait_until_blocked_on_a_lock(async_engine, two_pid)
+                if then is not None:
+                    await bounded(then(one))
             await bounded(overlapping)
         finally:
             await settle(overlapping)
