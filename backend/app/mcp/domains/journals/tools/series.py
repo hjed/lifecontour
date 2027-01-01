@@ -259,7 +259,8 @@ async def add_journal_to_series(
     Add a journal entry to a series (idempotent — re-adding is a no-op).
 
     A journal may belong to multiple series (e.g. an auto-created calendar
-    series plus a manual grouping).
+    series plus a manual grouping). A recurring task whose event was cancelled
+    with no later one to move to may get its next copy in this journal.
     """
     user_id = await get_current_user_id()
     await series_service.add_journal_to_series(
@@ -267,6 +268,8 @@ async def add_journal_to_series(
         journal_id=journal_id,
         user_id=user_id,
         transaction=db_connection,
+        source=Provenance.MCP,
+        changed_by="mcp",
     )
     return SeriesMembershipAddedMCPResponse(
         added=True, series_id=series_id, journal_id=journal_id

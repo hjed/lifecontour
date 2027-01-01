@@ -61,6 +61,20 @@ def _unmatched_participant_repo() -> Iterator[MagicMock]:
 
 
 @pytest.fixture(autouse=True)
+def _task_event_cancellation() -> Iterator[MagicMock]:
+    """Keep the recurring tasks of a cancelled event off the scripted connection.
+
+    Covered against a real database in ``test_calendar_event_tasks.py``.
+    """
+    with patch(
+        "app.core.integrations.journal_outbox_event_processor"
+        ".task_event_cancellation_on",
+        return_value=AsyncMock(),
+    ) as factory:
+        yield factory
+
+
+@pytest.fixture(autouse=True)
 def _no_merged_aliases() -> Iterator[MagicMock]:
     """No event here was absorbed by a merge.
 
@@ -1518,7 +1532,9 @@ class TestJournalOutboxEventProcessorCancelled:
 
         await processor.process_event(event)
 
-        statement, params = mock_connection.execute.call_args_list[0].args
+        statement, params = _execute_call_with_param(
+            mock_connection, "sync_status"
+        ).args
         assert params["sync_status"] == ExternalEventLinkSyncStatus.CANCELLED.value
         assert "'cancelled'" not in str(statement)
 

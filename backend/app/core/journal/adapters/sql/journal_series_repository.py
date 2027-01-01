@@ -590,8 +590,8 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
         row = result.fetchone()
         return _row_to_series(row) if row else None
 
-    async def add_member(self, series_id: UUID, journal_id: int) -> None:
-        """Add a journal to a series (no-op if already a member)."""
+    async def add_member(self, series_id: UUID, journal_id: int) -> bool:
+        """Add a journal to a series; ``False`` if it was a member already."""
         query = text(
             """
             INSERT INTO journal_series_members (series_id, journal_id)
@@ -599,9 +599,10 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
             ON CONFLICT (series_id, journal_id) DO NOTHING
             """
         )
-        await self.conn.execute(
+        result = await self.conn.execute(
             query, {"series_id": series_id, "journal_id": journal_id}
         )
+        return result.rowcount > 0
 
     async def remove_member(self, series_id: UUID, journal_id: int) -> None:
         """Remove a journal from a series (no-op if not a member)."""

@@ -20,6 +20,7 @@ from tests.integration.tasks.weekly_series_seeding import (
     Row,
     Weekly,
     routine,
+    seed_waiting_weekly,
     seed_weekly,
     set_event_state,
 )
@@ -116,6 +117,23 @@ async def test_removing_a_cancelled_events_type_restores_its_task(
 
     assert response.is_success
     assert await routine(clean_database, weekly) == RESTORED
+
+
+async def test_a_journal_added_to_the_series_gets_the_waiting_tasks_copy(
+    integration_api_client: AsyncClient, clean_database: AsyncConnection
+) -> None:
+    weekly = await seed_waiting_weekly(clean_database)
+
+    response = await integration_api_client.post(
+        f"/api/journals/{weekly.journals[-1]}/relationships/series",
+        json={"data": {"type": "journal-series", "id": str(weekly.series_id)}},
+    )
+
+    assert response.status_code == 204
+    assert await routine(clean_database, weekly) == CARRIED_ON
+    created = (await task_events(clean_database))[-1]
+    assert created.payload["source"] == Provenance.UI.value
+    assert created.payload["changed_by"] == "ui"
 
 
 async def test_another_users_event_cannot_be_cancelled(

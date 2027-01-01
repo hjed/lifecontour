@@ -14,8 +14,23 @@ from typing import TYPE_CHECKING, Any
 
 from core_shared.models.tasks import SeriesRecurrence, Task, TaskStatus
 
+from app.core.contacts.adapters.sql.contact_repository import SqlContactRepository
+from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
+from app.core.journal.adapters.sql.journal_series_repository import (
+    SqlJournalSeriesRepository,
+)
+from app.core.journal.services.journal_date_resolver import JournalDateResolver
+from app.core.settings.adapters.sql.user_settings_repository import (
+    SqlUserSettingsRepository,
+)
+from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
+from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
+from app.core.tasks.adapters.sql.waiting_task_repository import (
+    SqlWaitingTaskRepository,
+)
 from app.core.tasks.models.events import TaskUpdated, recurrence_event_value
 from app.core.tasks.models.repositories import RoutineCopy, RoutinePlace
+from app.core.tasks.services.recurring_task_copier import RecurringTaskCopier
 from app.infrastructure.unit_of_work import transactional
 
 if TYPE_CHECKING:
@@ -35,7 +50,6 @@ if TYPE_CHECKING:
         TaskRepository,
         WaitingTaskRepository,
     )
-    from app.core.tasks.services.recurring_task_copier import RecurringTaskCopier
     from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 
 
@@ -358,3 +372,33 @@ class EventWatch:
                 source=self.source,
                 changed_by=self.changed_by,
             )
+
+
+def task_event_cancellation_on(
+    connection: AsyncConnection, event_publisher: OutboxEventPublisher
+) -> TaskEventCancellationService:
+    """A ``TaskEventCancellationService`` over real adapters, outside Dishka.
+
+    For the inbound sync's processor, which is built by hand.
+    """
+    task_repo = SqlTaskRepository(connection)
+    journal_repo = SqlJournalRepository(connection)
+    series_repo = SqlJournalSeriesRepository(connection)
+    waiting_repo = SqlWaitingTaskRepository(connection)
+    return TaskEventCancellationService(
+        waiting_repo=waiting_repo,
+        task_repo=task_repo,
+        task_list_repo=SqlTaskListRepository(connection),
+        journal_repo=journal_repo,
+        series_repo=series_repo,
+        recurring_copier=RecurringTaskCopier(
+            task_repo=task_repo,
+            journal_repo=journal_repo,
+            series_repo=series_repo,
+            waiting_repo=waiting_repo,
+            contact_repo=SqlContactRepository(connection),
+            date_resolver=JournalDateResolver(SqlUserSettingsRepository(connection)),
+            event_publisher=event_publisher,
+        ),
+        event_publisher=event_publisher,
+    )

@@ -21,6 +21,7 @@ from tests.integration.tasks.weekly_series_seeding import (
     Row,
     Weekly,
     routine,
+    seed_waiting_weekly,
     seed_weekly,
     set_event_state,
 )
@@ -81,6 +82,39 @@ async def test_cancelling_the_event_cancels_its_task_as_the_agent(
     for event in events:
         assert event.payload["source"] == Provenance.MCP.value
         assert event.payload["changed_by"] == "mcp"
+
+
+async def test_setting_the_event_back_to_confirmed_restores_its_task(
+    authenticated_lifespan_client: Any, clean_database: AsyncConnection, weekly: Weekly
+) -> None:
+    async with authenticated_lifespan_client() as client:
+        await _update(client, weekly, CANCEL)
+        await _update(
+            client,
+            weekly,
+            {"type_data": {"event": {"event_state": "confirmed"}}},
+        )
+
+    assert await routine(clean_database, weekly) == RESTORED
+
+
+async def test_a_journal_added_to_the_series_gets_the_waiting_tasks_copy(
+    authenticated_lifespan_client: Any, clean_database: AsyncConnection
+) -> None:
+    weekly = await seed_waiting_weekly(clean_database)
+    joining = weekly.journals[-1]
+
+    async with authenticated_lifespan_client() as client:
+        await call_mcp_tool(
+            client,
+            "add_journal_to_series",
+            {"series_id": str(weekly.series_id), "journal_id": joining},
+        )
+
+    assert await routine(clean_database, weekly) == CARRIED_ON
+    created = (await task_events(clean_database))[-1]
+    assert created.payload["source"] == Provenance.MCP.value
+    assert created.payload["changed_by"] == "mcp"
 
 
 @pytest.mark.parametrize("types", [["NOTE"], ["EVENT"]])
