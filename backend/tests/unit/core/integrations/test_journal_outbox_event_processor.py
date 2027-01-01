@@ -3155,7 +3155,8 @@ class TestSeriesCancelledFanOutSavepoints(_SeriesProcessorTestBase):
             _make_linked_journal(journal_id=2, days_until_start=17),
         ]
         mock_connection.execute.side_effect = [
-            RuntimeError("boom"),  # journal 1: link UPDATE
+            RuntimeError("boom"),  # journal 1: calendar_info lock
+            _mock_empty_result(),  # journal 2: calendar_info lock
             _mock_empty_result(),  # journal 2: link UPDATE
             _mock_empty_result(),  # journal 2: _has_live_links
             _mock_empty_result(),  # journal 2: calendar_info UPDATE

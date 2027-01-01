@@ -1,5 +1,6 @@
 """What calendar sync does to a task recurring in the series it is changing."""
 
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -404,6 +405,72 @@ async def test_an_event_cancelled_while_sync_waits_to_restore_it_reopens_its_tas
                     Row(OPEN, 0, False),
                     Row(OPEN, 1, True),
                 ]
+        finally:
+            async with async_engine.begin() as cleanup:
+                await cleanup.execute(
+                    text("DELETE FROM calendars WHERE user_id = :owner"),
+                    {"owner": owner},
+                )
+
+
+async def test_an_event_restored_in_one_calendar_while_cancelled_in_another_stays_live(
+    async_engine: AsyncEngine,
+) -> None:
+    async with committed_weekly(async_engine) as (owner, weekly):
+        event_id = weekly.journals[0]
+        async with async_engine.begin() as setup:
+            await set_event_state(setup, event_id, EventState.CONFIRMED, user_id=owner)
+            work, personal = [
+                await create_calendar(setup, name=name, user_id=owner)
+                for name in ("Work", "Personal")
+            ]
+
+        def syncing(
+            event_type: str, calendar_id: str, etag: str
+        ) -> Callable[[AsyncConnection], Coroutine[Any, Any, None]]:
+            async def sync(conn: AsyncConnection) -> None:
+                async with unit_of_work(conn):
+                    await build_processor(conn).process_event(
+                        sync_event(
+                            event_type,
+                            user_id=owner,
+                            calendar_id=calendar_id,
+                            external_event_id=f"event-in-{calendar_id}",
+                            start=WEEKS[0],
+                            etag=etag,
+                            existing_journal_id=event_id,
+                        )
+                    )
+
+            return sync
+
+        try:
+            for before in (
+                syncing("journal_event.updated", work, '"etag-1"'),
+                syncing("journal_event.updated", personal, '"etag-1"'),
+                syncing("journal_event.cancelled", personal, '"etag-2"'),
+            ):
+                async with async_engine.connect() as conn:
+                    await before(conn)
+
+            await overlap(
+                async_engine,
+                syncing("journal_event.updated", personal, '"etag-3"'),
+                syncing("journal_event.cancelled", work, '"etag-2"'),
+            )
+
+            async with async_engine.connect() as check:
+                assert await routine(check, weekly) == [Row(OPEN, 0, True)]
+                assert (
+                    await check.scalar(
+                        text(
+                            "SELECT event_state FROM journal_calendar_info "
+                            "WHERE journal_id = :id"
+                        ),
+                        {"id": event_id},
+                    )
+                    == EventState.CONFIRMED.value
+                )
         finally:
             async with async_engine.begin() as cleanup:
                 await cleanup.execute(
