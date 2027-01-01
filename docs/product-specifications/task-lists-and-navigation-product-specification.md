@@ -278,7 +278,7 @@ The copy's date follows the task's recurrence mode:
 
 If the series is merged, the task follows the surviving series; if the series is deleted, the mode falls back to *No date*.
 
-**Undoing a completion.** If a recurring task is reopened while its copy is untouched — still not done, and not changed by the user or an agent — the copy is removed. This makes an accidental tick harmless. If the copy has been changed, both remain and the reopened original stops recurring, so there is never more than one live recurring task in a chain.
+**Undoing a completion.** Reopening a completed recurring task never removes the copy that completion made, whether or not it has been changed. The routine carries on from the copy, and the reopened original stops recurring. After an accidental tick and un-tick, both are open and only the copy recurs. If that copy has already been deleted, or none was made, the original keeps recurring.
 
 Editing recurrence affects the current task and future copies only.
 
@@ -438,7 +438,7 @@ Standalone notes — notes attached to neither a journal nor a contact — are f
 1. A user can create a list, add undated tasks, tick them off, and find them below the fold.
 2. A task with a due date appears on the dashboard in its week, shows overdue for seven days after, then leaves the dashboard but stays on its list.
 3. A packing list associated with next weekend's trip shows on the dashboard this week with no dates set.
-4. Completing a recurring task produces the next one, dated by its interval or by the next series journal; un-ticking it straight away leaves no stray copy.
+4. Completing a recurring task produces the next one, dated by its interval or by the next series journal; un-ticking it keeps that next one, and only it recurs.
 5. A weekly series with a template list presents a fresh checklist for each occurrence, and old ones tidy themselves away.
 6. On a phone, moving from a journal to Contacts is one tap; creating a task from anywhere is two.
 7. Searching for a word in an open task finds it, and a list is found by its name; the same word in a task on an archived list does not match.

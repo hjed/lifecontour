@@ -1,4 +1,4 @@
-"""Integration tests: ``set_task_status`` completes a recurring task.
+"""Integration tests: ``set_task_status`` completes and reopens a recurring task.
 
 The MCP twin of ``tests/integration/api/test_task_recurrence_endpoints.py``.
 """
@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from core_shared.models.history import Provenance
-from core_shared.models.tasks import NoDateRecurrence, SeriesRecurrence
+from core_shared.models.tasks import NoDateRecurrence, SeriesRecurrence, TaskStatus
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
@@ -33,6 +33,10 @@ pytestmark = pytest.mark.integration
 
 async def _complete(client: Any, task_id: int) -> str:
     return await _call(client, "set_task_status", task_id=task_id, status="done")
+
+
+async def _reopen(client: Any, task_id: int) -> str:
+    return await _call(client, "set_task_status", task_id=task_id, status="not_done")
 
 
 async def _call(client: Any, tool: str, **arguments: Any) -> str:
@@ -127,3 +131,47 @@ async def test_another_users_recurring_task_is_not_found_and_leaves_no_copy(
         list_id, OTHER_USER_ID
     )
     assert only.id == task_id
+
+
+async def test_reopening_keeps_the_copy_and_only_it_recurs(
+    authenticated_lifespan_client: Any, clean_database: AsyncConnection
+) -> None:
+    list_id = await seed_task_list_id(clean_database)
+    task_id = await create_list_task(
+        clean_database, task_list_id=list_id, recurrence=NoDateRecurrence()
+    )
+
+    async with authenticated_lifespan_client() as client:
+        await _complete(client, task_id)
+        reopened = extract_typed_tool_result(await _reopen(client, task_id))
+
+    assert (reopened["id"], reopened["status"]) == (task_id, "not_done")
+    original, copy = await SqlTaskRepository(clean_database).find_open_tasks_on_list(
+        list_id, USER_ID
+    )
+    assert (original.id, original.recurrence) == (task_id, None)
+    assert (copy.recurrence_of_task_id, copy.recurrence) == (
+        task_id,
+        NoDateRecurrence(),
+    )
+
+
+async def test_reopening_another_users_recurring_task_changes_nothing(
+    authenticated_lifespan_client: Any, clean_database: AsyncConnection
+) -> None:
+    list_id = await seed_task_list_id(clean_database, user_id=OTHER_USER_ID)
+    task_id = await create_list_task(
+        clean_database,
+        task_list_id=list_id,
+        recurrence=NoDateRecurrence(),
+        status=TaskStatus.DONE,
+        user_id=OTHER_USER_ID,
+    )
+
+    async with authenticated_lifespan_client() as client:
+        refused = extract_mcp_tool_error(await _reopen(client, task_id))
+
+    assert refused["error"] == "Not found"
+    theirs = await SqlTaskRepository(clean_database).find_by_id(task_id, OTHER_USER_ID)
+    assert theirs is not None
+    assert (theirs.status, theirs.recurrence) == (TaskStatus.DONE, NoDateRecurrence())

@@ -990,7 +990,7 @@ month and year steps need the domain's
 
 - **Row-level, like 0146's.** A write that takes a task off its list must clear its recurrence in
   the same statement, or `ck_tasks_recurrence_only_on_list` refuses it.
-- **`recurrence_of_task_id` is neither unique nor list-only.** An original that kept a changed copy
+- **`recurrence_of_task_id` is neither unique nor list-only.** An original that kept its copy
   can be set recurring again and make a second one; and a copy never has a creating journal, so it
   can never become journal-only.
 - **Indexes.** Partial indexes `ix_tasks_recurrence_series_id` and `ix_tasks_recurrence_of_task_id`

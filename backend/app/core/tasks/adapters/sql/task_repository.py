@@ -243,6 +243,23 @@ _INSERT_RECURRING_COPY = text(
     """
 ).bindparams(status=TaskStatus.NOT_DONE.value)
 
+# A completion stamps the original's ``closed_at`` and its copy's ``created_at``
+# with one transaction's ``now()``, and no later edit moves either, so equal
+# times tell its copy from one an earlier completion made.
+_HAS_COPY_FROM_COMPLETION = text(
+    """
+    SELECT EXISTS (
+        SELECT 1
+        FROM tasks original
+        JOIN tasks copy ON copy.recurrence_of_task_id = original.id
+        WHERE original.id = :task_id
+          AND original.user_id = :user_id
+          AND copy.user_id = :user_id
+          AND copy.created_at = original.closed_at
+    )
+    """
+)
+
 _FIND_MEMBERSHIP = text(
     "SELECT task_list_id FROM tasks WHERE id = :task_id AND user_id = :user_id"
 )
@@ -589,6 +606,13 @@ class SqlTaskRepository(TaskRepository):
         if row is None:
             raise TaskNotFoundError(original_id)
         return _row_to_task(row)
+
+    async def has_copy_from_completion(self, task_id: int, user_id: str) -> bool:
+        """Whether the copy made when this task was last completed still exists."""
+        result = await self.conn.execute(
+            _HAS_COPY_FROM_COMPLETION, {"task_id": task_id, "user_id": user_id}
+        )
+        return bool(result.scalar_one())
 
     async def _update(self, task: Task, task_id: int) -> Task:
         """Update an existing task in place.

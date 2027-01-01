@@ -3,7 +3,8 @@
 Driven through ``TaskService`` against real PostgreSQL. What the copy keeps and
 how it is dated is the domain rule's (``test_recurring_copy.py``); these prove
 that a completion stores it, links its people and announces it, that nothing
-else makes one, and that a failure leaves the task open.
+else makes one, that undoing the completion leaves it to carry the routine on,
+and that a failure leaves the task open.
 
 Nothing in the product can set a recurrence yet, so every test seeds it.
 """
@@ -64,6 +65,7 @@ from tests.integration.tasks.task_seeding import (
     service_on,
     stored_status,
     task_events,
+    task_state,
 )
 
 pytestmark = pytest.mark.integration
@@ -317,6 +319,109 @@ class TestNothingElseMakesACopy:
 
         (still_open,) = await _open_tasks(async_connection, list_id)
         assert still_open.id == task_id
+
+
+class TestUndoingACompletion:
+    """The routine carries on from the next copy, and the original is one-off."""
+
+    async def test_the_copy_stays_as_it_was_and_the_original_stops_recurring(
+        self, service: TaskService, async_connection: AsyncConnection
+    ) -> None:
+        list_id, task_id = await _seed_recurring(async_connection)
+        await _set_status(service, async_connection, task_id, TaskStatus.DONE)
+        (copy,) = await _open_tasks(async_connection, list_id)
+        assert copy.id is not None
+        copy_before = await task_state(async_connection, copy.id)
+
+        reopened = await _set_status(
+            service, async_connection, task_id, TaskStatus.NOT_DONE
+        )
+
+        assert reopened.id == task_id
+        assert reopened.recurrence is None
+        assert await _open_tasks(async_connection, list_id) == [reopened, copy]
+        assert copy.recurrence == EVERY_DAY
+        assert await task_state(async_connection, copy.id) == copy_before
+
+    async def test_only_the_copy_makes_the_one_after(
+        self, service: TaskService, async_connection: AsyncConnection
+    ) -> None:
+        list_id, task_id = await _seed_recurring(async_connection)
+        await _set_status(service, async_connection, task_id, TaskStatus.DONE)
+        await _set_status(service, async_connection, task_id, TaskStatus.NOT_DONE)
+
+        await _set_status(service, async_connection, task_id, TaskStatus.DONE)
+
+        (copy,) = await _open_tasks(async_connection, list_id)
+        assert copy.id is not None
+        assert copy.recurrence_of_task_id == task_id
+
+        await _set_status(service, async_connection, copy.id, TaskStatus.DONE)
+
+        (after,) = await _open_tasks(async_connection, list_id)
+        assert after.recurrence_of_task_id == copy.id
+
+    async def test_the_original_keeps_recurring_when_its_copy_was_deleted(
+        self, service: TaskService, async_connection: AsyncConnection
+    ) -> None:
+        list_id, task_id = await _seed_recurring(async_connection)
+        await _set_status(service, async_connection, task_id, TaskStatus.DONE)
+        (copy,) = await _open_tasks(async_connection, list_id)
+        assert copy.id is not None
+        await service.delete_task(
+            user_id=USER_ID, task_id=copy.id, transaction=async_connection
+        )
+
+        reopened = await _set_status(
+            service, async_connection, task_id, TaskStatus.NOT_DONE
+        )
+
+        assert reopened.recurrence == EVERY_DAY
+        assert await _open_tasks(async_connection, list_id) == [reopened]
+
+    async def test_a_cancelled_copy_has_ended_the_routine(
+        self, service: TaskService, async_connection: AsyncConnection
+    ) -> None:
+        list_id, task_id = await _seed_recurring(async_connection)
+        await _set_status(service, async_connection, task_id, TaskStatus.DONE)
+        (copy,) = await _open_tasks(async_connection, list_id)
+        assert copy.id is not None
+        cancelled = await _set_status(
+            service, async_connection, copy.id, TaskStatus.CANCELLED
+        )
+
+        reopened = await _set_status(
+            service, async_connection, task_id, TaskStatus.NOT_DONE
+        )
+
+        assert cancelled.recurrence is None
+        assert reopened.recurrence is None
+        assert await _open_tasks(async_connection, list_id) == [reopened]
+
+    async def test_one_event_names_both_changes_as_the_callers(
+        self, service: TaskService, async_connection: AsyncConnection
+    ) -> None:
+        _, task_id = await _seed_recurring(async_connection)
+        await _set_status(service, async_connection, task_id, TaskStatus.DONE)
+        before = await task_events(async_connection)
+
+        await service.set_status(
+            user_id=USER_ID,
+            task_id=task_id,
+            status=TaskStatus.NOT_DONE,
+            transaction=async_connection,
+            source=Provenance.MCP,
+            changed_by="mcp",
+        )
+
+        (event,) = (await task_events(async_connection))[len(before) :]
+        assert (event.event_type, event.aggregate_id) == ("TaskUpdated", task_id)
+        assert event.payload["changed_fields"] == {
+            "status": ["done", "not_done"],
+            "recurrence": ["interval:1:day", None],
+        }
+        assert event.payload["source"] == Provenance.MCP.value
+        assert event.payload["changed_by"] == "mcp"
 
 
 class _ContactsCannotBeLinked(SqlTaskRepository):

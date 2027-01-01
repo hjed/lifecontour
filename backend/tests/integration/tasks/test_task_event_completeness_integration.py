@@ -418,13 +418,25 @@ async def _act_change_the_due_journal(fixtures: _Fixtures, seeded: Seeded) -> No
     )
 
 
-async def _act_set_status(fixtures: _Fixtures, seeded: Seeded) -> None:
+async def _act_set_status(
+    fixtures: _Fixtures, seeded: Seeded, status: TaskStatus = TaskStatus.DONE
+) -> None:
     await fixtures.service.set_status(
         user_id=USER_ID,
         task_id=seeded.task_id,
-        status=TaskStatus.DONE,
+        status=status,
         transaction=fixtures.connection,
     )
+
+
+async def _seed_completed_recurring_task(fixtures: _Fixtures) -> Seeded:
+    seeded = await _seed_recurring_task(fixtures)
+    await _act_set_status(fixtures, seeded)
+    return seeded
+
+
+async def _act_reopen(fixtures: _Fixtures, seeded: Seeded) -> None:
+    await _act_set_status(fixtures, seeded, TaskStatus.NOT_DONE)
 
 
 async def _act_retarget(fixtures: _Fixtures, seeded: Seeded) -> None:
@@ -777,6 +789,14 @@ WRITE_PATHS: list[WritePath] = [
         expects=["updated:status", "created"],
     ),
     WritePath(
+        name="reopening a recurring task",
+        ports=frozenset({"save"}),
+        seed=_seed_completed_recurring_task,
+        act=_act_reopen,
+        # One event for both changes, and none for the copy it leaves alone.
+        expects=["updated:recurrence+status"],
+    ),
+    WritePath(
         name="retarget",
         ports=frozenset({"save", "add_intermediate_journal"}),
         seed=_seed_bare_task,
@@ -917,6 +937,8 @@ PORT_READ_METHODS = frozenset(
         # The link writes' share-locked read of their task: holds the row
         # against a move, writes nothing.
         "find_by_id_for_share",
+        # Asked when a recurring task is reopened: is its next copy still there?
+        "has_copy_from_completion",
         "list_intermediate_journal_ids",
         "list_contact_ids",
         "find_tasks_for_journal",

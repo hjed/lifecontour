@@ -1338,6 +1338,22 @@ The daily summary needs no rule of its own: the copy's `TaskCreated` marks today
 due within the briefing's week, as any create does, or on a list its journal surfaces. Any other
 undated copy, or one due later, is on no briefing.
 
+### Undoing a completion
+
+Reopening a completed recurring task, *done* to *not done*, never touches the copy that completion
+made, edited or not. The routine carries on from the copy, so `TaskService.update_task` clears the
+original's recurrence, named in the same `TaskUpdated` as the status. The copy is not written and
+has no event. The original keeps its position, which the copy shares; `(position, id)` lists the
+original first.
+
+`TaskRepository.has_copy_from_completion` decides it: a copy whose `created_at` equals the
+original's `closed_at`, both one transaction's `now()`. So a copy from an earlier completion does
+not count. It is asked once the original's row is locked and before the save clears `closed_at`.
+
+With no such copy — deleted, or never made because the series had no next journal — the original
+keeps recurring. A cancelled copy still counts: cancelling it ended the routine, and reopening the
+original does not restart it.
+
 ### A list's tasks
 
 `TaskReadService.read_models_on_list` and `read_closed_models_on_list` answer the list page: the

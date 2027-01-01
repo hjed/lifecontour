@@ -5540,13 +5540,13 @@ summary with fixed stub text.
 - [ ] Marking a recurring task done creates one new not-done copy in the same list at the same position, inheriting text, flag, icon, contacts and the recurrence setting — not the creating or intermediate journals — and recording which task it came from. Cancelling creates no copy and ends the recurrence.
 - [ ] Interval mode dates the copy completion day + interval. When recurrence is switched on for a task with a due date the interval is pre-filled with the gap between creation and due date.
 - [ ] Series mode makes the non-cancelled series journal immediately after the task's own due journal the copy's due journal (the first after today when the task has none in the series), and is offered by default when the task's due journal belongs to a series. If no such journal exists at completion, no copy is made, the chain stops for good, and the completed task says it did not recur.
-- [ ] Reopening a recurring task whose copy is untouched removes the copy; if the copy has been changed both remain and the reopened original stops recurring.
+- [x] Reopening a recurring task keeps the copy its completion made, changed or not, and the reopened original stops recurring.
 - [ ] Editing recurrence affects the current task and future copies only.
 - [ ] Series merge moves the mode to the surviving series; series delete falls back to no date.
 - [ ] Removing a recurring task from its list clears the recurrence after a warning; a task that survives its list's deletion no longer recurs.
 - [ ] Completing from the list, the dashboard, the journal page and MCP all trigger recurrence; a new copy refreshes the daily summary.
 - [ ] Rows show a recurrence marker; setting, changing and clearing recurrence emit events and appear in task history, which also shows the chain; MCP can set, change and clear it.
-- [ ] E2E covers complete → next copy dated by interval, and un-tick leaving no stray copy, on Firefox and Mobile Chrome.
+- [ ] E2E covers complete → next copy dated by interval, and un-tick keeping that copy as the only one that recurs, on Firefox and Mobile Chrome.
 
 #### Phase 1: Schema and entity ✅ DONE
 
@@ -5790,14 +5790,39 @@ can set series mode until Phase 9.
   `(None, name)` on completion and `(name, None)` on leaving *done*, in the generic wording until
   this phase words it.
 
-#### Phase 5: Undoing a completion
+#### Phase 5: Undoing a completion ✅ DONE
 
+**Status:** ✅ Done — one PR.
 **Prerequisites:** Phase 3.
-**Estimated diff:** ~120 production → **~800 tracked**
+**Estimated diff:** ~120 production → **~800 tracked** · **Actual:** ~62 production →
+**~440 tracked**
 
 **Acceptance Criteria:**
 
-- [ ] Untouched copy removed on reopen; changed copy stays and the original stops recurring.
+- [x] The copy stays on reopen, changed or not, and the original stops recurring (user decision,
+  replacing *untouched copy removed on reopen*).
+
+**Delivered:**
+- `TaskRepository.has_copy_from_completion`, and `TaskService.update_task` clearing the recurrence on
+  reopen when it answers yes. REST and MCP descriptions say so. No migration and no UI change.
+- The rules are in [Domain Architecture → Undoing a completion](../architecture/domain-architecture.md#undoing-a-completion).
+
+**Tests:** integration `test_task_repository_recurrence_integration.py`,
+`test_task_service_recurrence_integration.py`, `test_task_event_completeness_integration.py`,
+`api/test_task_recurrence_endpoints.py`, `mcp/test_task_recurrence_mcp.py`. No E2E: nothing in the UI
+can set a recurrence until Phase 9.
+
+**Decisions (recorded during implementation):**
+- **Un-ticking never removes the next copy** (user decision). The routine continues from it, so
+  deleting it after un-ticking ends the routine.
+- **Only the copy from the completion being undone counts**, matched by time, so an older copy cannot
+  stop a task that was set recurring again.
+- **No such copy, no change:** the original keeps recurring.
+
+**Notes for later phases:**
+- *Phase 8:* nothing tracks whether a copy was changed, and nothing needs to. A recurrence set on a
+  task already done has no copy, so reopening that task keeps it.
+- *Phase 10:* history receives the cleared setting beside the status, as `(value, None)`.
 
 #### Phase 6: Series merge and delete
 
@@ -5845,7 +5870,7 @@ can set series mode until Phase 9.
 **Acceptance Criteria:**
 
 - [ ] Marker on rows; "did not recur" note; chain in history; removal warning.
-- [ ] E2E: complete → next copy; un-tick leaves no stray copy.
+- [ ] E2E: complete → next copy; un-tick keeps the next copy, and only it recurs.
 
 ---
 
