@@ -5,6 +5,7 @@ units of work so each write commits before the response is sent, keeping
 transaction ownership in the service layer rather than the controller.
 """
 
+from datetime import datetime
 from uuid import UUID
 
 from core_shared.models.journals import (
@@ -14,10 +15,15 @@ from core_shared.models.journals import (
 )
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core.journal.models.journal_series import JournalSeries
+from app.core.journal.models.journal_series import JournalSeries, ListedSeries
 from app.core.journal.models.repositories import (
     JournalRepository,
     JournalSeriesRepository,
+)
+from app.core.journal.services.journal_date_resolver import (
+    JournalDateResolver,
+    local_day_window,
+    today_in,
 )
 from app.infrastructure.unit_of_work import transactional
 
@@ -42,9 +48,11 @@ class JournalSeriesService:
         self,
         series_repo: JournalSeriesRepository,
         journal_repo: JournalRepository,
+        date_resolver: JournalDateResolver,
     ) -> None:
         self.series_repo = series_repo
         self.journal_repo = journal_repo
+        self.date_resolver = date_resolver
 
     async def get_series(self, series_id: UUID, user_id: str) -> JournalSeries:
         """Get a series by ID.
@@ -57,9 +65,18 @@ class JournalSeriesService:
             raise JournalSeriesNotFoundError(str(series_id))
         return series
 
-    async def list_series(self, user_id: str) -> list[JournalSeries]:
-        """List all series for a user, ordered by name."""
-        return await self.series_repo.find_all(user_id)
+    async def list_series(
+        self, user_id: str, now: datetime | None = None
+    ) -> list[ListedSeries]:
+        """List all series for a user, ordered by name, each active or not today."""
+        tz = await self.date_resolver.timezone_for(user_id)
+        active_ids = await self.series_repo.find_active_ids(
+            user_id, today_start=local_day_window(today_in(tz, now), tz).start
+        )
+        return [
+            ListedSeries(series=series, is_active=series.id in active_ids)
+            for series in await self.series_repo.find_all(user_id)
+        ]
 
     async def get_series_for_journal(
         self, journal_id: int, user_id: str

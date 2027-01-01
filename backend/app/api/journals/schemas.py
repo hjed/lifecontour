@@ -683,7 +683,39 @@ class JournalSeriesResource(BaseModel):
     links: JsonApiLinks | None = Field(default=None, description=RESOURCE_LINKS_DESC)
 
 
-class JournalSeriesListResponse(JsonApiCollectionResponse[JournalSeriesResource]):
+class JournalSeriesListItemAttributes(BaseModel):
+    """Attributes of a series in the series list."""
+
+    name: str = Field(..., description="Series name")
+    description: str | None = Field(..., description="Series description")
+    calendar_id: str | None = Field(
+        ..., description="Calendar the series was auto-created from, if any"
+    )
+    recurring_event_id: str | None = Field(
+        ..., description="Google recurring master event id, for auto-created series"
+    )
+    auto_created: bool = Field(
+        ..., description="Created by calendar sync rather than by the user"
+    )
+    is_active: bool = Field(
+        ..., description="Has a journal today or later that is not a cancelled event"
+    )
+
+
+class JournalSeriesListItemResource(BaseModel):
+    """A series in the series list, following JSON API specification."""
+
+    type: str = Field(default="journal-series", description=RESOURCE_TYPE_DESC)
+    id: str = Field(..., description="Series ID")
+    attributes: JournalSeriesListItemAttributes = Field(
+        ..., description="Series attributes"
+    )
+    links: JsonApiLinks | None = Field(default=None, description=RESOURCE_LINKS_DESC)
+
+
+class JournalSeriesListResponse(
+    JsonApiCollectionResponse[JournalSeriesListItemResource]
+):
     """Response model for a list of journal series."""
 
     pass

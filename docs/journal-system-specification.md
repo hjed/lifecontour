@@ -229,6 +229,13 @@ others by hand (a course of physio appointments, say). A journal can belong to
 several series. The tables are `journal_series`, `journal_series_members` and
 `journal_series_recurrence_aliases`.
 
+A series is **active** while it has a journal today or later, and **inactive**
+otherwise. Today is the user's local day, a multi-day journal counts until its
+last day is over, and a cancelled event never counts. A series with no journals
+is inactive. This is worked out each time the series are listed (`is_active` on
+`GET /api/journals/series` and the MCP `list_series`), because a series becomes
+inactive just by time passing.
+
 #### Merging series
 
 Two series sometimes describe one thing, for example a weekly meeting that was

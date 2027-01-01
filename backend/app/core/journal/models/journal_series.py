@@ -68,3 +68,11 @@ class JournalSeries:
     def auto_created(self) -> bool:
         """Whether this series was auto-created from a recurring calendar event."""
         return self.recurring_event_id is not None
+
+
+@dataclass(frozen=True)
+class ListedSeries:
+    """A series as listed on a given day: active while it has an event to come."""
+
+    series: JournalSeries
+    is_active: bool

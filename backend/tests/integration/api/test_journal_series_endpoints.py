@@ -1,6 +1,6 @@
 """Integration tests for journal series API endpoints."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -16,7 +16,10 @@ def _series_request(
     return {"data": {"type": "journal-series", "attributes": attributes}}
 
 
-def _journal_request(title: str = "Series member journal") -> dict[str, Any]:
+def _journal_request(
+    title: str = "Series member journal", *, days_from_now: int = 0
+) -> dict[str, Any]:
+    event_time = (datetime.now(UTC) + timedelta(days=days_from_now)).isoformat()
     return {
         "data": {
             "type": "journals",
@@ -24,8 +27,8 @@ def _journal_request(title: str = "Series member journal") -> dict[str, Any]:
                 "title": title,
                 "content": "",
                 "event_date_range": {
-                    "start": datetime.now(UTC).isoformat(),
-                    "end": datetime.now(UTC).isoformat(),
+                    "start": event_time,
+                    "end": event_time,
                 },
             },
         }
@@ -38,8 +41,12 @@ async def _create_series(client, name: str = "Physio appointments") -> str:
     return str(response.json()["data"]["id"])
 
 
-async def _create_journal(client, title: str = "Series member journal") -> int:
-    response = await client.post("/api/journals", json=_journal_request(title))
+async def _create_journal(
+    client, title: str = "Series member journal", *, days_from_now: int = 0
+) -> int:
+    response = await client.post(
+        "/api/journals", json=_journal_request(title, days_from_now=days_from_now)
+    )
     assert response.status_code == 201
     return int(response.json()["data"]["id"])
 
@@ -84,6 +91,28 @@ class TestJournalSeriesCRUD:
         assert response.status_code == 200
         names = [item["attributes"]["name"] for item in response.json()["data"]]
         assert names == ["Alpha series", "Zebra series"]
+
+    async def test_list_series_says_which_are_active(
+        self, integration_api_client
+    ) -> None:
+        for name, days_from_now in (("Over", -30), ("Running", 30)):
+            series_id = await _create_series(integration_api_client, name=name)
+            journal_id = await _create_journal(
+                integration_api_client, days_from_now=days_from_now
+            )
+            added = await integration_api_client.post(
+                f"/api/journals/{journal_id}/relationships/series",
+                json={"data": {"type": "journal-series", "id": series_id}},
+            )
+            assert added.status_code == 204
+
+        response = await integration_api_client.get("/api/journals/series")
+
+        activity = {
+            item["attributes"]["name"]: item["attributes"]["is_active"]
+            for item in response.json()["data"]
+        }
+        assert activity == {"Over": False, "Running": True}
 
     async def test_get_series_includes_member_journals(
         self, integration_api_client

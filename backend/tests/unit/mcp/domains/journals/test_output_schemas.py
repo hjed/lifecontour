@@ -80,6 +80,16 @@ async def test_a_merge_day_says_what_happens_to_it(
     assert "enum" in day["properties"]["kind"]
 
 
+async def test_every_listed_series_says_whether_it_is_active(
+    output_schemas: dict[str, dict[str, Any] | None],
+) -> None:
+    schema = output_schemas["list_series"]
+    assert schema is not None
+
+    listed = schema["properties"]["series"]["items"]
+    assert set(listed["required"]) == _SERIES_FIELDS | {"is_active"}
+
+
 async def test_a_missing_daily_summary_is_a_null_data_field(
     output_schemas: dict[str, dict[str, Any] | None],
 ) -> None:

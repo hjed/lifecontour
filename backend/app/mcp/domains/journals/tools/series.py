@@ -28,6 +28,7 @@ from app.core.journal.services.journal_series_service import (
 )
 from app.mcp.domains.journals.schemas import (
     JournalSeriesDetailMCPResponse,
+    JournalSeriesListItemMCP,
     JournalSeriesListMCPResponse,
     JournalSeriesMCPResponse,
     SeriesDeletedMCPResponse,
@@ -145,10 +146,20 @@ async def list_series(
 ) -> JournalSeriesListMCPResponse:
     """
     List all journal series for the current user, ordered by name.
+
+    Each series has is_active: whether it has a journal today or later, in the
+    user's timezone, that is not a cancelled event.
     """
     user_id = await get_current_user_id()
     all_series = await series_service.list_series(user_id)
-    return JournalSeriesListMCPResponse(series=[_series(s) for s in all_series])
+    return JournalSeriesListMCPResponse(
+        series=[
+            JournalSeriesListItemMCP.model_validate(
+                {**_series_fields(listed.series), "is_active": listed.is_active}
+            )
+            for listed in all_series
+        ]
+    )
 
 
 @tool(annotations=READ_ONLY)
