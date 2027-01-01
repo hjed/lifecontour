@@ -152,6 +152,18 @@ class TaskRepository(ABC):
         """
 
     @abstractmethod
+    async def has_copy_from_completion(self, task_id: int, user_id: str) -> bool:
+        """Whether the copy made when this task was last completed still exists.
+
+        A copy from an earlier completion does not count. Asked of a task that
+        is still done, before the save that reopens it forgets when it closed.
+
+        Args:
+            task_id: The completed task
+            user_id: The acting user; another user's task has no copy to find
+        """
+
+    @abstractmethod
     async def find_by_id(self, task_id: int, user_id: str) -> Task | None:
         """Find one of the user's tasks by id.
 

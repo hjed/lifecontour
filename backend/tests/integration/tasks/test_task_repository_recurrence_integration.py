@@ -12,6 +12,8 @@ repository to the promises later phases build on:
   as the copy's past does not change;
 - **a completed task's copy takes its place** — the original's list and
   position, whatever the entity says, and only for the original's owner;
+- **a completion's copy is told from an older one's** — which is what reopening
+  a recurring task asks;
 - **owner scoping** holds for a recurring task as for any other.
 
 The CHECKs themselves are proven in ``test_task_recurrence_constraints.py``.
@@ -34,13 +36,14 @@ from core_shared.models.tasks import (
     TaskStatus,
     next_recurring_copy,
 )
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
 from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from tests.integration.tasks.task_seeding import (
     OTHER_USER_ID,
     USER_ID,
+    committed_task_list,
     create_journal,
     create_list_task,
     seed_series,
@@ -265,6 +268,79 @@ class TestInsertRecurringCopy:
             their_list, OTHER_USER_ID
         )
         assert [task.id for task in on_their_list] == [theirs]
+
+
+async def _complete_leaving_a_copy(
+    task_repository: SqlTaskRepository, task_id: int, user_id: str = USER_ID
+) -> None:
+    task = await task_repository.find_by_id(task_id, user_id)
+    assert task is not None
+    done = await task_repository.save(task.with_status(TaskStatus.DONE))
+    copy = next_recurring_copy(done, date(2026, 11, 20), next_journal_id=None)
+    assert copy is not None
+    await task_repository.insert_recurring_copy(copy)
+
+
+class TestHasCopyFromCompletion:
+    """Whether the completion a task is in left a copy that still exists."""
+
+    async def test_the_completions_copy_is_found_for_its_owner_alone(
+        self,
+        async_connection: AsyncConnection,
+        task_repository: SqlTaskRepository,
+        list_id: int,
+    ) -> None:
+        task_id = await create_list_task(
+            async_connection, task_list_id=list_id, recurrence=_EVERY_TWO_WEEKS
+        )
+
+        await _complete_leaving_a_copy(task_repository, task_id)
+
+        assert await task_repository.has_copy_from_completion(task_id, USER_ID)
+        assert not await task_repository.has_copy_from_completion(
+            task_id, OTHER_USER_ID
+        )
+
+    async def test_a_completion_that_left_no_copy_has_none(
+        self,
+        async_connection: AsyncConnection,
+        task_repository: SqlTaskRepository,
+        list_id: int,
+    ) -> None:
+        task_id = await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            recurrence=_EVERY_TWO_WEEKS,
+            status=TaskStatus.DONE,
+        )
+
+        assert not await task_repository.has_copy_from_completion(task_id, USER_ID)
+
+    async def test_an_earlier_completions_copy_does_not_count(
+        self, async_engine: AsyncEngine
+    ) -> None:
+        """Each completion commits on its own, so each has its own time."""
+        async with committed_task_list(async_engine) as (owner, list_id):
+            async with async_engine.begin() as setup:
+                task_id = await create_list_task(
+                    setup,
+                    task_list_id=list_id,
+                    recurrence=_EVERY_TWO_WEEKS,
+                    user_id=owner,
+                )
+            async with async_engine.begin() as first:
+                await _complete_leaving_a_copy(SqlTaskRepository(first), task_id, owner)
+            for status in (TaskStatus.NOT_DONE, TaskStatus.DONE):
+                async with async_engine.begin() as later:
+                    repository = SqlTaskRepository(later)
+                    task = await repository.find_by_id(task_id, owner)
+                    assert task is not None
+                    await repository.save(task.with_status(status))
+
+            async with async_engine.connect() as check:
+                assert not await SqlTaskRepository(check).has_copy_from_completion(
+                    task_id, owner
+                )
 
 
 class TestRecurrenceUpdate:

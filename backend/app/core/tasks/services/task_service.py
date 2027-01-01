@@ -724,7 +724,10 @@ class TaskService:
         place there. No such journal, no copy: the completed task keeps its
         recurrence and names the series it stopped in, ``stopped_series_name``,
         in the same ``changed_fields``, until it leaves *done*. Moving it to *cancelled* clears
-        its recurrence, named in the same ``changed_fields``. The completed task is what is returned.
+        its recurrence, named in the same ``changed_fields``. So does moving it
+        from *done* back to *not done* while the copy that completion made still
+        exists: the copy is left as it is and carries the routine on. With no
+        such copy the task keeps recurring. The task named is what is returned.
 
         The pairs are what the method already decided — the old value
         comes from the locking read, which is the only place it still exists
@@ -908,7 +911,9 @@ class TaskService:
             # ``TaskStatus`` is a ``StrEnum`` and serialises to the same
             # ``"done"``, so the comment that used to stand here was wrong.
             changed_fields["status"] = (task.status.value, status.value)
-            if status is TaskStatus.CANCELLED and updated.recurrence is not None:
+            if updated.recurrence is not None and await self._ends_recurrence(
+                task, status, user_id
+            ):
                 changed_fields["recurrence"] = (
                     recurrence_event_value(updated.recurrence),
                     None,
@@ -1001,6 +1006,21 @@ class TaskService:
                 transaction=transaction,
             )
         return saved
+
+    async def _ends_recurrence(
+        self, task: Task, status: TaskStatus, user_id: str
+    ) -> bool:
+        """Whether moving a recurring task to ``status`` makes it a one-off.
+
+        Cancelling does. So does undoing a completion whose copy still exists:
+        the copy carries the routine on, and two tasks must not both recur.
+        """
+        if status is TaskStatus.CANCELLED:
+            return True
+        if (task.status, status) != (TaskStatus.DONE, TaskStatus.NOT_DONE):
+            return False
+        assert task.id is not None  # read from its row
+        return await self.task_repo.has_copy_from_completion(task.id, user_id)
 
     async def _find_next_journal(
         self,
