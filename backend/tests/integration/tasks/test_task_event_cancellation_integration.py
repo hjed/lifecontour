@@ -148,6 +148,16 @@ class Routine:
         )
         return copy.id
 
+    async def archive(self, *, archived: bool) -> None:
+        """Archive the routine's list, or take it out of the archive."""
+        await self.conn.execute(
+            text("UPDATE task_lists SET archived_at = :at WHERE id = :id"),
+            {
+                "at": FIXED_PAST_INSTANT if archived else None,
+                "id": self.weekly.list_id,
+            },
+        )
+
     async def recurs(self, task_id: int) -> bool:
         mode = await self.conn.scalar(
             text("SELECT recurrence_mode FROM tasks WHERE id = :id"), {"id": task_id}
@@ -328,14 +338,33 @@ class TestTheEventIsCancelled:
         assert not await weekly.recurs(copy)
 
     async def test_an_archived_lists_task_is_left_alone(self, weekly: Routine) -> None:
-        await weekly.conn.execute(
-            text("UPDATE task_lists SET archived_at = now() WHERE id = :id"),
-            {"id": weekly.weekly.list_id},
-        )
+        await weekly.archive(archived=True)
 
         await weekly.cancel(0)
 
         assert await weekly.rows() == [Row(OPEN, 0, True)]
+
+    async def test_a_task_due_outside_its_series_keeps_its_status(
+        self, async_connection: AsyncConnection, service: TaskService, list_id: int
+    ) -> None:
+        elsewhere = await seed_weekly(async_connection, list_id)
+        weekly = Routine(
+            async_connection,
+            service,
+            await seed_weekly(async_connection, list_id, due_week=None),
+        )
+        await async_connection.execute(
+            text("UPDATE tasks SET due_journal_id = :journal WHERE id = :id"),
+            {"journal": elsewhere.journals[0], "id": weekly.weekly.task_id},
+        )
+
+        await Routine(async_connection, service, elsewhere).cancel(0)
+
+        task = await SqlTaskRepository(async_connection).find_by_id(
+            weekly.weekly.task_id, USER_ID
+        )
+        assert task is not None
+        assert (task.status, task.recurrence) == (OPEN, weekly.weekly.recurrence)
 
     async def test_another_users_series_is_not_reached(
         self, async_connection: AsyncConnection, service: TaskService, weekly: Routine
@@ -422,6 +451,42 @@ class TestTheEventIsRestored:
         await weekly.restore(2)
 
         assert await weekly.rows() == [Row(CANCELLED, 0, True), Row(OPEN, 2, True)]
+
+    async def test_restored_in_the_archive_it_takes_the_routine_from_a_copy_cancelled_later(
+        self, weekly: Routine
+    ) -> None:
+        await weekly.cancel(0)
+        await weekly.archive(archived=True)
+        await weekly.restore(0)
+        await weekly.archive(archived=False)
+
+        await weekly.cancel(1)
+
+        assert await weekly.rows() == [Row(OPEN, 0, True), Row(CANCELLED, 1, False)]
+
+    async def test_a_waiting_copy_that_recurs_in_another_series_keeps_doing_so(
+        self, async_connection: AsyncConnection, weekly: Routine
+    ) -> None:
+        await weekly.cancel(0)
+        copy = await weekly.task(1)
+        assert copy.id is not None
+        other = await seed_series(async_connection, "Other")
+        await async_connection.execute(
+            text("""
+                INSERT INTO journal_series_members (series_id, journal_id)
+                VALUES (:series_id, :journal_id)
+            """),
+            {"series_id": other, "journal_id": weekly.weekly.journals[1]},
+        )
+        await async_connection.execute(
+            text("UPDATE tasks SET recurrence_series_id = :series_id WHERE id = :id"),
+            {"series_id": other, "id": copy.id},
+        )
+        await weekly.cancel(1)
+
+        await weekly.restore(0)
+
+        assert await weekly.rows() == [Row(OPEN, 0, False), Row(CANCELLED, 1, True)]
 
     async def test_a_task_cancelled_by_hand_stays_cancelled(
         self, weekly: Routine
@@ -702,6 +767,45 @@ class TestACancellationOverlapsAnotherWrite:
                 assert await routine(check, weekly) == [
                     Row(CANCELLED, 0, True),
                     Row(OPEN, 3, True),
+                ]
+
+    async def test_it_waits_for_a_copy_holding_no_later_task(
+        self, async_engine: AsyncEngine
+    ) -> None:
+        """A reorder of the list locks its open tasks in id order."""
+        async with committed_weekly(async_engine) as (owner, weekly):
+            async with async_engine.begin() as setup:
+                await self._routine(setup, owner, weekly).cancel(0)
+            async with async_engine.begin() as setup:
+                copy = await self._routine(setup, owner, weekly).task(1)
+                later_id = await create_list_task(
+                    setup,
+                    task_list_id=weekly.list_id,
+                    due_journal_id=weekly.journals[1],
+                    recurrence=weekly.recurrence,
+                    user_id=owner,
+                )
+            assert copy.id is not None and copy.id < later_id
+
+            def locking(task_id: int) -> Write:
+                async def lock(conn: AsyncConnection) -> None:
+                    await SqlTaskRepository(conn).find_by_id_for_update(task_id, owner)
+
+                return lock
+
+            async def cancel(conn: AsyncConnection) -> None:
+                await self._routine(conn, owner, weekly).cancel(1)
+
+            await overlap(
+                async_engine, locking(copy.id), cancel, then=locking(later_id)
+            )
+
+            async with async_engine.connect() as check:
+                assert await routine(check, weekly) == [
+                    Row(CANCELLED, 0, True),
+                    Row(OPEN, 2, True),
+                    Row(CANCELLED, 1, True),
+                    Row(OPEN, 2, True),
                 ]
 
 
