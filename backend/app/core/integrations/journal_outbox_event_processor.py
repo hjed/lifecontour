@@ -1938,8 +1938,19 @@ class JournalOutboxEventProcessor:
         calendars, so removing it from one of them says nothing about the
         others — declining a meeting on a personal calendar must not cancel
         the copy still sitting on a work calendar. The link is always marked;
-        the journal follows only when the last one goes.
+        the journal follows only when the last one goes. The event's row is
+        locked before the links are read, as a sync restoring the event in
+        another calendar locks it before its link: whichever is second then
+        sees what the first decided.
         """
+        await self.connection.execute(
+            text("""
+                SELECT 1 FROM journal_calendar_info
+                WHERE journal_id = :journal_id
+                FOR UPDATE
+            """),
+            {"journal_id": journal_id},
+        )
         await self.connection.execute(
             text("""
                 UPDATE journal_external_event_links
