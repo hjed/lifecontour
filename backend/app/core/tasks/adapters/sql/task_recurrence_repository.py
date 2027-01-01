@@ -37,10 +37,19 @@ _LOCK_TASKS_TO_COMPARE = text(
     """
 )
 
+_COPY_IS_UNEDITED = """
+    (copy.task_list_id, copy.text, copy.flagged, copy.icon, copy.due_date,
+     copy.contact_ids)
+    IS NOT DISTINCT FROM
+    (original.task_list_id, original.text, original.flagged, original.icon,
+     original.due_date, original.contact_ids)
+"""
+
 # An event restored by the merge leaves its task a one-off beside the copy that
 # carries the routine on, so a routine is its recurring task and, open, the task
-# that one is the copy of. A copy that is done carries nothing on.
-_ROUTINES = """
+# that one is the copy of. A copy that is done carries nothing on, and an edited
+# one carries on other work: its original then replaces no task that recurs.
+_ROUTINES = f"""
     routines AS (
         SELECT t.*,
                (t.id = ANY(:moved_ids)
@@ -76,6 +85,13 @@ _ROUTINES = """
               duplicate.creating_journal_id, duplicate.contact_ids,
               duplicate.linked_journal_ids)
         WHERE duplicate.moved AND NOT kept.moved
+          AND (kept.recurrence_series_id IS NOT NULL
+               OR duplicate.recurrence_series_id IS NULL
+               OR EXISTS (SELECT 1
+                          FROM routines original
+                          JOIN routines copy
+                            ON copy.recurrence_of_task_id = original.id
+                          WHERE original.id = kept.id AND {_COPY_IS_UNEDITED}))
     )
 """
 
@@ -100,11 +116,7 @@ _FIND_IDENTICAL = text(
       AND original.recurrence_series_id IS NULL
       AND copy.status = :open
       AND copy.linked_journal_ids = '{{}}'
-      AND (copy.task_list_id, copy.text, copy.flagged, copy.icon, copy.due_date,
-           copy.contact_ids)
-          IS NOT DISTINCT FROM
-          (original.task_list_id, original.text, original.flagged, original.icon,
-           original.due_date, original.contact_ids)
+      AND {_COPY_IS_UNEDITED}
     """
 ).bindparams(**_STATUSES)
 
