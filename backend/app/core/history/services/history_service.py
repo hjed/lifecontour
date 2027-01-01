@@ -705,7 +705,8 @@ class HistoryService:
         **Four other types are mapped here**, which is why this docstring is not
         only about updates. The fourth, ``TaskListMembershipChanged``, is a move
         onto, between or off task lists: one ``task_list_id`` pair, ``None`` on
-        the side with no list. The third, ``TaskJournalLinksRemoved``, is a journal
+        the side with no list, and a ``recurrence`` pair ending in ``None`` when
+        leaving cleared one. The third, ``TaskJournalLinksRemoved``, is a journal
         delete's detach of a list task, in the merge's vocabulary with every
         pair ending in ``None``. The second is
         :class:`~app.core.tasks.models.events.TaskJournalLinksRepointed`, which a

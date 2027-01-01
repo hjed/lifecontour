@@ -1779,6 +1779,13 @@ class TestRemoveTaskFromListDocumentsItself:
         assert "lapsed" in description
         assert "move it to another list, cancel it or delete it" in description
         assert "archived" in description
+        assert "stops recurring" in description
+
+    async def test_the_answer_is_the_read_answer_plus_the_cleared_flag(self) -> None:
+        schema = await _output_schema("remove_task_from_list")
+
+        assert set(schema["properties"]) == _READ_FIELDS | {"recurrence_cleared"}
+        assert schema["properties"]["recurrence_cleared"]["type"] == "boolean"
 
 
 @pytest.mark.unit

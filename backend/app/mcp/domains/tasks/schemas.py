@@ -173,6 +173,17 @@ class TaskReadMCP(TaskMCP):
     )
 
 
+class TaskRemovedFromListMCP(TaskReadMCP):
+    """A task just taken off its list."""
+
+    recurrence_cleared: bool = Field(
+        description=(
+            "Whether this call ended the task's recurrence: only a task on a "
+            "list can recur"
+        )
+    )
+
+
 class GroupedTaskMCP(TaskReadMCP):
     """A task under one of a journal's role groups."""
 

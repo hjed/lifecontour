@@ -66,6 +66,7 @@ from app.mcp.domains.tasks.schemas import (
     TaskJournalLinkResponse,
     TaskMCP,
     TaskReadMCP,
+    TaskRemovedFromListMCP,
     UpcomingTasksResponse,
     UpcomingWindowMCP,
 )
@@ -591,7 +592,7 @@ async def remove_task_from_list(
     db_connection: AsyncConnection = mcp_depends(get_async_connection),
     task_service: TaskService = mcp_depends(get_task_service),
     task_read_service: TaskReadService = mcp_depends(get_task_read_service),
-) -> TaskReadMCP:
+) -> TaskRemovedFromListMCP:
     """
     Take a task off its list, making it a journal-only task.
 
@@ -606,13 +607,18 @@ async def remove_task_from_list(
     whose due journal has already ended, or was cancelled, is lapsed the moment
     it leaves. Tell the user when that happens.
 
+    A recurring task stops recurring when it leaves, because only a task on a
+    list can recur; recurrence_cleared says whether this call did that, so tell
+    the user. If the task was already completed, the next copy it left is a
+    separate task: it stays on its list and keeps recurring.
+
     Removing a task that is on no list changes nothing. A task on an archived
     list cannot leave it until the list is unarchived. If the task left its
     list while this call waited, it is refused: read the task again and retry.
     """
     user_id = await get_current_user_id()
 
-    await task_service.remove_from_list(
+    cleared = await task_service.remove_from_list(
         user_id=user_id,
         task_id=task_id,
         transaction=db_connection,
@@ -620,7 +626,9 @@ async def remove_task_from_list(
         changed_by="mcp",
     )
     model = await task_read_service.read_model(user_id, task_id)
-    return task_read_mcp(model)
+    return TaskRemovedFromListMCP(
+        **task_read_mcp(model).model_dump(), recurrence_cleared=cleared is not None
+    )
 
 
 @tool(annotations=IDEMPOTENT_WRITE)

@@ -5833,14 +5833,44 @@ can set a recurrence until Phase 9.
 
 - [ ] Follows the surviving series; falls back to no date.
 
-#### Phase 7: Leaving a list
+#### Phase 7: Leaving a list ✅ DONE
 
+**Status:** ✅ Done — one PR.
 **Prerequisites:** Phase 1.
-**Estimated diff:** ~60 production → **~450 tracked**
+**Estimated diff:** ~60 production → **~450 tracked** · **Actual:** ~180 production →
+**~640 tracked**
 
 **Acceptance Criteria:**
 
-- [ ] Removal from the list, or surviving the list's deletion, clears recurrence; flagged in the response.
+- [x] Removal from the list, or surviving the list's deletion, clears recurrence; flagged in the response.
+
+**Delivered:**
+- `SqlTaskRepository.remove_from_list` and `release_list_tasks` clear the recurrence with the list,
+  and `TaskListMembershipChanged` carries it into history as `(value, None)`. No migration, no UI.
+- Removal answers `meta.recurrence_cleared` on REST and `recurrence_cleared` on MCP. MCP
+  `delete_task_list` answers `recurrence_cleared_task_ids`.
+- The rules are in [Domain Architecture → Leaving a list](../architecture/domain-architecture.md#leaving-a-list).
+
+**Tests:** unit `test_task_events.py`, `test_task_service_remove_from_list.py`,
+`test_task_list_service_delete.py` and the two MCP schema files; integration
+`test_task_repository_recurrence_integration.py`,
+`test_task_service_remove_from_list_integration.py`, `test_task_list_service_integration.py`,
+`api/test_task_remove_from_list_endpoints.py`, `mcp/test_task_tools_mcp.py` and
+`mcp/test_task_list_tools_mcp.py`. No E2E: nothing in the UI can set a recurrence until Phase 9.
+
+**Decisions (recorded during implementation):**
+- **A REST list delete stays 204** (user decision), as every delete does, so only MCP names the
+  tasks that stopped recurring. Each one's history records it.
+- **A retried removal answers `false`**: the first request cleared the setting.
+- **A completed task's setting is cleared too.** Its copy is untouched by a removal; a list delete
+  deletes a copy still on that list.
+
+**Notes for later phases:**
+- *Phase 8:* a recurrence can be exposed: no path off a list is refused by the table any more. Refuse
+  setting one on a journal-only task.
+- *Phase 10:* the removal warning comes before the action, from the task's own recurrence;
+  `recurrence_cleared` only confirms it. History receives `recurrence` beside `task_list_id`. A list
+  delete's confirmation has no count of recurring tasks to show.
 
 #### Phase 8: Set, change, clear recurrence
 

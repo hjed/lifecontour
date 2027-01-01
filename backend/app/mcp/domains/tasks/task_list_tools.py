@@ -554,6 +554,11 @@ async def delete_task_list(
     answer names both sets of task ids. The list's history stays readable with
     ``get_task_list_history``, ending in ``__deleted__``.
 
+    A kept task that was recurring stops recurring, because only a task on a
+    list can recur; recurrence_cleared_task_ids names those, so tell the user.
+    If such a task was completed, its next copy is deleted with this list when
+    it is still on it, and keeps recurring when it was moved to another.
+
     An archived list is read-only and is refused: unarchive it first. A list
     that does not exist or belongs to someone else is reported as not found. If
     another change to the list is in flight at the same moment the delete is
@@ -572,6 +577,7 @@ async def delete_task_list(
         task_list_id=deletion.task_list_id,
         deleted_task_ids=list(deletion.deleted_task_ids),
         kept_task_ids=list(deletion.kept_task_ids),
+        recurrence_cleared_task_ids=list(deletion.cleared_recurrences),
     )
 
 

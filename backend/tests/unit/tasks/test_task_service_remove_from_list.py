@@ -9,6 +9,8 @@ What is pinned against mocked ports:
 
 - the repository call and the one event, ``TaskListMembershipChanged`` from the
   list to ``None``;
+- the answer and the event's extra pair for a task that recurred: the setting
+  leaving cleared;
 - the **lock order** — a plain read of the task, its list ``FOR SHARE``, then
   the task row — so a removal never holds a task while it waits for a list;
 - the re-check under the task lock: a task that changed lists after the read is
@@ -28,12 +30,14 @@ from unittest.mock import AsyncMock
 import pytest
 from core_shared.models.history import Provenance
 from core_shared.models.tasks import (
+    NoDateRecurrence,
     Task,
     TaskList,
     TaskListArchivedError,
     TaskListChangedConcurrentlyError,
     TaskListRemovalNeedsJournalsError,
     TaskNotFoundError,
+    TaskRecurrence,
 )
 
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
@@ -69,7 +73,9 @@ def make_task_list(*, archived: bool = False) -> TaskList:
 
 def left(task: Task) -> Task:
     """What ``remove_from_list`` hands back: the task with no list."""
-    return replace(task, task_list_id=None, position=None, due_date=None)
+    return replace(
+        task, task_list_id=None, position=None, due_date=None, recurrence=None
+    )
 
 
 @pytest.fixture
@@ -175,7 +181,7 @@ async def remove(
     task_id: int = TASK_ID,
     source: Provenance = Provenance.SYSTEM,
     changed_by: str = "system",
-) -> Task:
+) -> TaskRecurrence | None:
     return await service.remove_from_list(
         user_id=USER_ID,
         task_id=task_id,
@@ -191,14 +197,33 @@ class TestARemoval:
         self,
         service: TaskService,
         task_repo: AsyncMock,
-        task: Task,
         mock_transaction: AsyncMock,
     ) -> None:
-        removed = await remove(service, mock_transaction)
+        cleared = await remove(service, mock_transaction)
 
         task_repo.remove_from_list.assert_awaited_once_with(TASK_ID, USER_ID)
-        assert removed == left(task)
-        assert removed.task_list_id is None
+        assert cleared is None
+
+    @pytest.mark.asyncio
+    async def test_a_recurring_task_is_answered_with_the_setting_it_lost(
+        self,
+        service: TaskService,
+        task: Task,
+        locked: dict[int, Task | None],
+        mock_event_publisher: AsyncMock,
+        mock_transaction: AsyncMock,
+    ) -> None:
+        """From the locked row: here the setting was made after the plain read."""
+        locked[TASK_ID] = replace(task, recurrence=NoDateRecurrence())
+
+        cleared = await remove(service, mock_transaction)
+
+        assert cleared == NoDateRecurrence()
+        [event] = published_events(mock_event_publisher)
+        assert event.event_data["changed_fields"] == {
+            "task_list_id": (TASK_LIST_ID, None),
+            "recurrence": ("no_date", None),
+        }
 
     @pytest.mark.asyncio
     async def test_one_membership_event_names_the_list_it_left(
@@ -277,13 +302,10 @@ class TestAJournalOnlyTask:
         return make_task()
 
     @pytest.mark.asyncio
-    async def test_it_is_answered_unchanged(
-        self,
-        service: TaskService,
-        task: Task,
-        mock_transaction: AsyncMock,
+    async def test_nothing_is_cleared(
+        self, service: TaskService, mock_transaction: AsyncMock
     ) -> None:
-        assert await remove(service, mock_transaction) == task
+        assert await remove(service, mock_transaction) is None
 
     @pytest.mark.asyncio
     async def test_nothing_is_locked_written_or_published(
@@ -359,7 +381,7 @@ class TestTheRefusals:
         _assert_nothing_happened(task_repo, mock_event_publisher)
 
     @pytest.mark.asyncio
-    async def test_a_task_removed_meanwhile_is_answered_unchanged(
+    async def test_a_task_removed_meanwhile_is_a_no_op(
         self,
         service: TaskService,
         task_repo: AsyncMock,
@@ -372,7 +394,7 @@ class TestTheRefusals:
         same no-op a removal sent afterwards gets, not a conflict."""
         locked[TASK_ID] = left(task)
 
-        assert await remove(service, mock_transaction) == left(task)
+        assert await remove(service, mock_transaction) is None
 
         _assert_nothing_happened(task_repo, mock_event_publisher)
 
@@ -493,7 +515,7 @@ class TestAListDeletedMeanwhile:
         return {"list": None}
 
     @pytest.mark.asyncio
-    async def test_a_task_it_kept_is_answered_unchanged(
+    async def test_a_task_it_kept_is_a_no_op(
         self,
         service: TaskService,
         task_repo: AsyncMock,
@@ -506,7 +528,7 @@ class TestAListDeletedMeanwhile:
         a task that still exists."""
         reread[TASK_ID] = left(task)
 
-        assert await remove(service, mock_transaction) == left(task)
+        assert await remove(service, mock_transaction) is None
 
         task_repo.find_by_id_for_update.assert_not_awaited()
         _assert_nothing_happened(task_repo, mock_event_publisher)

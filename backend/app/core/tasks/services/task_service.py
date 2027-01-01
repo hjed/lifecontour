@@ -44,6 +44,7 @@ from core_shared.models.tasks import (
     TaskListNotFoundError,
     TaskListRemovalNeedsJournalsError,
     TaskNotFoundError,
+    TaskRecurrence,
     TaskReopenNotAcknowledgedError,
     TaskStatus,
     TaskStatusTransitionError,
@@ -2087,7 +2088,7 @@ class TaskService:
         transaction: AsyncConnection,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
-    ) -> Task:
+    ) -> TaskRecurrence | None:
         """Take one of the user's tasks off its list, making it journal-only.
 
         The specification's *Moving tasks*: only a task holding **both** a
@@ -2098,6 +2099,10 @@ class TaskService:
         by the journal-only rule from now on (immediately, if its due journal
         has passed or been cancelled). Whether it did is a read: lapse is
         derived, never stored, so the surfaces answer with the read model.
+
+        **Its recurrence is cleared**, whatever its status, because only a list
+        task may recur. A copy an earlier completion left is another task: it
+        stays where it is and still recurs.
 
         **Removing a task that is on no list is a no-op**: nothing is locked,
         written or published, as a move to the task's own list writes nothing.
@@ -2125,7 +2130,11 @@ class TaskService:
         seen.
 
         Publishes one :class:`TaskListMembershipChanged` from the list to
-        ``None``.
+        ``None``, naming the recurrence it cleared, if any.
+
+        Returns:
+            The recurrence this removal cleared; ``None`` when the task did not
+            recur, and for the no-op.
 
         Raises:
             TaskNotFoundError: The task does not exist or is not the user's.
@@ -2141,7 +2150,7 @@ class TaskService:
         peeked = await self._require_task(task_id, user_id)
         task_list_id = peeked.task_list_id
         if task_list_id is None:
-            return peeked
+            return None
 
         try:
             await self._hold_list_writable(task_list_id, task_id, user_id)
@@ -2151,7 +2160,7 @@ class TaskService:
             # answer for what it left: the no-op, or not found.
             current = await self._require_task(task_id, user_id)
             if current.task_list_id is None:
-                return current
+                return None
             raise TaskListChangedConcurrentlyError(task_id) from None
         task = await self.task_repo.find_by_id_for_update(task_id, user_id)
         if task is None:
@@ -2159,7 +2168,7 @@ class TaskService:
         if task.task_list_id is None:
             # Another removal of this task won while this one waited: answer as
             # a removal sent afterwards would — the same no-op.
-            return task
+            return None
         if task.task_list_id != task_list_id:
             raise TaskListChangedConcurrentlyError(task_id)
         if task.creating_journal_id is None or task.due_journal_id is None:
@@ -2169,19 +2178,20 @@ class TaskService:
                 missing_due=task.due_journal_id is None,
             )
 
-        removed = await self.task_repo.remove_from_list(task_id, user_id)
+        await self.task_repo.remove_from_list(task_id, user_id)
         await self.event_publisher.publish(
             TaskListMembershipChanged(
                 task_id=task_id,
                 user_id=user_id,
                 previous_task_list_id=task_list_id,
                 task_list_id=None,
+                cleared_recurrence=task.recurrence,
                 source=source,
                 changed_by=changed_by,
                 transaction=transaction,
             )
         )
-        return removed
+        return task.recurrence
 
     @transactional
     async def create_task_with_trail(

@@ -16,7 +16,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from core_shared.models.tasks import MAX_TASK_LIST_NAME_LENGTH, TaskIcon, TaskStatus
+from core_shared.models.tasks import (
+    MAX_TASK_LIST_NAME_LENGTH,
+    NoDateRecurrence,
+    TaskIcon,
+    TaskStatus,
+)
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -632,6 +637,14 @@ class TestDeleteTaskListTool:
             creating_journal_id=creating_id,
             due_journal_id=due_id,
         )
+        kept_recurring = await create_list_task(
+            clean_database,
+            task_list_id=seeded.id,
+            position=3,
+            creating_journal_id=creating_id,
+            due_journal_id=due_id,
+            recurrence=NoDateRecurrence(),
+        )
 
         async with authenticated_lifespan_client() as client:
             result = await _call(client, "delete_task_list", task_list_id=seeded.id)
@@ -641,7 +654,8 @@ class TestDeleteTaskListTool:
             "deleted": True,
             "task_list_id": seeded.id,
             "deleted_task_ids": [open_task, done_task],
-            "kept_task_ids": [kept],
+            "kept_task_ids": [kept, kept_recurring],
+            "recurrence_cleared_task_ids": [kept_recurring],
         }
         assert gone["error"] == "Not found"
         assert not await task_exists(clean_database, open_task)

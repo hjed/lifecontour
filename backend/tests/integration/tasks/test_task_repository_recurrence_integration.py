@@ -10,6 +10,8 @@ repository to the promises later phases build on:
   it alone on any other edit;
 - **the "recurrence of" link is written once** — an update never rewrites it,
   as the copy's past does not change;
+- **leaving a list clears the setting** — a removal and a list's release both,
+  whatever the mode, as the table allows a recurrence only on a list;
 - **a completed task's copy takes its place** — the original's list and
   position, whatever the entity says, and only for the original's owner;
 - **a completion's copy is told from an older one's** — which is what reopening
@@ -414,6 +416,71 @@ class TestRecurrenceUpdate:
         found = await _read(task_repository, copy_id)
         assert found.text == "renamed"
         assert found.recurrence_of_task_id == original_id
+
+
+class TestLeavingAList:
+    """A task off every list cannot recur, so leaving one clears the setting."""
+
+    async def test_a_removal_clears_every_mode(
+        self,
+        async_connection: AsyncConnection,
+        task_repository: SqlTaskRepository,
+        list_id: int,
+        series_recurrence: SeriesRecurrence,
+        task_anchors: tuple[int, int],
+    ) -> None:
+        creating_id, due_id = task_anchors
+        for recurrence in await _recurrences(series_recurrence):
+            task_id = await create_list_task(
+                async_connection,
+                task_list_id=list_id,
+                creating_journal_id=creating_id,
+                due_journal_id=due_id,
+                recurrence=recurrence,
+            )
+
+            removed = await task_repository.remove_from_list(task_id, USER_ID)
+
+            assert (removed.task_list_id, removed.recurrence) == (None, None)
+            assert await _read(task_repository, task_id) == removed
+
+    async def test_a_release_clears_every_mode_and_names_what_it_cleared(
+        self,
+        async_connection: AsyncConnection,
+        task_repository: SqlTaskRepository,
+        list_id: int,
+        series_recurrence: SeriesRecurrence,
+        task_anchors: tuple[int, int],
+    ) -> None:
+        creating_id, due_id = task_anchors
+        recurring = {
+            await create_list_task(
+                async_connection,
+                task_list_id=list_id,
+                creating_journal_id=creating_id,
+                due_journal_id=due_id,
+                recurrence=recurrence,
+            ): recurrence
+            for recurrence in await _recurrences(series_recurrence)
+        }
+        one_off = await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            creating_journal_id=creating_id,
+            due_journal_id=due_id,
+        )
+        deleted = await create_list_task(
+            async_connection, task_list_id=list_id, recurrence=NoDateRecurrence()
+        )
+
+        released = await task_repository.release_list_tasks(list_id, USER_ID)
+
+        assert released.deleted_task_ids == (deleted,)
+        assert released.kept_task_ids == (*recurring, one_off)
+        assert released.cleared_recurrences == recurring
+        for task_id in recurring:
+            kept = await _read(task_repository, task_id)
+            assert (kept.task_list_id, kept.recurrence) == (None, None)
 
 
 class TestStoppedSeriesUpdate:

@@ -279,7 +279,7 @@ the *creating* journal where it arose and the *due* journal where it matters.
   the rest as journal-only tasks), and the list exclusively only at the end, with `NOWAIT` — a
   holder then may be waiting on one of its tasks, so the delete refuses with `TaskListBusyError`
   rather than risk a deadlock. It publishes `TaskDeleted` per deleted task, `TaskListMembershipChanged`
-  `{task_list_id: [id, null]}` per kept one, then `TaskListDeleted`. A task write waits for the delete
+  `{task_list_id: [id, null]}` per kept one (with any recurrence it lost), then `TaskListDeleted`. A task write waits for the delete
   on its task and goes on if the delete kept it, as a journal-only task. A *task* delete refuses after its `DELETE … RETURNING
   task_list_id`, and raising rolls the unit of work back. Merges of journals and contacts still
   re-point an archived list's task links: they are the journal's and the contact's operations.
@@ -385,7 +385,8 @@ the *creating* journal where it arose and the *due* journal where it matters.
   `changed_fields` entry does not.
   **List membership is one event, `TaskListMembershipChanged`**, for joining a list, moving between
   lists and leaving one: its `changed_fields` carries `task_list_id` as `(old, new)` (`None` on the
-  absent side), and it is projected by `TaskUpdated`'s handler. The aggregate is the task, though the
+  absent side), plus `recurrence` as `(old, None)` when leaving cleared one, and it is projected by
+  `TaskUpdated`'s handler. The aggregate is the task, though the
   type name begins `TaskList`. `TaskService.move_to_list` publishes it, and
   `TaskService.remove_from_list` (Phase 27) publishes it with `None` as the new list; a move to the
   task's own list, or a removal of a task on no list, is a no-op and publishes nothing. Position is never carried. **Lock order for a move**: both lists
@@ -1362,6 +1363,20 @@ not count. It is asked once the original's row is locked and before the save cle
 With no such copy — deleted, or never made because the series had no next journal — the original
 keeps recurring. A cancelled copy still counts: cancelling it ended the routine, and reopening the
 original does not restart it.
+
+### Leaving a list
+
+Only a task on a list can recur, so a task taken off its list (`TaskService.remove_from_list`) or
+kept when its list is deleted (`TaskListService.delete_task_list`) loses its recurrence, whatever
+its status. The repository clears it in the statement that clears the list, and the task's
+`TaskListMembershipChanged` names it. A move between lists keeps it.
+
+The answer says so, except a REST list delete, which is a 204: `meta.recurrence_cleared` on a REST
+removal, `recurrence_cleared` and `recurrence_cleared_task_ids` on the two MCP tools.
+
+A completed task's next copy is a task of its own. A removal leaves it on the list, still recurring.
+A list delete deletes it if it is still on that list, because a copy never has a creating journal;
+one already moved to another list keeps recurring.
 
 ### A list's tasks
 

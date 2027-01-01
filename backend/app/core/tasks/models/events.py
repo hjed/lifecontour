@@ -480,6 +480,10 @@ class TaskListMembershipChanged(DomainEvent):
     new list, but reordering is not history, so where it landed is not part of
     the announcement.
 
+    **Leaving also announces the recurrence it cleared**, as ``recurrence`` from
+    the setting to ``None``: only a list task may recur. A task that did not
+    recur has no such entry.
+
     **``changed_fields`` is built here**, as :class:`TaskDueJournalRetargeted`
     builds its own, so the pair cannot be handed over the wrong way round.
     """
@@ -490,11 +494,20 @@ class TaskListMembershipChanged(DomainEvent):
         user_id: str,
         previous_task_list_id: int | None,
         task_list_id: int | None,
+        cleared_recurrence: TaskRecurrence | None = None,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
         transaction: AsyncConnection | None = None,
     ):
         now = datetime.now(tz=UTC)
+        changed_fields: dict[str, tuple[int | str | None, int | str | None]] = {
+            "task_list_id": (previous_task_list_id, task_list_id)
+        }
+        if cleared_recurrence is not None:
+            changed_fields["recurrence"] = (
+                recurrence_event_value(cleared_recurrence),
+                None,
+            )
         super().__init__(
             event_id=f"task_list_membership_changed_{task_id}_{now.isoformat()}",
             occurred_at=now,
@@ -503,9 +516,7 @@ class TaskListMembershipChanged(DomainEvent):
             event_data={
                 "task_id": task_id,
                 "user_id": user_id,
-                "changed_fields": {
-                    "task_list_id": (previous_task_list_id, task_list_id)
-                },
+                "changed_fields": changed_fields,
                 "source": source.value,
                 "changed_by": changed_by,
             },

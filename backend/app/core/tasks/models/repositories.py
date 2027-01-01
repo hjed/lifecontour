@@ -247,8 +247,8 @@ class TaskRepository(ABC):
         Each of the user's tasks on the list is locked, in ascending id, and
         then either deleted or kept. **Kept** are the tasks holding both a
         creating and a due journal: they become journal-only — no list, no
-        position, no due date — with everything else as it was. **Deleted** is
-        every other task, open or closed, with its contact and
+        position, no due date, no recurrence — with everything else as it was.
+        **Deleted** is every other task, open or closed, with its contact and
         intermediate-journal links.
 
         The caller must hold the list ``FOR SHARE`` already, inside its unit of
@@ -260,7 +260,8 @@ class TaskRepository(ABC):
             user_id: The acting user; another user's tasks are never touched
 
         Returns:
-            The ids deleted and the ids kept, each ascending.
+            The ids deleted and the ids kept, each ascending, and the recurrence
+            each kept task lost.
         """
 
     @abstractmethod
@@ -742,11 +743,12 @@ class TaskRepository(ABC):
     async def remove_from_list(self, task_id: int, user_id: str) -> Task:
         """Take one of the user's tasks off its list, making it journal-only.
 
-        Clears the list, the position and the due date in one statement — the
-        table's CHECKs are row-level, and a due date may only sit on a list
-        task. Holds the task's list ``FOR SHARE`` (see the class's lock order):
-        a removal places nothing, and ``TaskService.remove_from_list`` already
-        holds that share lock and the task row, which makes both locks free.
+        Clears the list, the position, the due date and the recurrence in one
+        statement — the table's CHECKs are row-level, and a due date or a
+        recurrence may only sit on a list task. Holds the task's list ``FOR
+        SHARE`` (see the class's lock order): a removal places nothing, and
+        ``TaskService.remove_from_list`` already holds that share lock and the
+        task row, which makes both locks free.
 
         Only a task holding both a creating and a due journal may leave (spec
         *Moving tasks*); that is the caller's to check under lock, and the
