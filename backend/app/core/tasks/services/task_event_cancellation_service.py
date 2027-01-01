@@ -244,16 +244,20 @@ class TaskEventCancellationService:
         It is not once it is done, cancelled or re-dated by hand, or undated by
         its journal's deletion. An original with no place left in the series
         says nothing about where its copy belongs, which then waits for its own
-        event.
+        event. Read again once the copy is held: the user may have re-dated it
+        while this waited.
         """
+        assert waiting.id is not None  # read from its row
+        copy = await self._hold_writable(found.task_id, settling.user_id)
+        held = await self.waiting_repo.find_copy(waiting.id, settling.user_id)
         if (
-            found.placed_by_hand
-            or found.has_copy
+            copy is None
+            or copy.recurrence != waiting.recurrence
+            or held is None
+            or held.placed_by_hand
+            or held.has_copy
             or not await self.waiting_repo.is_member(place, settling.user_id)
         ):
-            return None
-        copy = await self._hold_writable(found.task_id, settling.user_id)
-        if copy is None or copy.recurrence != waiting.recurrence:
             return None
         if copy.is_waiting:
             return copy

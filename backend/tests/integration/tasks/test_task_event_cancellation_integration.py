@@ -33,6 +33,7 @@ from app.infrastructure.unit_of_work import unit_of_work
 from tests.integration.concurrency_helpers import overlap
 from tests.integration.series_merge_seeding import seed_member
 from tests.integration.tasks.task_seeding import (
+    FIXED_PAST_INSTANT,
     OTHER_USER_ID,
     USER_ID,
     cancellation_service_on,
@@ -42,6 +43,7 @@ from tests.integration.tasks.task_seeding import (
     link_contact,
     linked_contact_ids,
     seed_series,
+    seed_task_list,
     seed_task_list_id,
     service_on,
     task_events,
@@ -132,6 +134,25 @@ class Routine:
             {"id": journal_id},
         )
         await delete_journal(self.conn, journal_id)
+
+    async def archive_copy_elsewhere(self) -> int:
+        """Move the copy to an archived list."""
+        copy = await self.task(1)
+        assert copy.id is not None
+        elsewhere = await seed_task_list(
+            self.conn, "Elsewhere", archived_at=FIXED_PAST_INSTANT
+        )
+        await self.conn.execute(
+            text("UPDATE tasks SET task_list_id = :list WHERE id = :id"),
+            {"list": elsewhere.id, "id": copy.id},
+        )
+        return copy.id
+
+    async def recurs(self, task_id: int) -> bool:
+        mode = await self.conn.scalar(
+            text("SELECT recurrence_mode FROM tasks WHERE id = :id"), {"id": task_id}
+        )
+        return mode is not None
 
     async def task(self, index: int) -> Task:
         ids = await self.conn.scalars(
@@ -292,6 +313,19 @@ class TestTheEventIsCancelled:
             Row(DONE, 3, False),
             Row(OPEN, 1, True),
         ]
+
+    async def test_a_waiting_copy_gives_the_routine_up_from_an_archived_list(
+        self, weekly: Routine
+    ) -> None:
+        """Otherwise both would recur once that list was restored."""
+        await weekly.cancel(0)
+        await weekly.cancel(1, 2, 3)
+        copy = await weekly.archive_copy_elsewhere()
+
+        await weekly.restore(0)
+
+        assert await weekly.rows() == [Row(OPEN, 0, True)]
+        assert not await weekly.recurs(copy)
 
     async def test_an_archived_lists_task_is_left_alone(self, weekly: Routine) -> None:
         await weekly.conn.execute(
@@ -633,6 +667,36 @@ class TestACancellationOverlapsAnotherWrite:
                 await self._routine(conn, owner, weekly).cancel(2)
 
             await overlap(async_engine, cancel_next, cancel_copy)
+
+            async with async_engine.connect() as check:
+                assert await routine(check, weekly) == [
+                    Row(CANCELLED, 0, True),
+                    Row(OPEN, 3, True),
+                ]
+
+    async def test_a_copy_being_redated_by_hand_is_not_moved(
+        self, async_engine: AsyncEngine
+    ) -> None:
+        async with committed_weekly(async_engine) as (owner, weekly):
+            async with async_engine.begin() as setup:
+                await self._routine(setup, owner, weekly).cancel(0, 1)
+            async with async_engine.connect() as read:
+                copy = await self._routine(read, owner, weekly).task(1)
+
+            async def redate(conn: AsyncConnection) -> None:
+                assert copy.id is not None
+                await self._routine(conn, owner, weekly).service.retarget_due_journal(
+                    user_id=owner,
+                    task_id=copy.id,
+                    due_journal_id=weekly.journals[3],
+                    transaction=conn,
+                    now=NOW,
+                )
+
+            async def restore_earlier(conn: AsyncConnection) -> None:
+                await self._routine(conn, owner, weekly).restore(1)
+
+            await overlap(async_engine, redate, restore_earlier)
 
             async with async_engine.connect() as check:
                 assert await routine(check, weekly) == [

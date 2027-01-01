@@ -1448,7 +1448,9 @@ event, so the outcome does not depend on the order a calendar reports cancellati
 
 A copy is left alone once it is done, cancelled by hand or re-dated. A re-date leaves an intermediate
 link, which is how it is told apart, so settling adds no link when it moves a copy. Such a copy waits
-for its own event, as does one whose original's journal has left the series or been deleted. Tasks on archived lists are skipped.
+for its own event, as does one whose original's journal has left the series or been deleted. Tasks on archived lists are skipped,
+except that a waiting copy there still gives the routine up when its original takes it back. Both would
+recur once the list was restored otherwise.
 
 **Lock order** is a completion's. The caller takes `hold_series` first, which queues it behind any
 other write settling those series (`JournalSeriesRepository.lock_for_settling`): two at once would
