@@ -1,6 +1,6 @@
 # Unified Docker Compose Setup
 
-This document describes the unified Docker Compose configuration for Lifecontour, which consolidates all environment setups (development, testing, production) into a single `docker-compose.yml` file using Docker Compose profiles.
+This document describes the unified Docker Compose configuration for Lifecontour, which consolidates the development and testing setups into a single `docker-compose.yml` file using Docker Compose profiles.
 
 ## Overview
 
@@ -9,7 +9,6 @@ The unified setup uses **Docker Compose profiles** to manage different service c
 - **dev** (default): Full development environment with hot reload and observability
 - **test**: Complete testing environment with OAuth and all services
 - **test-backend**: Minimal backend integration testing setup
-- **prod**: Production deployment with nginx reverse proxy
 
 ## Quick Start
 
@@ -88,29 +87,11 @@ docker compose --profile test-backend down -v
 
 ### Production
 
-```bash
-# Start production environment
-docker compose --profile prod --env-file .env.prod up -d
-
-# Access via nginx
-# Frontend: http://localhost
-# Backend API: http://localhost/api
-```
-
-The compose `frontend` service always builds the Dockerfile's `development` stage: the dev
-server over the bind-mounted source. For a production frontend, run the released
-`ghcr.io/hjed/lifecontour-frontend` image with `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` set; see
-[Deployment Guide → Frontend Image](architecture/deployment-guide.md#frontend-image).
-
-**Services started:**
-- PostgreSQL
-- Redis
-- MeiliSearch
-- OAuth provider
-- Backend (production build)
-- Frontend (production build)
-- Google Contacts worker
-- Nginx reverse proxy
+The compose file covers development and testing only. In production, run the released
+`ghcr.io/hjed/lifecontour-*` images behind your own reverse proxy, which must route `/api`
+to the backend. The frontend image needs `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` set. See
+[Deployment Guide → Frontend Image](architecture/deployment-guide.md#frontend-image) and the
+[example nginx configuration](architecture/deployment-guide.md#example-nginx-configuration).
 
 ## Environment Configuration
 
@@ -131,15 +112,6 @@ Each profile uses environment variables from `.env` files:
 - OAuth: ports 4446, 4447, 3002
 - Backend: port 8001
 - Frontend: port 3000 (managed by Playwright, not Docker Compose)
-
-### .env.prod (Production)
-- Database: personal_management (port 5432)
-- Redis: port 6379
-- MeiliSearch: port 7700
-- OAuth: ports 4444, 4445
-- Backend: port 8000 (internal)
-- Frontend: port 3000 (internal)
-- Nginx: ports 80, 443
 
 ## Service Profiles
 
@@ -169,14 +141,6 @@ Each profile uses environment variables from `.env` files:
 
 ### Test-Backend Profile
 - Core services only (minimal setup)
-
-### Production Profile
-- All core services
-- **oauth-provider**: Hydra OAuth2/OIDC
-- **backend**: FastAPI (production build)
-- **frontend**: Next.js (production build)
-- **google-worker**: Integration worker
-- **nginx**: Reverse proxy
 
 ## Volume Management
 
@@ -257,12 +221,12 @@ The old setup used separate files:
 - `docker-compose.test.yml` (testing)
 - `backend/docker-compose.test.yml` (backend tests)
 
-These are now consolidated into a single `docker-compose.yml` with profiles. The old files are deprecated but can be removed after verifying the new setup works.
+The development and testing files are now consolidated into a single `docker-compose.yml` with profiles, and the production one is gone (see [Production](#production)). The old files are deprecated but can be removed after verifying the new setup works.
 
 ## Best Practices
 
 1. **Always use profiles**: Explicitly specify profiles to avoid starting unnecessary services
-2. **Use environment files**: Keep configuration in `.env.dev`, `.env.test`, `.env.prod`
+2. **Use environment files**: Keep configuration in `.env.dev` and `.env.test`
 3. **Check health**: Wait for healthchecks before running tests
 4. **Clean up**: Use `docker compose down -v` to remove volumes when switching profiles
 5. **Rebuild when needed**: Rebuild images after dependency changes

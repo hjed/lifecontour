@@ -195,7 +195,6 @@ updates:
     directories:
       - "/docker/oauth-login-consent"
       - "/docker/oauth-provider"
-      - "/docker/nginx"
       - "/docker/fake-integrations"
     patterns: ["*"]
     multi-ecosystem-group: "oauth-test-infra"

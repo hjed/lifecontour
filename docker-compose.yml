@@ -1,17 +1,15 @@
 version: '3.8'
 
 # Unified Docker Compose for Lifecontour
-# Supports multiple profiles: dev (default), test, test-backend, prod
+# Supports multiple profiles: dev (default), test, test-backend
 # Usage:
 #   docker compose --env-file .env.dev up                          # dev profile (default)
 #   docker compose --profile test --env-file .env.test up          # test profile
 #   docker compose --profile test-backend --env-file .env.test up  # backend tests only
-#   docker compose --profile prod --env-file .env.prod up          # production
 #
 # Environment files:
 #   .env.dev   - Development configuration (default)
 #   .env.test  - Testing configuration
-#   .env.prod  - Production configuration
 
 services:
   # ============================================================================
@@ -37,7 +35,7 @@ services:
   database:
     image: postgres:18-alpine
     container_name: ${CONTAINER_PREFIX:-pms}-postgres
-    profiles: [dev, test, test-backend, prod]
+    profiles: [dev, test, test-backend]
     environment:
       POSTGRES_DB: ${DB_NAME:-personal_management}
       POSTGRES_USER: ${DB_USER:-postgres}
@@ -59,7 +57,7 @@ services:
   redis:
     image: redis:8-alpine
     container_name: ${CONTAINER_PREFIX:-pms}-redis
-    profiles: [dev, test, test-backend, prod]
+    profiles: [dev, test, test-backend]
     command: redis-server --appendonly yes
     volumes:
       - redis_data:/data
@@ -77,7 +75,7 @@ services:
   meilisearch:
     image: getmeili/meilisearch:v1.60
     container_name: ${CONTAINER_PREFIX:-pms}-meilisearch
-    profiles: [dev, test, test-backend, prod]
+    profiles: [dev, test, test-backend]
     environment:
       - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:-dev_master_key_change_in_production}
       - MEILI_ENV=${MEILI_ENV:-development}
@@ -120,7 +118,7 @@ services:
   oauth-provider-volume-init:
     image: busybox
     container_name: ${CONTAINER_PREFIX:-pms}-oauth-volume-init
-    profiles: [dev, test, prod]
+    profiles: [dev, test]
     user: root
     command: chown -R 65532:65532 /data
     volumes:
@@ -133,7 +131,7 @@ services:
       context: docker/oauth-provider
       dockerfile: Dockerfile
     container_name: ${CONTAINER_PREFIX:-pms}-oauth
-    profiles: [dev, test, prod]
+    profiles: [dev, test]
     user: "65532:65532"
     working_dir: /
     environment:
@@ -270,7 +268,7 @@ services:
         BUILD_ENV: ${BUILD_ENV:-development}
         INSTALL_DEV_DEPS: ${INSTALL_DEV_DEPS:-true}
     container_name: ${CONTAINER_PREFIX:-pms}-backend
-    profiles: [dev, test, prod]
+    profiles: [dev, test]
     environment:
       DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@${CONTAINER_PREFIX:-pms}-postgres:5432/${DB_NAME:-personal_management}
       DEBUG: ${DEBUG:-true}
@@ -361,7 +359,7 @@ services:
       # published production image is the Dockerfile's default `runner` stage.
       target: development
     container_name: ${CONTAINER_PREFIX:-pms}-frontend
-    profiles: [dev, prod]
+    profiles: [dev]
     environment:
       - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000}
       - NEXT_PUBLIC_OAUTH_PROVIDER_URL=${NEXT_PUBLIC_OAUTH_PROVIDER_URL:-http://localhost:4444}
@@ -392,7 +390,7 @@ services:
       additional_contexts:
         pms-python-base: "service:python-base"
     container_name: ${CONTAINER_PREFIX:-pms}-google-worker
-    profiles: [dev, test, prod]
+    profiles: [dev, test]
     environment:
       DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@${CONTAINER_PREFIX:-pms}-postgres:5432/${DB_NAME:-personal_management}
       REDIS_URL: redis://${CONTAINER_PREFIX:-pms}-redis:6379
@@ -442,7 +440,7 @@ services:
       additional_contexts:
         pms-python-base: "service:python-base"
     container_name: ${CONTAINER_PREFIX:-pms}-strava-worker
-    profiles: [dev, test, prod]
+    profiles: [dev, test]
     environment:
       DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@${CONTAINER_PREFIX:-pms}-postgres:5432/${DB_NAME:-personal_management}
       REDIS_URL: redis://${CONTAINER_PREFIX:-pms}-redis:6379
@@ -470,7 +468,7 @@ services:
       additional_contexts:
         pms-python-base: "service:python-base"
     container_name: ${CONTAINER_PREFIX:-pms}-snipeit-worker
-    profiles: [dev, test, prod]
+    profiles: [dev, test]
     environment:
       DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@${CONTAINER_PREFIX:-pms}-postgres:5432/${DB_NAME:-personal_management}
       REDIS_URL: redis://${CONTAINER_PREFIX:-pms}-redis:6379
@@ -496,7 +494,7 @@ services:
       additional_contexts:
         pms-python-base: "service:python-base"
     container_name: ${CONTAINER_PREFIX:-pms}-immich-worker
-    profiles: [dev, test, prod]
+    profiles: [dev, test]
     environment:
       DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@${CONTAINER_PREFIX:-pms}-postgres:5432/${DB_NAME:-personal_management}
       REDIS_URL: redis://${CONTAINER_PREFIX:-pms}-redis:6379
@@ -519,35 +517,6 @@ services:
       - personal-management
     restart: unless-stopped
 
-  # ============================================================================
-  # PRODUCTION SERVICES
-  # ============================================================================
-
-  nginx:
-    build:
-      context: ./docker/nginx
-      dockerfile: Dockerfile
-    container_name: ${CONTAINER_PREFIX:-pms}-nginx
-    profiles: [prod]
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - nginx_logs:/var/log/nginx
-    depends_on:
-      - frontend
-      - backend
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
-    networks:
-      - personal-management
-    restart: unless-stopped
-
 # ============================================================================
 # VOLUMES
 # ============================================================================
@@ -564,8 +533,6 @@ volumes:
   frontend_modules:
     driver: local
   frontend_next:
-    driver: local
-  nginx_logs:
     driver: local
   hydra_data:
     driver: local

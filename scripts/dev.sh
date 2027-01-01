@@ -244,33 +244,11 @@ docker_rebuild() {
     log_info "Use './scripts/dev.sh docker-start' to start the services with new images"
 }
 
-# Rebuild Docker images (production)
-docker_rebuild_prod() {
-    log_info "Rebuilding Docker images for production environment..."
-
-    # Check if Docker is available
-    if ! command_exists "docker"; then
-        log_error "Docker is not installed. Please install Docker first."
-        exit 1
-    fi
-
-    # Stop services first to avoid conflicts
-    log_info "Stopping existing services..."
-    docker compose --profile prod down
-
-    # Rebuild images with no cache
-    log_info "Rebuilding backend, frontend, nginx, and google-worker images (no cache)..."
-    docker compose --profile prod build --no-cache backend frontend nginx google-worker
-
-    log_success "Production Docker images rebuilt successfully!"
-    log_info "Use 'docker compose --profile prod up -d' to start the services with new images"
-}
-
 # Rebuild specific Docker service
 docker_rebuild_service() {
     if [ -z "$2" ]; then
         log_error "Please specify a service name to rebuild"
-        log_info "Services: backend, frontend, nginx, google-worker"
+        log_info "Services: backend, frontend, google-worker"
         exit 1
     fi
 
@@ -419,7 +397,6 @@ help() {
     echo "  docker-status        Show status of Docker services"
     echo "  docker-test          Test all Docker services are working correctly"
     echo "  docker-rebuild       Rebuild all Docker images for development (no cache)"
-    echo "  docker-rebuild-prod  Rebuild all Docker images for production (no cache)"
     echo "  docker-rebuild-service  Rebuild specific Docker service (specify service name)"
     echo ""
     echo "Examples:"
@@ -466,9 +443,6 @@ case "${1:-help}" in
         ;;
     docker-rebuild)
         docker_rebuild
-        ;;
-    docker-rebuild-prod)
-        docker_rebuild_prod
         ;;
     docker-rebuild-service)
         docker_rebuild_service "$@"

@@ -172,7 +172,6 @@ The unified Docker Compose setup uses these configuration files:
 - **`docker-compose.yml`**: Unified configuration with profiles
 - **`.env.dev`**: Development environment variables (default)
 - **`.env.test`**: Testing environment variables
-- **`.env.prod`**: Production environment variables
 
 ### Key Environment Variables
 

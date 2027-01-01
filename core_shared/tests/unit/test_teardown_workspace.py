@@ -213,7 +213,7 @@ class TestIsCi:
 
 
 # ---------------------------------------------------------------------------
-# Safety guard: never nuke the shared local dev/prod stack
+# Safety guard: never nuke the shared local dev stack
 # ---------------------------------------------------------------------------
 
 
@@ -257,7 +257,7 @@ class TestComposeDownCommand:
         assert "-p" in argv and argv[argv.index("-p") + 1] == "pms_test_41"
         assert "-f" in argv and argv[argv.index("-f") + 1] == str(compose)
         assert argv[argv.index("--env-file") + 1] == str(env_file)
-        for profile in ("dev", "test", "test-backend", "prod"):
+        for profile in ("dev", "test", "test-backend"):
             assert profile in argv, f"missing --profile {profile}"
         assert argv.index("down") > argv.index("--profile")
         assert "--volumes" in argv
