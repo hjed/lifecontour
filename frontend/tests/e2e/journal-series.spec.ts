@@ -132,8 +132,11 @@ async function seedSameDayMerge(
 async function openMergeDialog(page: Page, seed: SameDayMergeSeed) {
   await page.goto(`/journals/series/${seed.destinationId}`);
   await page.getByTestId('merge-series-button').click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByTestId('merge-series-source').click();
+  const dialog = page.getByRole('dialog', { name: /^Merge a series into/ });
+  await openPicker(dialog, 'merge-series-source');
+  await page
+    .getByRole('combobox', { name: 'Series to merge in' })
+    .fill(seed.sourceName);
   await page.getByRole('option', { name: seed.sourceName }).click();
   return dialog;
 }
@@ -353,6 +356,64 @@ test.describe('Journal Series', () => {
 
     await page.goto(`/journals/series/${seed.sourceId}`);
     await expect(page.getByText(/Failed to load series/)).toBeVisible();
+  });
+
+  test('keeps the merge dialog within the screen when a long-named series is chosen', async ({
+    authenticatedPage,
+    request,
+  }) => {
+    const seed = await seedSameDayMerge(
+      request,
+      'Working bee with the whole neighbourhood association and friends',
+      '2025-03-17T09:00:00.000Z'
+    );
+
+    const dialog = await openMergeDialog(authenticatedPage, seed);
+    await expect(
+      dialog.getByTestId('series-merge-day-2025-03-17')
+    ).toBeVisible();
+
+    const hiddenWidth = await dialog.evaluate(
+      element => element.scrollWidth - element.clientWidth
+    );
+    expect(hiddenWidth).toBe(0);
+  });
+
+  test('scrolls a long series list with the wheel inside the merge dialog', async ({
+    authenticatedPage,
+    request,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'a phone has no wheel');
+    const page = authenticatedPage;
+    const suffix = Date.now();
+    const destinationId = await createSeriesViaApi(
+      request,
+      `E2E Series Scroll Destination - ${suffix}`
+    );
+    for (let number = 10; number < 30; number++) {
+      await createSeriesViaApi(
+        request,
+        `E2E Series Scroll ${number} - ${suffix}`
+      );
+    }
+
+    await page.goto(`/journals/series/${destinationId}`);
+    await page.getByTestId('merge-series-button').click();
+    await openPicker(
+      page.getByRole('dialog', { name: /^Merge a series into/ }),
+      'merge-series-source'
+    );
+    await page
+      .getByRole('combobox', { name: 'Series to merge in' })
+      .fill(`scroll ${suffix}`);
+    const last = page.getByRole('option', { name: 'E2E Series Scroll 29' });
+    await expect(last).not.toBeInViewport();
+
+    await page.getByRole('option', { name: 'E2E Series Scroll 12' }).hover();
+    await page.mouse.wheel(0, 2000);
+
+    await expect(last).toBeInViewport();
   });
 
   test('shows which same-day journals could not be merged', async ({

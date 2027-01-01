@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MergeSeriesDialog } from '../MergeSeriesDialog';
 import {
@@ -20,41 +20,6 @@ jest.mock('@/lib/api/journals', () => {
     useSeriesMergePreview: jest.fn(),
   };
 });
-
-// Radix Select does not open in jsdom; a native select exercises the same
-// onValueChange contract.
-jest.mock('@/components/ui/select', () => ({
-  Select: ({
-    children,
-    onValueChange,
-    value,
-  }: {
-    children?: React.ReactNode;
-    onValueChange?: (value: string) => void;
-    value?: string;
-  }) => (
-    <select
-      aria-label='Series to merge in'
-      value={value ?? ''}
-      onChange={event => onValueChange?.(event.target.value)}
-    >
-      <option value=''>Choose</option>
-      {children}
-    </select>
-  ),
-  SelectTrigger: () => null,
-  SelectValue: () => null,
-  SelectContent: ({ children }: { children?: React.ReactNode }) => (
-    <>{children}</>
-  ),
-  SelectItem: ({
-    children,
-    value,
-  }: {
-    children?: React.ReactNode;
-    value: string;
-  }) => <option value={value}>{children}</option>,
-}));
 
 const PLAN: SeriesMergePlan = {
   source_series_id: 'old',
@@ -116,8 +81,8 @@ describe('MergeSeriesDialog', () => {
     (useJournalSeries as jest.Mock).mockReturnValue({
       data: {
         data: [
-          { id: 'dest', name: 'Standup' },
-          { id: 'old', name: 'Old standup' },
+          { id: 'dest', name: 'Standup', is_active: true },
+          { id: 'old', name: 'Old standup', is_active: false },
         ],
       },
     });
@@ -135,7 +100,7 @@ describe('MergeSeriesDialog', () => {
     );
   });
 
-  async function openAndChooseSource() {
+  async function openSourcePicker() {
     const user = userEvent.setup();
     render(
       <MergeSeriesDialog
@@ -144,31 +109,54 @@ describe('MergeSeriesDialog', () => {
       />
     );
     await user.click(screen.getByRole('button', { name: /merge a series/i }));
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Series to merge in' }),
-      'old'
+    await user.click(screen.getByTestId('merge-series-source-trigger'));
+    await screen.findByRole('combobox', { name: 'Series to merge in' });
+    return user;
+  }
+
+  async function openAndChooseSource() {
+    const user = await openSourcePicker();
+    await user.click(screen.getByRole('option', { name: /Old standup/ }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('combobox', { name: 'Series to merge in' })
+      ).not.toBeInTheDocument()
     );
     return user;
   }
 
   it('offers every other series as the source', async () => {
-    const user = userEvent.setup();
-    render(
-      <MergeSeriesDialog
-        destinationSeriesId='dest'
-        destinationSeriesName='Standup'
-      />
-    );
-
-    await user.click(screen.getByRole('button', { name: /merge a series/i }));
-
-    const select = screen.getByRole('combobox', { name: 'Series to merge in' });
+    const user = await openSourcePicker();
+    expect(screen.getAllByRole('option')).toHaveLength(1);
     expect(
-      within(select).getByRole('option', { name: 'Old standup' })
+      screen.getByRole('option', { name: /Old standup/ })
     ).toBeInTheDocument();
+
+    await user.keyboard('Standup');
     expect(
-      within(select).queryByRole('option', { name: 'Standup' })
-    ).not.toBeInTheDocument();
+      screen.getByText('This is the series you are merging into')
+    ).toBeInTheDocument();
+  });
+
+  it('names the chosen series on its trigger', async () => {
+    await openAndChooseSource();
+
+    const trigger = screen.getByTestId('merge-series-source-trigger');
+    expect(trigger).toHaveAccessibleName('Series to merge in: Old standup');
+    expect(trigger).toHaveTextContent('Old standup');
+  });
+
+  it('closes only the picker on Escape, back to its trigger', async () => {
+    const user = await openSourcePicker();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() =>
+      expect(screen.getByTestId('merge-series-source-trigger')).toHaveFocus()
+    );
+    expect(
+      screen.getByRole('dialog', { name: 'Merge a series into Standup' })
+    ).toBeInTheDocument();
   });
 
   it('shows each day of the preview with its outcome', async () => {
