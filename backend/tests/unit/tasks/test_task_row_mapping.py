@@ -52,6 +52,7 @@ def _row(**overrides: object) -> SimpleNamespace:
         "recurrence_series_id": None,
         "recurrence_of_task_id": None,
         "stopped_series_name": None,
+        "redated_by_hand": False,
         "created_at": datetime(2026, 8, 1, 9, 0, tzinfo=UTC),
         "updated_at": datetime(2026, 8, 2, 10, 30, tzinfo=UTC),
     }

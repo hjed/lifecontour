@@ -34,9 +34,7 @@ _IS_PLACED_COPY = """(
           AND original_list.archived_at IS NULL
           AND t.created_at >= original.closed_at
     )
-    AND NOT EXISTS (
-        SELECT 1 FROM task_intermediate_journals link WHERE link.task_id = t.id
-    )
+    AND NOT t.redated_by_hand
 )"""
 
 _IS_AFFECTED = f"""
@@ -116,8 +114,7 @@ _IS_PLACED = text(
 _FIND_COPY = text(
     """
     SELECT copy.id,
-           EXISTS (SELECT 1 FROM task_intermediate_journals link
-                   WHERE link.task_id = copy.id) AS placed_by_hand,
+           copy.redated_by_hand,
            EXISTS (SELECT 1 FROM tasks later
                    WHERE later.recurrence_of_task_id = copy.id
                      AND later.created_at >= copy.closed_at) AS has_copy
@@ -245,7 +242,7 @@ class SqlWaitingTaskRepository(WaitingTaskRepository):
         return (
             None
             if row is None
-            else RoutineCopy(row.id, row.placed_by_hand, row.has_copy)
+            else RoutineCopy(row.id, row.redated_by_hand, row.has_copy)
         )
 
     async def find_live_journals(

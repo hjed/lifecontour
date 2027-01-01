@@ -325,7 +325,7 @@ class TaskEventCancellationService:
             copy is None
             or copy.recurrence != waiting.recurrence
             or held is None
-            or held.placed_by_hand
+            or held.redated_by_hand
             or held.has_copy
             or not await self.waiting_repo.is_member(place, settling.user_id)
         ):

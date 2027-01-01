@@ -42,6 +42,7 @@ from tests.integration.tasks.task_seeding import (
     create_list_task,
     delete_journal,
     link_contact,
+    link_intermediate_journal,
     linked_contact_ids,
     seed_series,
     seed_task_list,
@@ -569,6 +570,60 @@ class TestTheUserChangesTheCopy:
         await weekly.restore(0)
 
         assert await weekly.rows() == [Row(OPEN, 0, False), Row(OPEN, 0, True)]
+
+    async def test_a_redated_copy_stays_once_its_link_to_the_old_week_is_removed(
+        self, weekly: Routine
+    ) -> None:
+        await weekly.cancel(0)
+        await self._redate(weekly, 1, 3)
+        copy = await weekly.task(1)
+        assert copy.id is not None
+        assert await weekly.service.detach_intermediate_journal(
+            user_id=USER_ID,
+            task_id=copy.id,
+            journal_id=weekly.weekly.journals[1],
+            transaction=weekly.conn,
+        )
+
+        await weekly.settle()
+
+        assert await weekly.rows() == [Row(CANCELLED, 0, True), Row(OPEN, 3, True)]
+
+    async def test_a_redated_copy_stays_once_the_old_week_is_deleted(
+        self, weekly: Routine
+    ) -> None:
+        await weekly.cancel(0)
+        await self._redate(weekly, 1, 3)
+        await weekly.lose_journal(1)
+
+        await weekly.settle()
+
+        assert await weekly.rows() == [Row(CANCELLED, 0, True), Row(OPEN, 3, True)]
+
+    async def test_a_copy_dated_after_losing_its_journal_stays_there(
+        self, weekly: Routine
+    ) -> None:
+        await weekly.cancel(0)
+        await weekly.lose_journal(1)
+        await self._redate(weekly, 1, 3)
+
+        await weekly.settle()
+
+        assert await weekly.rows() == [Row(CANCELLED, 0, True), Row(OPEN, 3, True)]
+
+    async def test_a_copy_only_linked_to_a_journal_still_moves_with_the_events(
+        self, weekly: Routine
+    ) -> None:
+        await weekly.cancel(0)
+        copy = await weekly.task(1)
+        assert copy.id is not None
+        await link_intermediate_journal(
+            weekly.conn, task_id=copy.id, journal_id=weekly.weekly.journals[3]
+        )
+
+        await weekly.cancel(1)
+
+        assert await weekly.rows() == [Row(CANCELLED, 0, True), Row(OPEN, 2, True)]
 
     async def test_a_redated_copy_is_cancelled_with_its_new_event(
         self, weekly: Routine
