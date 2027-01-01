@@ -46,4 +46,32 @@ describe('useJournalSeries', () => {
       })
     );
   });
+
+  it('reads the list again each time it is opened, as any journal change can alter it', async () => {
+    const listWith = (is_active: boolean) =>
+      mockApiResponse({
+        data: [
+          {
+            id: 's1',
+            type: 'journal-series',
+            attributes: { name: 'Physio', is_active },
+          },
+        ],
+      });
+    mockFetch
+      .mockResolvedValueOnce(listWith(true))
+      .mockResolvedValueOnce(listWith(false));
+    const { wrapper } = createQueryTestHarness();
+    const first = renderHook(() => useJournalSeries(), { wrapper });
+    await waitFor(() =>
+      expect(first.result.current.data?.data[0].is_active).toBe(true)
+    );
+    first.unmount();
+
+    const reopened = renderHook(() => useJournalSeries(), { wrapper });
+
+    await waitFor(() =>
+      expect(reopened.result.current.data?.data[0].is_active).toBe(false)
+    );
+  });
 });

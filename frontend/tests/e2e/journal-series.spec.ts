@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { APIRequestContext, Page } from '@playwright/test';
+import { APIRequestContext, Locator, Page } from '@playwright/test';
 import { FRONTEND_TEST_URL } from './utils/frontend-test-config';
 
 // Helper to create a journal via API
@@ -61,6 +61,19 @@ async function addToSeriesViaApi(
     }
   );
   expect(response.ok()).toBeTruthy();
+}
+
+/** A date well clear of today, whichever timezone the backend judges by. */
+function daysFromNow(days: number): string {
+  return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/** Opens a picker through whichever of its two triggers this width shows. */
+async function openPicker(scope: Page | Locator, testId: string) {
+  await scope
+    .getByTestId(new RegExp(`^${testId}-(sheet-)?trigger$`))
+    .filter({ visible: true })
+    .click();
 }
 
 interface SameDayMergeSeed {
@@ -174,11 +187,10 @@ test.describe('Journal Series', () => {
       page.getByRole('heading', { name: journalTitle, exact: true }).first()
     ).toBeVisible();
 
-    // Open the series popover and create a new series inline
-    await page.getByTestId('add-series-button').click();
-    const nameInput = page.getByTestId('new-series-name-input');
-    await expect(nameInput).toBeVisible();
-    await nameInput.fill(seriesName);
+    await openPicker(page, 'series-picker');
+    await page
+      .getByRole('combobox', { name: 'Add to series' })
+      .fill(seriesName);
 
     const addResponsePromise = page.waitForResponse(
       response =>
@@ -186,13 +198,59 @@ test.describe('Journal Series', () => {
         response.request().method() === 'POST' &&
         response.status() === 204
     );
-    await page.getByRole('button', { name: 'Create & Add' }).click();
+    await page.getByRole('option', { name: `Create “${seriesName}”` }).click();
     await addResponsePromise;
 
     // The badge for the new series appears on the detail page
     await expect(
       page.getByTestId('series-badges').getByText(seriesName)
     ).toBeVisible();
+  });
+
+  test('finds a series to add, with active series before inactive ones', async ({
+    authenticatedPage,
+    request,
+  }) => {
+    const page = authenticatedPage;
+    const suffix = Date.now();
+    const over = `E2E Series Aardvark - ${suffix}`;
+    const running = `E2E Series Zebra - ${suffix}`;
+    for (const [name, start] of [
+      [over, daysFromNow(-60)],
+      [running, daysFromNow(60)],
+    ]) {
+      const memberId = await createJournalViaApi(
+        request,
+        `${name} member`,
+        start
+      );
+      await addToSeriesViaApi(
+        request,
+        memberId,
+        await createSeriesViaApi(request, name)
+      );
+    }
+    const journalTitle = `E2E Series Joiner - ${suffix}`;
+    const journalId = await createJournalViaApi(request, journalTitle);
+
+    await page.goto(`/journals/${journalId}`);
+    await openPicker(page, 'series-picker');
+    const search = page.getByRole('combobox', { name: 'Add to series' });
+    await expect(search).toBeFocused();
+    await search.fill(`series ${suffix}`);
+
+    await expect(
+      page.getByRole('option').filter({ hasNotText: 'Create' })
+    ).toHaveText([`${running}Active`, `${over}Inactive`]);
+
+    await search.fill(`aardvark ${suffix}`);
+    await expect(page.getByRole('option', { name: running })).toHaveCount(0);
+    await page.getByRole('option', { name: over }).click();
+
+    await expect(
+      page.getByTestId('series-badges').getByText(over)
+    ).toBeVisible();
+    await expect(search).toBeHidden();
   });
 
   test('series badge navigates to the series page listing members', async ({

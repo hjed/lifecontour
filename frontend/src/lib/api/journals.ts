@@ -2151,9 +2151,11 @@ function toJournalSeries(resource: JournalSeriesResourceJson): JournalSeries {
   };
 }
 
-async function fetchJournalSeriesList(): Promise<{
+interface JournalSeriesList {
   data: JournalSeriesListItem[];
-}> {
+}
+
+async function fetchJournalSeriesList(): Promise<JournalSeriesList> {
   const response = await fetch('/api/journals/series', {
     credentials: 'include',
   });
@@ -2431,7 +2433,7 @@ export function useJournalSeries() {
   return useQuery({
     queryKey: journalSeriesKeys.lists(),
     queryFn: fetchJournalSeriesList,
-    staleTime: 10 * 60 * 1000, // 10 minutes
+    staleTime: 0,
   });
 }
 
@@ -2448,7 +2450,19 @@ export function useCreateJournalSeries() {
 
   return useMutation({
     mutationFn: createJournalSeries,
-    onSuccess: () => {
+    onSuccess: async created => {
+      // Written before the caller goes on to use the series, so a picker still
+      // open when that fails offers it instead of creating it again.
+      await queryClient.cancelQueries({ queryKey: journalSeriesKeys.lists() });
+      queryClient.setQueryData<JournalSeriesList>(
+        journalSeriesKeys.lists(),
+        current =>
+          current && {
+            data: [...current.data, { ...created, is_active: false }].sort(
+              (a, b) => a.name.localeCompare(b.name)
+            ),
+          }
+      );
       void invalidateAfterMutation(queryClient, {
         queryKey: journalSeriesKeys.lists(),
       });

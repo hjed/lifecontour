@@ -79,7 +79,6 @@ import {
   useUpdateJournal,
   useAddContactRelationship,
   useRemoveContactRelationship,
-  useJournalSeries,
   useAddJournalToSeries,
   useRemoveJournalFromSeries,
   useCreateJournalSeries,
@@ -166,11 +165,9 @@ export function JournalDetailView({
   ];
 
   // Data fetching
-  const { data: seriesResponse } = useJournalSeries();
   const { data: calendarsData } = useCalendars();
   const { data: externalLinksData } = useJournalExternalLinks(journal.id);
 
-  const availableSeries = seriesResponse?.data || [];
   const availableCalendars: JournalCalendar[] =
     calendarsData?.data.map(c => ({
       id: c.id,
@@ -612,7 +609,6 @@ export function JournalDetailView({
                 onSeriesAdd={handleSeriesAdd}
                 onSeriesRemove={handleSeriesRemove}
                 onSeriesCreate={handleSeriesCreate}
-                availableSeries={availableSeries}
               />
             </div>
 

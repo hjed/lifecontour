@@ -147,9 +147,6 @@ jest.mock('@/lib/api/journals', () => ({
   useCalendars: () => ({
     data: { data: [] },
   }),
-  useJournalSeries: () => ({
-    data: { data: [] },
-  }),
   useAddJournalToSeries: () => ({
     mutateAsync: mockAddToSeries,
   }),
