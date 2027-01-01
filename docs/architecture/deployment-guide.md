@@ -270,7 +270,8 @@ terminate TLS and route requests.
 ### Example Nginx Configuration
 
 This example assumes that nginx shares a Docker network with containers named `backend` and
-`frontend`. Replace `your-domain.com` and the certificate paths.
+`frontend`. Replace `your-domain.com` and the certificate paths. It needs nginx 1.25.1 or
+later for `http2 on`; on older versions, remove that line and use `listen 443 ssl http2;`.
 
 ```nginx
 events {
