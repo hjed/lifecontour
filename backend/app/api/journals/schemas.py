@@ -457,8 +457,8 @@ class OutdoorTrainingDataSchema(BaseModel):
 class GearMaintenanceDataSchema(BaseModel):
     """Gear maintenance data for GEAR_MAINTENANCE type journals."""
 
-    gear_item_id: str = Field(
-        ...,
+    gear_item_id: str | None = Field(
+        default=None,
         description="UUID of the gear item being maintained",
     )
     maintenance_type: str = Field(

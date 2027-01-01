@@ -951,7 +951,7 @@ async def update_gear_maintenance_type_data(
         if not isinstance(raw_gear_item_id, str):
             raise JournalValidationError("gear_item_id", "Must be a string")
         try:
-            updates["gear_item_id"] = UUID(raw_gear_item_id)
+            updates["gear_item_ids"] = (UUID(raw_gear_item_id),)
         except ValueError:
             raise JournalValidationError(
                 "gear_item_id", "Must be a valid UUID"

@@ -84,10 +84,13 @@ def to_history_value(value: Any) -> Any:
     ``changed_fields`` travels through the outbox and Redis as JSON, so non-JSON
     types on the type-data rows (enums, UUIDs, dates/times) must be reduced to a
     primitive. Scalars and ``None`` pass through unchanged; enums use their value;
-    anything date/time-like is ISO-formatted; everything else is stringified.
+    anything date/time-like is ISO-formatted; a tuple is its items, comma-separated,
+    or ``None`` when empty; everything else is stringified.
     """
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
+    if isinstance(value, tuple):
+        return ", ".join(str(to_history_value(item)) for item in value) or None
     enum_value = getattr(value, "value", None)
     if enum_value is not None and not callable(enum_value):
         return to_history_value(enum_value)
@@ -230,7 +233,7 @@ _TYPE_DATA_TRACKED_FIELDS: dict[JournalType, tuple[str, ...]] = {
     JournalType.OUTDOOR_PLANNING: ("topics", "activity_types"),
     JournalType.OUTDOOR_TRAINING: ("focus_areas",),
     JournalType.GEAR_MAINTENANCE: (
-        "gear_item_id",
+        "gear_item_ids",
         "maintenance_type",
         "activity_types",
         "retirement_reason",

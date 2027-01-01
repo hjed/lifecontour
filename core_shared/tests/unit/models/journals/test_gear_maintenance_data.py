@@ -1,4 +1,4 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -11,7 +11,7 @@ def test_gear_maintenance_data_valid() -> None:
     gear_item_id = uuid4()
     data = GearMaintenanceData(
         journal_id=1,
-        gear_item_id=gear_item_id,
+        gear_item_ids=(gear_item_id,),
         maintenance_type="routine maintenance",
         activity_types=["canyoning", "abseiling_trip"],
     )
@@ -38,7 +38,7 @@ def test_gear_maintenance_data_accepts_snipeit_maintenance_kinds(
 ) -> None:
     """Every Snipe-IT maintenance kind has its own type, so an import loses nothing."""
     data = GearMaintenanceData(
-        gear_item_id=uuid4(),
+        gear_item_ids=(uuid4(),),
         maintenance_type=maintenance_type,
     )
 
@@ -52,7 +52,7 @@ def test_gear_maintenance_data_retirement_reason_required() -> None:
 
     with pytest.raises(GearMaintenanceDataValidationError) as exc_info:
         GearMaintenanceData(
-            gear_item_id=gear_item_id,
+            gear_item_ids=(gear_item_id,),
             maintenance_type="retiring gear",
         )
     assert exc_info.value.field == "retirement_reason"
@@ -61,7 +61,7 @@ def test_gear_maintenance_data_retirement_reason_required() -> None:
     # Empty string should also fail
     with pytest.raises(GearMaintenanceDataValidationError) as exc_info:
         GearMaintenanceData(
-            gear_item_id=gear_item_id,
+            gear_item_ids=(gear_item_id,),
             maintenance_type="retiring gear",
             retirement_reason="  ",
         )
@@ -72,7 +72,7 @@ def test_gear_maintenance_data_retirement_reason_success() -> None:
     """Test successful initialization with retirement reason."""
     gear_item_id = uuid4()
     data = GearMaintenanceData(
-        gear_item_id=gear_item_id,
+        gear_item_ids=(gear_item_id,),
         maintenance_type="retiring gear",
         retirement_reason="Core damaged",
     )
@@ -80,14 +80,94 @@ def test_gear_maintenance_data_retirement_reason_success() -> None:
     assert data.retirement_reason == "Core damaged"
 
 
-def test_gear_maintenance_data_invalid_gear_item_id() -> None:
-    """Test validation fails with invalid gear_item_id."""
+def test_gear_maintenance_data_refuses_an_empty_gear_item_id() -> None:
+    """A listed gear item must name one."""
     with pytest.raises(GearMaintenanceDataValidationError) as exc_info:
         GearMaintenanceData(
-            gear_item_id=None,  # type: ignore
+            gear_item_ids=(None,),  # type: ignore
             maintenance_type="routine maintenance",
         )
-    assert exc_info.value.field == "gear_item_id"
+    assert exc_info.value.field == "gear_item_ids"
+
+
+def test_gear_maintenance_data_refuses_the_same_gear_item_twice() -> None:
+    """A gear item is listed at most once on a journal."""
+    rope = uuid4()
+    with pytest.raises(GearMaintenanceDataValidationError) as exc_info:
+        GearMaintenanceData(
+            gear_item_ids=(rope, uuid4(), rope),
+            maintenance_type="routine maintenance",
+        )
+    assert exc_info.value.field == "gear_item_ids"
+    assert "more than once" in str(exc_info.value)
+
+
+def test_gear_item_id_is_the_first_listed_item() -> None:
+    rope, harness = uuid4(), uuid4()
+
+    assert _maintenance(rope, harness).gear_item_id == rope
+    assert _maintenance().gear_item_id is None
+
+
+def _maintenance(*gear_item_ids: UUID) -> GearMaintenanceData:
+    return GearMaintenanceData(
+        gear_item_ids=gear_item_ids, maintenance_type="routine maintenance"
+    )
+
+
+class TestWithRecordGearItem:
+    """What a Snipe-IT update of the linked record does to the gear list."""
+
+    def test_a_record_on_a_listed_item_changes_nothing(self) -> None:
+        rope, harness = uuid4(), uuid4()
+        data = _maintenance(rope, harness)
+
+        assert data.with_record_gear_item(harness).gear_item_ids == (rope, harness)
+
+    def test_a_moved_record_swaps_its_own_item_in_place(self) -> None:
+        rope, harness, helmet = uuid4(), uuid4(), uuid4()
+        data = _maintenance(rope, harness)
+
+        moved = data.with_record_gear_item(helmet, previous=rope)
+
+        assert moved.gear_item_ids == (helmet, harness)
+
+    def test_a_record_moved_onto_a_listed_item_leaves_no_duplicate(self) -> None:
+        rope, harness = uuid4(), uuid4()
+        data = _maintenance(rope, harness)
+
+        moved = data.with_record_gear_item(harness, previous=rope)
+
+        assert moved.gear_item_ids == (harness,)
+
+    def test_an_item_the_user_removed_is_not_added_back(self) -> None:
+        rope, harness = uuid4(), uuid4()
+        data = _maintenance(harness)
+
+        assert data.with_record_gear_item(rope, previous=rope).gear_item_ids == (
+            harness,
+        )
+
+    def test_an_entry_whose_gear_was_deleted_takes_the_moved_records_item(self) -> None:
+        harness = uuid4()
+
+        moved = _maintenance().with_record_gear_item(harness, previous=uuid4())
+
+        assert moved.gear_item_ids == (harness,)
+
+    def test_without_a_previous_item_a_single_item_is_replaced(self) -> None:
+        rope, harness = uuid4(), uuid4()
+
+        assert _maintenance(rope).with_record_gear_item(harness).gear_item_ids == (
+            harness,
+        )
+        assert _maintenance().with_record_gear_item(harness).gear_item_ids == (harness,)
+
+    def test_without_a_previous_item_a_longer_list_is_left_alone(self) -> None:
+        rope, harness = uuid4(), uuid4()
+        data = _maintenance(rope, harness)
+
+        assert data.with_record_gear_item(uuid4()).gear_item_ids == (rope, harness)
 
 
 def test_gear_maintenance_data_invalid_maintenance_type() -> None:
@@ -97,7 +177,7 @@ def test_gear_maintenance_data_invalid_maintenance_type() -> None:
     # Missing type
     with pytest.raises(GearMaintenanceDataValidationError) as exc_info:
         GearMaintenanceData(
-            gear_item_id=gear_item_id,
+            gear_item_ids=(gear_item_id,),
             maintenance_type="",
         )
     assert exc_info.value.field == "maintenance_type"
@@ -105,7 +185,7 @@ def test_gear_maintenance_data_invalid_maintenance_type() -> None:
     # Invalid string value
     with pytest.raises(GearMaintenanceDataValidationError) as exc_info:
         GearMaintenanceData(
-            gear_item_id=gear_item_id,
+            gear_item_ids=(gear_item_id,),
             maintenance_type="cleaning",
         )
     assert exc_info.value.field == "maintenance_type"
@@ -119,7 +199,7 @@ def test_gear_maintenance_data_invalid_activity_types() -> None:
     # Not a list
     with pytest.raises(GearMaintenanceDataValidationError) as exc_info:
         GearMaintenanceData(
-            gear_item_id=gear_item_id,
+            gear_item_ids=(gear_item_id,),
             maintenance_type="routine maintenance",
             activity_types="Canyoning",  # type: ignore
         )
@@ -128,7 +208,7 @@ def test_gear_maintenance_data_invalid_activity_types() -> None:
     # List of non-strings
     with pytest.raises(GearMaintenanceDataValidationError) as exc_info:
         GearMaintenanceData(
-            gear_item_id=gear_item_id,
+            gear_item_ids=(gear_item_id,),
             maintenance_type="routine maintenance",
             activity_types=[123],  # type: ignore
         )

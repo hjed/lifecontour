@@ -3,6 +3,7 @@
 import dataclasses
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 import structlog
 from core_shared.merged_alias_keys import merged_alias_key
@@ -17,6 +18,7 @@ from core_shared.models.journals import (
 from core_shared.models.journals.exceptions import (
     GearUsageDataValidationError,
     JournalMergeConflictError,
+    JournalValidationError,
 )
 from core_shared.repositories.merged_alias_repository import (
     ExternalRecord,
@@ -30,6 +32,9 @@ from app.core.integrations.adapters.sql.external_record_repository import (
 )
 from app.core.integrations.adapters.sql.sync_metadata_repository import (
     SyncMetadataRepository,
+)
+from app.core.journal.adapters.sql.gear_maintenance_data_repository import (
+    SqlGearMaintenanceDataRepository,
 )
 from app.core.journal.adapters.sql.gear_usage_data_repository import (
     SqlGearUsageDataRepository,
@@ -52,6 +57,7 @@ logger = structlog.get_logger(__name__)
 
 FITNESS_TABLE = "journal_fitness_data"
 GEAR_USAGE_TABLE = "journal_gear_usage_data"
+GEAR_MAINTENANCE_TABLE = "journal_gear_maintenance_data"
 
 STRAVA_SOURCE = "strava"
 STRAVA_ACTIVITY_ENTITY_TYPE = "activity"
@@ -166,6 +172,27 @@ async def _drop_event_links_to(
 _STICKY_TRUE_COLUMNS: frozenset[tuple[str, str]] = frozenset(
     {("journal_calendar_info", "private_description")}
 )
+
+
+def surviving_maintained_gear(
+    target: tuple[UUID, ...],
+    source: tuple[UUID, ...],
+    *,
+    source_wins: bool,
+    chosen: UUID | None,
+) -> tuple[UUID, ...]:
+    """The gear a merged GEAR_MAINTENANCE entry lists.
+
+    One side's whole list survives. ``chosen``, the caller's pick, names a side
+    by its first item; an item neither side lists first stands alone.
+    """
+    preferred, other = (source, target) if source_wins else (target, source)
+    if chosen is None:
+        return preferred or other
+    for listed in (preferred, other):
+        if listed[:1] == (chosen,):
+            return listed
+    return (chosen,)
 
 
 class JournalMergeService:
@@ -851,6 +878,10 @@ class JournalMergeService:
         fitness_merge_mode: FitnessMergeMode,
         transaction: AsyncConnection,
     ) -> None:
+        maintenance_repo = SqlGearMaintenanceDataRepository(transaction)
+        target_gear = await maintenance_repo.list_gear_item_ids(target_id)
+        source_gear = await maintenance_repo.list_gear_item_ids(source_id)
+
         table_names = set(_JOURNAL_TYPE_TABLE_MAP.values())
         for table_name in table_names:
             source_row_res = await transaction.execute(
@@ -901,6 +932,41 @@ class JournalMergeService:
                     fitness_merge_mode,
                     transaction,
                 )
+
+            if table_name == GEAR_MAINTENANCE_TABLE:
+                await self._merge_maintained_gear(
+                    target_id,
+                    target_gear,
+                    source_gear,
+                    source_wins=default_survivor is source,
+                    overrides=overrides,
+                    transaction=transaction,
+                )
+
+    async def _merge_maintained_gear(
+        self,
+        target_id: int,
+        target_gear: tuple[UUID, ...],
+        source_gear: tuple[UUID, ...],
+        *,
+        source_wins: bool,
+        overrides: dict[str, Any],
+        transaction: AsyncConnection,
+    ) -> None:
+        """Make the merged GEAR_MAINTENANCE entry list the surviving gear."""
+        type_overrides = await self._type_data_overrides_for(
+            GEAR_MAINTENANCE_TABLE, overrides, transaction
+        )
+        chosen = type_overrides.get("gear_item_id")
+        if "gear_item_id" in type_overrides and chosen is None:
+            raise JournalValidationError("gear_item_id", "Required")
+
+        await SqlGearMaintenanceDataRepository(transaction).replace_gear_items(
+            target_id,
+            surviving_maintained_gear(
+                target_gear, source_gear, source_wins=source_wins, chosen=chosen
+            ),
+        )
 
     @staticmethod
     async def _repoint_gear_usage_pairs(

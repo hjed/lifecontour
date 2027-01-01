@@ -181,7 +181,7 @@ def _make_entry_with_template_and_gear(entry_id: int) -> LogbookEntryData:
     entry.gear_item_name = "10mm Static Rope"
     entry.gear_maintenance_data = GearMaintenanceData(
         journal_id=entry_id,
-        gear_item_id=uuid.UUID("00000000-0000-0000-0000-000000000001"),
+        gear_item_ids=(uuid.UUID("00000000-0000-0000-0000-000000000001"),),
         maintenance_type="routine inspection",
     )
     return entry

@@ -45,6 +45,11 @@ class TestToHistoryValue:
         u = UUID("12345678-1234-5678-1234-567812345678")
         assert to_history_value(u) == str(u)
 
+    def test_a_list_of_ids_reads_as_plain_ids(self) -> None:
+        rope, harness = uuid4(), uuid4()
+        assert to_history_value((rope, harness)) == f"{rope}, {harness}"
+        assert to_history_value(()) is None
+
     def test_enum_uses_value(self) -> None:
         from core_shared.models.journals.event_state import EventState
 

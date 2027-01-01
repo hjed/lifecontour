@@ -2466,6 +2466,9 @@ class JournalOutboxEventProcessor:
         integration that does not send one (Snipe-IT records neither) leaves the
         stored value alone. A key that is sent, ``None`` included, replaces it.
 
+        The sent gear item is the record's own, one of the journal's list; see
+        ``GearMaintenanceData.with_record_gear_item``.
+
         Args:
             journal_id: ID of the journal to persist data for.
             journal_data: The ``journal_data`` dict from the outbox event.
@@ -2494,15 +2497,20 @@ class JournalOutboxEventProcessor:
             "retirement_reason", stored.retirement_reason if stored else None
         )
 
-        try:
-            from uuid import UUID as _UUID
+        previous_gear_item_id = raw_maintenance.get("previous_gear_item_id")
 
+        try:
             gear_maintenance = GearMaintenanceData(
                 journal_id=journal_id,
-                gear_item_id=_UUID(str(gear_item_id)),
+                gear_item_ids=stored.gear_item_ids if stored else (),
                 maintenance_type=maintenance_type,
                 activity_types=activity_types,
                 retirement_reason=retirement_reason,
+            ).with_record_gear_item(
+                UUID(str(gear_item_id)),
+                previous=(
+                    UUID(str(previous_gear_item_id)) if previous_gear_item_id else None
+                ),
             )
         except ValueError, ValidationError, GearMaintenanceDataValidationError:
             logger.warning(
@@ -2512,7 +2520,6 @@ class JournalOutboxEventProcessor:
             )
             return
 
-        repo = SqlGearMaintenanceDataRepository(self.connection)
         await repo.save(gear_maintenance)
         logger.info(
             "Saved gear maintenance data for journal",

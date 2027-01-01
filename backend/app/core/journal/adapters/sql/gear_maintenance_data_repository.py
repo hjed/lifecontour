@@ -1,5 +1,12 @@
-"""SQL implementation of the GearMaintenanceDataRepository."""
+"""SQL implementation of the GearMaintenanceDataRepository.
 
+A journal's GEAR_MAINTENANCE entry is its ``journal_gear_maintenance_data`` row;
+the gear it lists is ``journal_gear_maintenance_items`` rows, in ``position``
+order. The entry's own ``gear_item_id`` mirrors the first item, for a worker not
+yet upgraded to read the items.
+"""
+
+import dataclasses
 import json
 from uuid import UUID
 
@@ -18,12 +25,19 @@ class SqlGearMaintenanceDataRepository(GearMaintenanceDataRepository):
         self.connection = connection
 
     async def find_by_journal_id(self, journal_id: int) -> GearMaintenanceData | None:
-        """Find gear maintenance data by journal ID."""
+        """Find a journal's gear maintenance entry and the gear it lists."""
         query = text(
             """
-            SELECT journal_id, gear_item_id, maintenance_type, activity_types, retirement_reason, created_at, updated_at
-            FROM journal_gear_maintenance_data
-            WHERE journal_id = :journal_id
+            SELECT d.journal_id, d.maintenance_type, d.activity_types,
+                   d.retirement_reason, d.created_at, d.updated_at,
+                   ARRAY(
+                       SELECT i.gear_item_id
+                       FROM journal_gear_maintenance_items i
+                       WHERE i.journal_id = d.journal_id
+                       ORDER BY i.position, i.gear_item_id
+                   ) AS gear_item_ids
+            FROM journal_gear_maintenance_data d
+            WHERE d.journal_id = :journal_id
             """
         )
         result = await self.connection.execute(query, {"journal_id": journal_id})
@@ -39,9 +53,7 @@ class SqlGearMaintenanceDataRepository(GearMaintenanceDataRepository):
 
         return GearMaintenanceData(
             journal_id=row.journal_id,
-            gear_item_id=row.gear_item_id
-            if isinstance(row.gear_item_id, UUID)
-            else UUID(row.gear_item_id),
+            gear_item_ids=tuple(row.gear_item_ids),
             maintenance_type=row.maintenance_type,
             activity_types=activity_types,
             retirement_reason=row.retirement_reason,
@@ -49,8 +61,40 @@ class SqlGearMaintenanceDataRepository(GearMaintenanceDataRepository):
             updated_at=row.updated_at,
         )
 
+    async def list_gear_item_ids(self, journal_id: int) -> tuple[UUID, ...]:
+        """The gear items a journal's entry lists, in their order."""
+        result = await self.connection.execute(
+            text(
+                """
+                SELECT gear_item_id
+                FROM journal_gear_maintenance_items
+                WHERE journal_id = :journal_id
+                ORDER BY position, gear_item_id
+                """
+            ),
+            {"journal_id": journal_id},
+        )
+        return tuple(result.scalars())
+
+    async def replace_gear_items(
+        self, journal_id: int, gear_item_ids: tuple[UUID, ...]
+    ) -> None:
+        """Make an existing entry list exactly ``gear_item_ids``."""
+        first = next(iter(gear_item_ids), None)
+        await self.connection.execute(
+            text(
+                """
+                UPDATE journal_gear_maintenance_data
+                SET gear_item_id = :gear_item_id
+                WHERE journal_id = :journal_id
+                """
+            ),
+            {"journal_id": journal_id, "gear_item_id": first and str(first)},
+        )
+        await self._save_items(journal_id, gear_item_ids)
+
     async def save(self, data: GearMaintenanceData) -> GearMaintenanceData:
-        """Save gear maintenance data (insert or update)."""
+        """Save the entry with exactly ``data``'s gear items, in their order."""
         # Convert list to JSON string if needed for SQLAlchemy parameterized queries
         activity_types_json = (
             json.dumps(data.activity_types) if data.activity_types is not None else None
@@ -69,7 +113,7 @@ class SqlGearMaintenanceDataRepository(GearMaintenanceDataRepository):
                 activity_types = EXCLUDED.activity_types,
                 retirement_reason = EXCLUDED.retirement_reason,
                 updated_at = now()
-            RETURNING journal_id, gear_item_id, maintenance_type, activity_types, retirement_reason, created_at, updated_at
+            RETURNING created_at, updated_at, activity_types
             """
         )
 
@@ -77,7 +121,7 @@ class SqlGearMaintenanceDataRepository(GearMaintenanceDataRepository):
             query,
             {
                 "journal_id": data.journal_id,
-                "gear_item_id": str(data.gear_item_id),
+                "gear_item_id": str(data.gear_item_id) if data.gear_item_id else None,
                 "maintenance_type": data.maintenance_type,
                 "activity_types": activity_types_json,
                 "retirement_reason": data.retirement_reason,
@@ -90,11 +134,11 @@ class SqlGearMaintenanceDataRepository(GearMaintenanceDataRepository):
         if not row:
             raise RuntimeError("Failed to save gear maintenance data")
 
+        await self._save_items(data.journal_id, data.gear_item_ids)
+
         activity_types = row.activity_types
         if isinstance(activity_types, str):
             activity_types = json.loads(activity_types)
-
-        import dataclasses
 
         return dataclasses.replace(
             data,
@@ -103,8 +147,43 @@ class SqlGearMaintenanceDataRepository(GearMaintenanceDataRepository):
             activity_types=activity_types,
         )
 
+    async def _save_items(
+        self, journal_id: int | None, gear_item_ids: tuple[UUID, ...]
+    ) -> None:
+        params = {
+            "journal_id": journal_id,
+            "gear_item_ids": [str(item) for item in gear_item_ids],
+        }
+        await self.connection.execute(
+            text(
+                """
+                DELETE FROM journal_gear_maintenance_items
+                WHERE journal_id = :journal_id
+                  AND NOT (gear_item_id = ANY(CAST(:gear_item_ids AS uuid[])))
+                """
+            ),
+            params,
+        )
+        await self.connection.execute(
+            text(
+                """
+                INSERT INTO journal_gear_maintenance_items (
+                    journal_id, gear_item_id, position
+                )
+                SELECT :journal_id, listed.gear_item_id, listed.ordinality - 1
+                FROM unnest(CAST(:gear_item_ids AS uuid[]))
+                    WITH ORDINALITY AS listed(gear_item_id, ordinality)
+                ON CONFLICT (journal_id, gear_item_id) DO UPDATE SET
+                    position = EXCLUDED.position,
+                    updated_at = now()
+                WHERE journal_gear_maintenance_items.position <> EXCLUDED.position
+                """
+            ),
+            params,
+        )
+
     async def delete(self, journal_id: int) -> None:
-        """Delete gear maintenance data by journal ID."""
+        """Delete a journal's gear maintenance entry; its items cascade with it."""
         query = text(
             "DELETE FROM journal_gear_maintenance_data WHERE journal_id = :journal_id"
         )
