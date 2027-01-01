@@ -15,6 +15,9 @@ the two halves of a delete can never be reading different ports.
 
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.core.journal.adapters.sql.calendar_info_repository import (
+    SqlCalendarInfoRepository,
+)
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
 from app.core.journal.adapters.sql.journal_series_repository import (
     SqlJournalSeriesRepository,
@@ -24,11 +27,16 @@ from app.core.journal.models.repositories import (
     JournalRepository,
 )
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
+from app.core.journal.services.journal_merge_service import journal_merge_service_on
+from app.core.journal.services.journal_series_merge_service import (
+    JournalSeriesMergeService,
+)
 from app.core.journal.services.journal_series_service import JournalSeriesService
 from app.core.journal.services.journal_service import JournalService
 from app.core.journal.services.journal_tag_hierarchy_service import (
     JournalTagHierarchyService,
 )
+from app.core.journal.services.series_absorber import series_absorber_on
 from app.core.settings.adapters.sql.user_settings_repository import (
     SqlUserSettingsRepository,
 )
@@ -112,4 +120,19 @@ def build_journal_series_service(connection: AsyncConnection) -> JournalSeriesSe
             task_recurrence_repo=SqlTaskRecurrenceRepository(connection),
             event_publisher=OutboxEventPublisher(connection),
         ),
+    )
+
+
+def build_journal_series_merge_service(
+    connection: AsyncConnection,
+) -> JournalSeriesMergeService:
+    """A ``JournalSeriesMergeService`` over real adapters on ``connection``."""
+    publisher = OutboxEventPublisher(connection)
+    return JournalSeriesMergeService(
+        series_repo=SqlJournalSeriesRepository(connection),
+        journal_repo=SqlJournalRepository(connection),
+        calendar_info_repo=SqlCalendarInfoRepository(connection),
+        date_resolver=JournalDateResolver(SqlUserSettingsRepository(connection)),
+        journal_merge_service=journal_merge_service_on(connection, publisher),
+        series_absorber=series_absorber_on(connection, publisher),
     )

@@ -282,6 +282,8 @@ works like this (`JournalSeriesMergeService`, REST
    recurrence add their instances to D instead of re-creating S. Aliases that S
    already held from earlier merges are moved to D, so a chain of merges
    resolves to the last survivor.
+7. **Recurring tasks follow D.** A task that recurs in S recurs in D from then
+   on, and stays on its journal. Its next copy is due in D's next journal.
 
 Two journals in the **same calendar** merge exactly as a single-journal merge
 merges them: the survivor keeps its own link for that calendar
@@ -354,8 +356,9 @@ sends the new one as an update of the old journal carrying
 `split_adopted_from`. The backend then (`split_adoption.py`):
 
 - folds the new recurrence into the old one's series
-  (`JournalSeriesRepository.adopt_recurrence`), merging in any series already
-  started for it, so later instances join the old series;
+  (`SeriesAbsorber.adopt_recurrence`), merging in any series already
+  started for it, its recurring tasks included, so later instances join the old
+  series;
 - re-points the journal's link at the new event and takes the new times,
   keeping the user's title and notes;
 - re-plans the old recurrence around the slot the journal left, under the same

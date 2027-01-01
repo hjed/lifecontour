@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from core_shared.models.history import Provenance
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -24,6 +25,8 @@ from tests.integration.series_merge_seeding import (
     seed_series,
     series_exists,
 )
+from tests.integration.tasks.task_seeding import seed_task_list_id, task_events
+from tests.integration.tasks.weekly_series_seeding import seed_weekly
 
 
 def _merge_body(
@@ -306,6 +309,45 @@ class TestMergeSeries:
             lonely,
         }
         assert not await series_exists(clean_database, source)
+
+    async def test_a_recurring_task_follows_the_merge_as_the_user(
+        self, integration_api_client: AsyncClient, clean_database: AsyncConnection
+    ) -> None:
+        weekly = await seed_weekly(
+            clean_database, await seed_task_list_id(clean_database)
+        )
+        destination = await seed_series(clean_database, "Standup")
+
+        response = await integration_api_client.post(
+            _merge_url(destination), json=_execute_body(weekly.series_id, [])
+        )
+
+        assert response.status_code == 200
+        (event,) = await task_events(clean_database)
+        assert event.aggregate_id == weekly.task_id
+        assert event.payload["changed_fields"] == {
+            "recurrence": [f"series:{weekly.series_id}", f"series:{destination}"]
+        }
+        assert event.payload["source"] == Provenance.UI.value
+        assert event.payload["changed_by"] == "ui"
+
+    async def test_another_users_series_cannot_be_merged_away(
+        self, integration_api_client: AsyncClient, clean_database: AsyncConnection
+    ) -> None:
+        theirs = await seed_weekly(
+            clean_database,
+            await seed_task_list_id(clean_database, user_id=OTHER_USER_ID),
+            user_id=OTHER_USER_ID,
+        )
+        destination = await seed_series(clean_database, "Standup")
+
+        response = await integration_api_client.post(
+            _merge_url(destination), json=_execute_body(theirs.series_id, [])
+        )
+
+        assert response.status_code == 404
+        assert await series_exists(clean_database, theirs.series_id)
+        assert await task_events(clean_database) == []
 
     async def test_a_same_calendar_pair_merges_and_keeps_the_targets_link(
         self, integration_api_client: AsyncClient, clean_database: AsyncConnection

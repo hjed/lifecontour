@@ -1,4 +1,4 @@
-"""The tasks domain's half of a journal series' delete.
+"""The tasks domain's half of a journal series' delete or merge.
 
 The series domain decides that a series goes; what that does to the tasks
 recurring in it, and what each of them announces, belongs here — the same seam
@@ -45,11 +45,46 @@ class TaskSeriesRecurrenceService:
         Open or closed, each keeps its journal, date and status. The caller
         holds the series, so no completion can add a copy after this has run.
         """
-        stopped = await self.task_recurrence_repo.replace_series_recurrence(
-            series_id=series_id, replacement=None
+        await self._replace(series_id, None, transaction, source, changed_by)
+
+    @transactional
+    async def follow_survivor(
+        self,
+        *,
+        absorbed_series_id: UUID,
+        survivor_series_id: UUID,
+        transaction: AsyncConnection,
+        source: Provenance = Provenance.SYSTEM,
+        changed_by: str = "system",
+    ) -> None:
+        """Make every task of a series about to be absorbed recur in the survivor.
+
+        The caller holds both series and has moved the journals across.
+        """
+        await self._replace(
+            absorbed_series_id,
+            SeriesRecurrence(series_id=survivor_series_id),
+            transaction,
+            source,
+            changed_by,
         )
-        change = (recurrence_event_value(SeriesRecurrence(series_id=series_id)), None)
-        for task in stopped:
+
+    async def _replace(
+        self,
+        series_id: UUID,
+        replacement: SeriesRecurrence | None,
+        transaction: AsyncConnection,
+        source: Provenance,
+        changed_by: str,
+    ) -> None:
+        changed = await self.task_recurrence_repo.replace_series_recurrence(
+            series_id=series_id, replacement=replacement
+        )
+        change = (
+            recurrence_event_value(SeriesRecurrence(series_id=series_id)),
+            recurrence_event_value(replacement),
+        )
+        for task in changed:
             await self.event_publisher.publish(
                 TaskUpdated(
                     task_id=task.task_id,
@@ -60,9 +95,10 @@ class TaskSeriesRecurrenceService:
                     transaction=transaction,
                 )
             )
-        if stopped:
+        if changed:
             logger.info(
-                "Tasks stopped recurring in a deleted series",
+                "Series tasks' recurrence replaced",
                 series_id=str(series_id),
-                task_count=len(stopped),
+                replacement=change[1],
+                task_count=len(changed),
             )

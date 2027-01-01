@@ -331,7 +331,8 @@ async def merge_journal_series(
     """Merge another series into this one, deleting it.
 
     Every member of the source series joins this series, and each confirmed
-    same-day pair is merged into this series' journal. Returns each day's
+    same-day pair is merged into this series' journal. Tasks that recur in the
+    source series recur in this one instead. Returns each day's
     outcome; 409 if a confirmed pair is no longer a merge candidate.
     """
     attributes = merge_request.data.attributes

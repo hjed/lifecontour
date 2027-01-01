@@ -76,3 +76,18 @@ class ListedSeries:
 
     series: JournalSeries
     is_active: bool
+
+
+@dataclass(frozen=True)
+class RecurrenceAdoption:
+    """Where a split-off recurrence's instances now belong.
+
+    Attributes:
+        into_series_id: The series the recurrence resolves to.
+        to_absorb: A series already started for the recurrence, held locked
+            with the other, which the caller must still absorb into it.
+            ``None`` when nothing is left to do.
+    """
+
+    into_series_id: UUID
+    to_absorb: JournalSeries | None = None

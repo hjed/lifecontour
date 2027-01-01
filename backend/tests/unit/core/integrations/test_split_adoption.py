@@ -8,18 +8,23 @@ recurrence processed meanwhile must take the lock in the same order.
 """
 
 from datetime import UTC, datetime
+from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
+from core_shared.models.history import Provenance
 from core_shared.models.journals import EventDateRange, Journal
 from core_shared.models.outbox_events import JournalSyncEventData
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.integrations.adapters.sql.journal_event_link_repository import (
     SeriesLinkedJournal,
 )
 from app.core.integrations.split_adoption import SplitAdopter, adopted_journal_data
+from app.core.journal.services.series_absorber import SeriesAbsorber
 
+NO_TRANSACTION = cast(AsyncConnection, None)
 START = datetime(2026, 10, 16, 1, 10, tzinfo=UTC)
 
 
@@ -65,16 +70,33 @@ async def test_the_old_recurrence_is_locked_before_anything_is_written() -> None
         event_date_range_start=START,
         event_date_range_end=START,
     )
-    series_repo = AsyncMock()
+    series_absorber = AsyncMock(spec=SeriesAbsorber)
     calls = MagicMock()
     calls.attach_mock(link_repo.lock_recurrence, "lock")
-    calls.attach_mock(series_repo.adopt_recurrence, "adopt")
-    adopter = SplitAdopter(link_repo, series_repo, AsyncMock())
+    calls.attach_mock(series_absorber.adopt_recurrence, "adopt")
+    adopter = SplitAdopter(link_repo, series_absorber, AsyncMock())
 
-    await adopter.begin(journal=_journal(), calendar_id=calendar_id, payload=_payload())
+    await adopter.begin(
+        journal=_journal(),
+        calendar_id=calendar_id,
+        payload=_payload(),
+        transaction=NO_TRANSACTION,
+        source=Provenance.GOOGLE_CALENDAR,
+        changed_by="google",
+    )
 
     assert [c[0] for c in calls.mock_calls] == ["lock", "adopt"]
     assert calls.mock_calls[0].args == (calendar_id, "old-1")
+    series_absorber.adopt_recurrence.assert_awaited_once_with(
+        user_id="user-1",
+        calendar_id=calendar_id,
+        recurring_event_id="new-1",
+        into_recurring_event_id="old-1",
+        into_split_recurring_event_id="old-1",
+        transaction=NO_TRANSACTION,
+        source=Provenance.GOOGLE_CALENDAR,
+        changed_by="google",
+    )
 
 
 def test_the_journal_keeps_its_title_and_notes() -> None:

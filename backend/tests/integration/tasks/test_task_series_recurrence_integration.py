@@ -1,11 +1,14 @@
 """Integration tests: what a journal series' ending does to the tasks recurring in it.
 
 A series that runs out leaves its last task alone, and a deleted one leaves every
-task on its journal without a recurrence. Only deleting the journal itself takes
+task on its journal without a recurrence. One merged away hands its tasks to the
+survivor. Only deleting the journal itself takes
 a task off it.
 """
 
+from datetime import timedelta
 from unittest.mock import patch
+from uuid import UUID
 
 import pytest
 import pytest_asyncio
@@ -25,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from app.core.journal.adapters.sql.journal_series_repository import (
     SqlJournalSeriesRepository,
 )
+from app.core.journal.models.series_merge import SeriesMergePair, SeriesMergePolicies
 from app.core.journal.services.journal_series_service import JournalSeriesService
 from app.core.settings.adapters.sql.user_settings_repository import (
     SqlUserSettingsRepository,
@@ -35,6 +39,7 @@ from tests.integration.concurrency_helpers import overlap
 from tests.integration.series_merge_seeding import (
     journal_exists,
     member_ids,
+    seed_member,
     series_exists,
 )
 from tests.integration.tasks.task_seeding import (
@@ -54,6 +59,7 @@ from tests.integration.tasks.weekly_series_seeding import (
     seed_weekly,
 )
 from tests.journal_service_factory import (
+    build_journal_series_merge_service,
     build_journal_series_service,
     build_journal_service,
 )
@@ -277,6 +283,136 @@ class TestTheSeriesIsDeleted:
         assert await task_events(async_connection) == []
 
 
+async def _merge_into(
+    conn: AsyncConnection,
+    weekly: Weekly,
+    destination_id: UUID,
+    *,
+    user_id: str = USER_ID,
+    pairs: list[SeriesMergePair] | None = None,
+) -> None:
+    await build_journal_series_merge_service(conn).merge_series(
+        destination_series_id=destination_id,
+        source_series_id=weekly.series_id,
+        user_id=user_id,
+        policies=SeriesMergePolicies(),
+        pairs=pairs or [],
+        transaction=conn,
+        source=Provenance.UI,
+        changed_by="ui",
+    )
+
+
+class TestTheSeriesIsMergedAway:
+    async def test_its_task_recurs_in_the_survivors_next_journal(
+        self, service: TaskService, async_connection: AsyncConnection, weekly: Weekly
+    ) -> None:
+        survivor = await seed_series(async_connection, "Survivor")
+        between = await seed_member(
+            async_connection,
+            survivor,
+            title="Midweek",
+            start=WEEKS[0] + timedelta(days=3),
+        )
+
+        await _merge_into(async_connection, weekly, survivor)
+        await _complete(service, async_connection, weekly.task_id)
+
+        (copy,) = await open_tasks(async_connection, weekly.list_id)
+        assert copy.due_journal_id == between
+        assert copy.recurrence == SeriesRecurrence(series_id=survivor)
+
+    async def test_it_keeps_its_status_and_journal_and_says_so_once(
+        self, async_connection: AsyncConnection, weekly: Weekly
+    ) -> None:
+        survivor = await seed_series(async_connection, "Survivor")
+        closed_id = await create_list_task(
+            async_connection,
+            task_list_id=weekly.list_id,
+            due_journal_id=weekly.journals[1],
+            status=TaskStatus.DONE,
+            recurrence=weekly.recurrence,
+        )
+
+        await _merge_into(async_connection, weekly, survivor)
+
+        for task_id, status, journal_id in (
+            (weekly.task_id, TaskStatus.NOT_DONE, weekly.journals[0]),
+            (closed_id, TaskStatus.DONE, weekly.journals[1]),
+        ):
+            task = await _task(async_connection, task_id)
+            assert task.recurrence == SeriesRecurrence(series_id=survivor)
+            assert (task.status, task.due_journal_id) == (status, journal_id)
+            (event,) = await task_events(async_connection, task_id=task_id)
+            assert event.payload["changed_fields"] == {
+                "recurrence": [f"series:{weekly.series_id}", f"series:{survivor}"]
+            }
+            assert event.payload["source"] == Provenance.UI.value
+            assert event.payload["changed_by"] == "ui"
+
+    async def test_a_merged_pair_carries_its_task_to_the_surviving_journal(
+        self, async_connection: AsyncConnection, weekly: Weekly
+    ) -> None:
+        survivor = await seed_series(async_connection, "Survivor")
+        same_day = await seed_member(
+            async_connection, survivor, title="Weekly review", start=WEEKS[0]
+        )
+
+        await _merge_into(
+            async_connection,
+            weekly,
+            survivor,
+            pairs=[SeriesMergePair(weekly.journals[0], same_day)],
+        )
+
+        task = await _task(async_connection, weekly.task_id)
+        assert task.due_journal_id == same_day
+        assert task.recurrence == SeriesRecurrence(series_id=survivor)
+
+    async def test_the_survivors_own_tasks_are_untouched(
+        self, async_connection: AsyncConnection, weekly: Weekly
+    ) -> None:
+        own = await seed_weekly(async_connection, weekly.list_id)
+
+        await _merge_into(async_connection, weekly, own.series_id)
+
+        assert (await _task(async_connection, own.task_id)).recurrence == own.recurrence
+        assert await task_events(async_connection, task_id=own.task_id) == []
+
+
+@pytest.mark.slow
+class TestTheSeriesIsMergedAwayDuringACompletion:
+    """Whichever is first, the one open copy recurs in the survivor."""
+
+    @pytest.mark.parametrize("merge_first", [True, False])
+    async def test_the_routine_carries_on(
+        self, async_engine: AsyncEngine, merge_first: bool
+    ) -> None:
+        async with committed_weekly(async_engine) as (owner, weekly):
+            async with async_engine.begin() as setup:
+                survivor = await seed_series(setup, "Survivor", user_id=owner)
+
+            async def merge(conn: AsyncConnection) -> None:
+                await _merge_into(conn, weekly, survivor, user_id=owner)
+
+            async def complete(conn: AsyncConnection) -> None:
+                await _complete_on(conn, owner, weekly)
+
+            first, second = (merge, complete) if merge_first else (complete, merge)
+            await overlap(async_engine, first, second)
+
+            async with async_engine.connect() as check:
+                (copy,) = await open_tasks(check, weekly.list_id, owner)
+            assert copy.recurrence == SeriesRecurrence(series_id=survivor)
+            assert copy.due_journal_id == weekly.journals[1]
+
+
+async def _complete_on(conn: AsyncConnection, owner: str, weekly: Weekly) -> None:
+    await _complete(
+        service_on(conn, SqlUserSettingsRepository(conn)), conn, weekly.task_id, owner
+    )
+
+
 @pytest.mark.slow
 class TestTheSeriesIsDeletedDuringACompletion:
     """Whichever is first, nothing is left recurring in the deleted series."""
@@ -286,7 +422,7 @@ class TestTheSeriesIsDeletedDuringACompletion:
             await overlap(
                 async_engine,
                 lambda conn: self._delete_on(conn, owner, weekly),
-                lambda conn: self._complete_on(conn, owner, weekly),
+                lambda conn: _complete_on(conn, owner, weekly),
             )
 
             async with async_engine.connect() as check:
@@ -299,7 +435,7 @@ class TestTheSeriesIsDeletedDuringACompletion:
         async with committed_weekly(async_engine) as (owner, weekly):
             await overlap(
                 async_engine,
-                lambda conn: self._complete_on(conn, owner, weekly),
+                lambda conn: _complete_on(conn, owner, weekly),
                 lambda conn: self._delete_on(conn, owner, weekly),
             )
 
@@ -313,13 +449,4 @@ class TestTheSeriesIsDeletedDuringACompletion:
     async def _delete_on(conn: AsyncConnection, owner: str, weekly: Weekly) -> None:
         await build_journal_series_service(conn).delete_series(
             weekly.series_id, owner, conn
-        )
-
-    @staticmethod
-    async def _complete_on(conn: AsyncConnection, owner: str, weekly: Weekly) -> None:
-        await _complete(
-            service_on(conn, SqlUserSettingsRepository(conn)),
-            conn,
-            weekly.task_id,
-            owner,
         )

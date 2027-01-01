@@ -43,6 +43,7 @@ from app.core.journal.models.series_merge import (
 )
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.journal.services.journal_merge_service import JournalMergeService
+from app.core.journal.services.series_absorber import SeriesAbsorber
 from app.infrastructure.unit_of_work import savepoint, transactional
 
 logger = structlog.get_logger(__name__)
@@ -69,12 +70,14 @@ class JournalSeriesMergeService:
         calendar_info_repo: CalendarInfoRepository,
         date_resolver: JournalDateResolver,
         journal_merge_service: JournalMergeService,
+        series_absorber: SeriesAbsorber,
     ) -> None:
         self.series_repo = series_repo
         self.journal_repo = journal_repo
         self.calendar_info_repo = calendar_info_repo
         self.date_resolver = date_resolver
         self.journal_merge_service = journal_merge_service
+        self.series_absorber = series_absorber
 
     async def preview_merge(
         self,
@@ -125,9 +128,8 @@ class JournalSeriesMergeService:
 
         Each pair merges in its own savepoint, so a pair the single-journal
         merge refuses is reported as ``failed`` and the rest carry on. Then
-        the source's recurrences are aliased to the destination (locking their
-        keys against a concurrent sync), every remaining source member joins
-        the destination, and the source series is deleted.
+        the destination absorbs what is left of the source: its recurrences,
+        its journals and the tasks that recur in it (``SeriesAbsorber``).
 
         Raises:
             JournalValidationError: If the two series are the same.
@@ -165,12 +167,13 @@ class JournalSeriesMergeService:
         days = tuple(_performed(day, confirmed, merged_kinds) for day in plan.days)
 
         assert source_series.id is not None and destination_series.id is not None
-        # Alias first: it locks every recurrence key the source answers for,
-        # so no sync can add a journal to the source between the move and the
-        # delete, where the delete would drop it.
-        await self.series_repo.alias_recurrences(source_series, destination_series.id)
-        await self.series_repo.move_members(source_series.id, destination_series.id)
-        await self.series_repo.delete(source_series.id, user_id)
+        await self.series_absorber.absorb(
+            source_series,
+            destination_series.id,
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
+        )
         logger.info(
             "Journal series merged",
             source_series_id=str(source_series.id),
