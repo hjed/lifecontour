@@ -593,7 +593,8 @@ async def update_task(
              reopened directly by sending ``"status": "not_done"`` here. Or a
              done journal-only task's due journal is moved without the
              acknowledgement (``TASK_REOPEN_NOT_ACKNOWLEDGED``). Or the task's
-             list is archived (``TASK_LIST_ARCHIVED``).
+             list is archived (``TASK_LIST_ARCHIVED``) or a template
+             (``TASK_LIST_IS_TEMPLATE``).
     """
     # The only thing this controller decides. It is a transport concern — which
     # of two places names the resource — rather than a domain rule, so it has no
@@ -669,7 +670,7 @@ async def retarget_task(
              "reopen it anyway" rather than showing a generic failure. Nothing
              is written: not the status, not the anchor, not the link. A task
              on a list is never asked for it. Or the task's list is archived
-             (``TASK_LIST_ARCHIVED``).
+             (``TASK_LIST_ARCHIVED``) or a template (``TASK_LIST_IS_TEMPLATE``).
     """
     attributes = retarget_request.data.attributes
     retargeted, trail = await task_service.retarget_due_journal_with_trail(
@@ -709,9 +710,10 @@ async def reorder_task(
              ``meta.field``); or a malformed body or an out-of-range id.
         404: The task or the anchor does not exist or is not yours —
              indistinguishably.
-        409: The list is archived (``TASK_LIST_ARCHIVED``), or a task closed or
-             left the list while the move waited (``TASK_LIST_CHANGED``): read
-             the list again and retry.
+        409: The list is archived (``TASK_LIST_ARCHIVED``) or a template
+             (``TASK_LIST_IS_TEMPLATE``), or a task closed or left the list while
+             the move waited (``TASK_LIST_CHANGED``): read the list again and
+             retry.
     """
     reordered = await task_service.reorder_task(
         user_id=user.id,
@@ -757,7 +759,7 @@ async def move_task_to_list(
              yours. Each pair is one answer by design.
         409: ``TASK_LIST_ARCHIVED`` when the task's current list is archived
              (named first), or else when the target list is;
-             ``TASK_LIST_IS_TEMPLATE`` when the target list is a template;
+             ``TASK_LIST_IS_TEMPLATE``, likewise, for a template;
              ``TASK_LIST_CHANGED`` when the task moved to another list while
              the move waited — read it again and retry. Nothing is written.
     """
@@ -809,7 +811,8 @@ async def remove_task_from_list(
              ``INTEGER`` column can hold.
         404: ``TASK_NOT_FOUND`` when the task does not exist or is not yours;
              the two are the same answer by design.
-        409: ``TASK_LIST_ARCHIVED`` when its list is archived (checked first);
+        409: ``TASK_LIST_ARCHIVED`` when its list is archived, or
+             ``TASK_LIST_IS_TEMPLATE`` when it is a template (checked first);
              ``TASK_LIST_CHANGED`` when the task left its list while the
              removal waited — read it again and retry;
              ``TASK_LIST_REMOVAL_NEEDS_JOURNALS`` when it lacks a creating or a
