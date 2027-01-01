@@ -9,7 +9,7 @@ from core_shared.models.journals.event_state import EventState
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core.journal.models.journal_series import JournalSeries
+from app.core.journal.models.journal_series import JournalSeries, RecurrenceAdoption
 from app.core.journal.models.repositories import JournalSeriesRepository
 
 _SERIES_COLUMNS = (
@@ -381,12 +381,12 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
         recurring_event_id: str,
         into_recurring_event_id: str,
         into_split_recurring_event_id: str | None = None,
-    ) -> UUID | None:
-        """Fold a split-off recurrence into the old recurrence's series.
+    ) -> RecurrenceAdoption | None:
+        """Point a split-off recurrence at the old recurrence's series.
 
         Resolved by recurrence key or alias, never by a journal's membership:
         a journal can sit in manual series too. A series already started for
-        the new recurrence is merged in as a series merge would (``_fold_into``).
+        the new recurrence is held for the caller to absorb (``_hold_to_fold``).
         Otherwise the new recurrence is aliased under its key lock, which
         orders it against ``get_or_create_by_recurrence`` creating a series for
         it meanwhile; if one appeared while waiting, nothing is folded.
@@ -398,7 +398,7 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
 
         started = await self._find_by_key(user_id, calendar_id, recurring_event_id)
         if started is not None:
-            return await self._fold_into(
+            return await self._hold_to_fold(
                 started, into, user_id, recurring_event_id, into_keys
             )
 
@@ -427,9 +427,9 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
                 "user_id": user_id,
             },
         )
-        return into.id
+        return RecurrenceAdoption(into.id)
 
-    async def _fold_into(
+    async def _hold_to_fold(
         self,
         started: JournalSeries,
         into: JournalSeries,
@@ -438,10 +438,11 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
         into_keys: tuple[str | None, str],
         *,
         retried: bool = False,
-    ) -> UUID | None:
-        """Merge the series started for a split-off recurrence into ``into``.
+    ) -> RecurrenceAdoption | None:
+        """Lock the series started for a split-off recurrence, and ``into``.
 
-        Rows first, then keys, as ``JournalSeriesMergeService`` takes them. A
+        Rows first, as ``JournalSeriesMergeService`` takes them; absorbing one
+        into the other then takes the keys. A
         series missing from the locked set was merged away meanwhile: if it
         was ``started``, its recurrence now resolves through the alias that
         merge wrote, which is followed rather than overwritten; if it was
@@ -450,14 +451,16 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
         """
         assert started.id is not None and into.id is not None
         if started.id == into.id:
-            return into.id
+            return RecurrenceAdoption(into.id)
         locked = await self.lock_series([started.id, into.id], user_id)
         if started.id not in locked:
             assert started.calendar_id is not None
             moved_to = await self._find_by_alias(
                 user_id, started.calendar_id, recurring_event_id
             )
-            return moved_to.id if moved_to else None
+            if moved_to is None or moved_to.id is None:
+                return None
+            return RecurrenceAdoption(moved_to.id)
         if into.id not in locked:
             assert started.calendar_id is not None
             moved_into = await self._resolve_recurrence(
@@ -465,7 +468,7 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
             )
             if retried or moved_into is None:
                 return None
-            return await self._fold_into(
+            return await self._hold_to_fold(
                 started,
                 moved_into,
                 user_id,
@@ -473,10 +476,7 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
                 into_keys,
                 retried=True,
             )
-        await self.alias_recurrences(started, into.id)
-        await self.move_members(started.id, into.id)
-        await self.delete(started.id, user_id)
-        return into.id
+        return RecurrenceAdoption(into.id, to_absorb=started)
 
     async def _resolve_recurrence(
         self,

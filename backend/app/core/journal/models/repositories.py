@@ -73,7 +73,7 @@ from core_shared.models.journals import (
 )
 from core_shared.models.route import Route
 
-from .journal_series import JournalSeries
+from .journal_series import JournalSeries, RecurrenceAdoption
 from .journal_tag import JournalTag
 
 
@@ -1547,17 +1547,17 @@ class JournalSeriesRepository(ABC):
         recurring_event_id: str,
         into_recurring_event_id: str,
         into_split_recurring_event_id: str | None = None,
-    ) -> UUID | None:
-        """Fold a recurrence into the series another recurrence resolves to.
+    ) -> RecurrenceAdoption | None:
+        """Point a recurrence at the series another recurrence resolves to.
 
         For a recurrence the source split off under an unrelated id: later
         instances of ``recurring_event_id`` then join the series that
         ``into_recurring_event_id`` resolves to (through its alias, if it was
         merged). ``into_split_recurring_event_id`` is the old recurrence's own
         id when it was itself a split: an alias on it wins, as it does for
-        ``get_or_create_by_recurrence``. A series already started for ``recurring_event_id`` is merged
-        into it. Returns that series' id, or ``None`` when the old recurrence
-        has no series to adopt into.
+        ``get_or_create_by_recurrence``. A series already started for ``recurring_event_id`` is
+        answered as ``to_absorb``, for ``SeriesAbsorber`` to finish. Returns
+        ``None`` when the old recurrence has no series to adopt into.
         """
         pass
 

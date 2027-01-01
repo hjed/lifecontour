@@ -23,13 +23,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.core.contacts.adapters.sql.contact_repository import SqlContactRepository
-from app.core.journal.adapters.sql.calendar_info_repository import (
-    SqlCalendarInfoRepository,
-)
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
-from app.core.journal.adapters.sql.journal_series_repository import (
-    SqlJournalSeriesRepository,
-)
 from app.core.journal.models.series_merge import SeriesMergePolicies
 from app.core.journal.services.daily_summary_invalidation_service import (
     DailySummaryInvalidationService,
@@ -38,9 +32,6 @@ from app.core.journal.services.daily_summary_repository import (
     JournalDailySummaryRepository,
 )
 from app.core.journal.services.journal_merge_service import JournalMergeService
-from app.core.journal.services.journal_series_merge_service import (
-    JournalSeriesMergeService,
-)
 from app.core.settings.adapters.sql.user_settings_repository import (
     SqlUserSettingsRepository,
 )
@@ -74,7 +65,10 @@ from tests.integration.tasks.weekly_series_seeding import (
     open_tasks,
     seed_weekly,
 )
-from tests.journal_service_factory import build_task_journal_merge_service
+from tests.journal_service_factory import (
+    build_journal_series_merge_service,
+    build_task_journal_merge_service,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -474,14 +468,7 @@ class TestTheSeriesChangesUnderneathACompletion:
                 )
 
             async def merge(conn: AsyncConnection) -> None:
-                settings = SqlUserSettingsRepository(conn)
-                await JournalSeriesMergeService(
-                    series_repo=SqlJournalSeriesRepository(conn),
-                    journal_repo=SqlJournalRepository(conn),
-                    calendar_info_repo=SqlCalendarInfoRepository(conn),
-                    date_resolver=service_on(conn, settings).date_resolver,
-                    journal_merge_service=_journal_merges_on(conn),
-                ).merge_series(
+                await build_journal_series_merge_service(conn).merge_series(
                     destination_series_id=weekly.series_id,
                     source_series_id=source_id,
                     user_id=owner,

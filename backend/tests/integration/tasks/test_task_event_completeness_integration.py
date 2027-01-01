@@ -73,6 +73,7 @@ from app.core.journal.adapters.sql.journal_contact_relationship_repository impor
     SqlJournalContactRelationshipRepository,
 )
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
+from app.core.journal.models.series_merge import SeriesMergePolicies
 from app.core.journal.services.journal_merge_service import JournalMergeService
 from app.core.tasks.adapters.sql.task_contact_repository import (
     SqlTaskContactRepository,
@@ -100,6 +101,7 @@ from tests.integration.tasks.task_seeding import (
     create_contact,
     create_journal,
     create_list_task,
+    seed_series,
     seed_task_list,
     seed_task_list_id,
     stored_anchors,
@@ -107,6 +109,7 @@ from tests.integration.tasks.task_seeding import (
 )
 from tests.integration.tasks.weekly_series_seeding import seed_weekly
 from tests.journal_service_factory import (
+    build_journal_series_merge_service,
     build_journal_series_service,
     build_journal_service,
     build_task_journal_merge_service,
@@ -666,6 +669,18 @@ async def _act_delete_the_series(fixtures: _Fixtures, seeded: Seeded) -> None:
     )
 
 
+async def _act_merge_the_series_away(fixtures: _Fixtures, seeded: Seeded) -> None:
+    assert seeded.series_id is not None
+    await build_journal_series_merge_service(fixtures.connection).merge_series(
+        destination_series_id=await seed_series(fixtures.connection, "Survivor"),
+        source_series_id=seeded.series_id,
+        user_id=USER_ID,
+        policies=SeriesMergePolicies(),
+        pairs=[],
+        transaction=fixtures.connection,
+    )
+
+
 async def _seed_list_with_one_task(
     fixtures: _Fixtures, *, both_journals: bool
 ) -> Seeded:
@@ -922,6 +937,13 @@ WRITE_PATHS: list[WritePath] = [
         ports=frozenset({"replace_series_recurrence"}),
         seed=_seed_weekly_task,
         act=_act_delete_the_series,
+        expects=["updated:recurrence"],
+    ),
+    WritePath(
+        name="series merge moves its tasks to the survivor",
+        ports=frozenset({"replace_series_recurrence"}),
+        seed=_seed_weekly_task,
+        act=_act_merge_the_series_away,
         expects=["updated:recurrence"],
     ),
     # A list delete reaches each of its tasks through one port, and each task

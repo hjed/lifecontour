@@ -1384,6 +1384,7 @@ one already moved to another list keeps recurring.
 |---|---|
 | runs out | Untouched. Completing the last one makes no copy (above). |
 | is deleted | Keep their journal, date and status, and stop recurring. |
+| is merged into another | Recur in the survivor, keeping their journal, date and status. |
 
 `JournalSeriesService.delete_series` locks the series `FOR UPDATE`, asks
 `TaskSeriesRecurrenceService.stop_recurring` to clear the tasks' recurrence, then deletes the row.
@@ -1392,6 +1393,14 @@ Closed tasks and tasks on archived lists are changed as well: the foreign key re
 while any row still names the series, which is also why `TaskRecurrenceRepository` is not
 owner-scoped. Each task publishes one `TaskUpdated` with `recurrence: (value, None)` and the
 caller's provenance. `stopped_series_name` is left alone, because it says what was true.
+
+A merge ends in `SeriesAbsorber.absorb`, shared by `JournalSeriesMergeService` and the calendar sync's
+[split fold](../journal-system-specification.md#split-recurrences-under-a-new-id): with both series held, it aliases
+the absorbed series' recurrences, moves its journals, calls
+`TaskSeriesRecurrenceService.follow_survivor` and deletes the row. The tasks follow the journals, so
+the survivor already holds the next journal when a waiting completion looks for it. Each task
+publishes `recurrence: (old series, survivor)`. The sync's processor is built by hand and gets its
+absorber from `series_absorber_on`.
 
 A `TaskUpdated` whose only change is `recurrence` marks no daily summary stale: no summary shows it,
 and deleting a long-running series would otherwise regenerate one for every past task.

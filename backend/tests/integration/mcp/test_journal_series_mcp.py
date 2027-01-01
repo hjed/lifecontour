@@ -422,6 +422,50 @@ class TestSeriesMergeToolsIntegration:
         }
 
     @pytest.mark.asyncio
+    async def test_a_recurring_task_follows_the_merge_as_the_agent(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        weekly = await seed_weekly(
+            clean_database, await seed_task_list_id(clean_database)
+        )
+        destination = await seed_series(clean_database, "Standup")
+
+        async with authenticated_lifespan_client() as client:
+            await _call_series_tool(
+                client, "merge_series", weekly.series_id, destination
+            )
+
+        (event,) = await task_events(clean_database)
+        assert event.aggregate_id == weekly.task_id
+        assert event.payload["changed_fields"] == {
+            "recurrence": [f"series:{weekly.series_id}", f"series:{destination}"]
+        }
+        assert event.payload["source"] == Provenance.MCP.value
+        assert event.payload["changed_by"] == "mcp"
+
+    @pytest.mark.asyncio
+    async def test_another_users_series_cannot_be_merged_away(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        theirs = await seed_weekly(
+            clean_database,
+            await seed_task_list_id(clean_database, user_id=OTHER_USER_ID),
+            user_id=OTHER_USER_ID,
+        )
+        destination = await seed_series(clean_database, "Standup")
+
+        async with authenticated_lifespan_client() as client:
+            payload = await call_mcp_tool_error(
+                client,
+                "merge_series",
+                _series_pair_args(theirs.series_id, destination),
+            )
+
+        assert "error" in payload
+        assert await series_exists(clean_database, theirs.series_id)
+        assert await task_events(clean_database) == []
+
+    @pytest.mark.asyncio
     async def test_merge_series_refuses_a_stale_pair(
         self, authenticated_lifespan_client, clean_database: AsyncConnection
     ) -> None:

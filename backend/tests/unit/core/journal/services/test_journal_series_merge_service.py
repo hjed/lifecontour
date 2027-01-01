@@ -5,12 +5,17 @@ from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 from zoneinfo import ZoneInfo
 
+from core_shared.models.history import Provenance
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.journal.models.journal_series import JournalSeries
 from app.core.journal.models.series_merge import SeriesMergePolicies
 from app.core.journal.services.journal_series_merge_service import (
     JournalSeriesMergeService,
+)
+from app.core.journal.services.series_absorber import SeriesAbsorber
+from app.core.tasks.services.task_series_recurrence_service import (
+    TaskSeriesRecurrenceService,
 )
 
 USER_ID = "user-1"
@@ -27,7 +32,8 @@ async def test_series_are_locked_first_and_aliased_before_the_members_move() -> 
     locks every recurrence key the source answers for, which keeps a
     concurrent sync from adding a journal to the source after its members
     have moved, where deleting the series would drop it. So the aliasing comes
-    before the move, and the delete last.
+    before the move. The tasks recurring in the source follow once their
+    journals have, and the delete, which they would otherwise block, is last.
     """
     source = JournalSeries(id=uuid.uuid4(), user_id=USER_ID, name="Old")
     destination = JournalSeries(id=uuid.uuid4(), user_id=USER_ID, name="New")
@@ -40,11 +46,13 @@ async def test_series_are_locked_first_and_aliased_before_the_members_move() -> 
     journal_repo.find_by_ids_for_user.return_value = []
     date_resolver = AsyncMock()
     date_resolver.timezone_for.return_value = ZoneInfo("UTC")
+    task_series_recurrence = AsyncMock(spec=TaskSeriesRecurrenceService)
     calls = MagicMock()
     calls.attach_mock(series_repo.lock_series, "lock_series")
     calls.attach_mock(series_repo.find_by_id, "find_by_id")
     calls.attach_mock(series_repo.alias_recurrences, "alias_recurrences")
     calls.attach_mock(series_repo.move_members, "move_members")
+    calls.attach_mock(task_series_recurrence.follow_survivor, "follow_survivor")
     calls.attach_mock(series_repo.delete, "delete")
     service = JournalSeriesMergeService(
         series_repo=series_repo,
@@ -52,6 +60,7 @@ async def test_series_are_locked_first_and_aliased_before_the_members_move() -> 
         calendar_info_repo=AsyncMock(),
         date_resolver=date_resolver,
         journal_merge_service=AsyncMock(),
+        series_absorber=SeriesAbsorber(series_repo, task_series_recurrence),
     )
 
     await service.merge_series(
@@ -61,6 +70,8 @@ async def test_series_are_locked_first_and_aliased_before_the_members_move() -> 
         policies=SeriesMergePolicies(),
         pairs=[],
         transaction=NO_TRANSACTION,
+        source=Provenance.UI,
+        changed_by="ui",
     )
 
     names = [name for name, _args, _kwargs in calls.mock_calls]
@@ -70,8 +81,16 @@ async def test_series_are_locked_first_and_aliased_before_the_members_move() -> 
         "find_by_id",
         "alias_recurrences",
         "move_members",
+        "follow_survivor",
         "delete",
     ]
     series_repo.lock_series.assert_awaited_once_with(
         [destination.id, source.id], USER_ID
+    )
+    task_series_recurrence.follow_survivor.assert_awaited_once_with(
+        absorbed_series_id=source.id,
+        survivor_series_id=destination.id,
+        transaction=NO_TRANSACTION,
+        source=Provenance.UI,
+        changed_by="ui",
     )

@@ -14,7 +14,7 @@ from app.core.journal.adapters.sql.journal_repository import SqlJournalRepositor
 from app.core.journal.adapters.sql.journal_series_repository import (
     SqlJournalSeriesRepository,
 )
-from app.core.journal.models.journal_series import JournalSeries
+from app.core.journal.models.journal_series import JournalSeries, RecurrenceAdoption
 
 USER_ID = "series-test-user"
 OTHER_USER_ID = "series-other-user"
@@ -666,14 +666,14 @@ class TestAdoptRecurrence:
         calendar = await _create_calendar(calendar_repository)
         old = await self._old_series(series_repository, calendar)
 
-        adopted_into = await series_repository.adopt_recurrence(
+        adoption = await series_repository.adopt_recurrence(
             user_id=USER_ID,
             calendar_id=_cid(calendar),
             recurring_event_id="new-master",
             into_recurring_event_id="old-master",
         )
 
-        assert adopted_into == old.id
+        assert adoption == RecurrenceAdoption(_sid(old))
         resolved = await series_repository.get_or_create_by_recurrence(
             user_id=USER_ID,
             calendar_id=_cid(calendar),
@@ -683,11 +683,10 @@ class TestAdoptRecurrence:
         assert resolved.id == old.id
         assert [s.id for s in await series_repository.find_all(USER_ID)] == [old.id]
 
-    async def test_a_series_already_started_for_the_new_recurrence_is_folded_in(
+    async def test_a_series_already_started_for_the_new_recurrence_is_to_be_absorbed(
         self,
         series_repository: SqlJournalSeriesRepository,
         calendar_repository: SqlCalendarRepository,
-        journal_repository: SqlJournalRepository,
     ) -> None:
         calendar = await _create_calendar(calendar_repository)
         old = await self._old_series(series_repository, calendar)
@@ -697,19 +696,18 @@ class TestAdoptRecurrence:
             recurring_event_id="new-master",
             name="Pilates",
         )
-        member = await _create_journal(journal_repository)
-        assert member.id is not None
-        await series_repository.add_member(_sid(started), member.id)
 
-        await series_repository.adopt_recurrence(
+        adoption = await series_repository.adopt_recurrence(
             user_id=USER_ID,
             calendar_id=_cid(calendar),
             recurring_event_id="new-master",
             into_recurring_event_id="old-master",
         )
 
-        assert await series_repository.find_by_id(_sid(started), USER_ID) is None
-        assert await series_repository.get_member_journal_ids(_sid(old)) == [member.id]
+        assert adoption is not None
+        assert adoption.into_series_id == old.id
+        assert adoption.to_absorb is not None
+        assert adoption.to_absorb.id == started.id
 
     async def test_the_old_series_is_found_through_its_merge(
         self,
@@ -725,14 +723,14 @@ class TestAdoptRecurrence:
         await series_repository.alias_recurrences(old, _sid(manual))
         await series_repository.delete(_sid(old), USER_ID)
 
-        adopted_into = await series_repository.adopt_recurrence(
+        adoption = await series_repository.adopt_recurrence(
             user_id=USER_ID,
             calendar_id=_cid(calendar),
             recurring_event_id="new-master",
             into_recurring_event_id="old-master",
         )
 
-        assert adopted_into == manual.id
+        assert adoption == RecurrenceAdoption(_sid(manual))
 
     async def test_no_old_series_adopts_nothing(
         self,
@@ -741,14 +739,14 @@ class TestAdoptRecurrence:
     ) -> None:
         calendar = await _create_calendar(calendar_repository)
 
-        adopted_into = await series_repository.adopt_recurrence(
+        adoption = await series_repository.adopt_recurrence(
             user_id=USER_ID,
             calendar_id=_cid(calendar),
             recurring_event_id="new-master",
             into_recurring_event_id="old-master",
         )
 
-        assert adopted_into is None
+        assert adoption is None
         assert await series_repository.find_all(USER_ID) == []
 
 
@@ -791,14 +789,14 @@ class TestAdoptRecurrenceRaces:
             return await real_lock(series_ids, user_id)
 
         with patch.object(series_repository, "lock_series", merged_meanwhile):
-            adopted_into = await series_repository.adopt_recurrence(
+            adoption = await series_repository.adopt_recurrence(
                 user_id=USER_ID,
                 calendar_id=_cid(calendar),
                 recurring_event_id="new-master",
                 into_recurring_event_id="old-master",
             )
 
-        assert adopted_into == elsewhere.id
+        assert adoption == RecurrenceAdoption(_sid(elsewhere))
         resolved = await series_repository.get_or_create_by_recurrence(
             user_id=USER_ID,
             calendar_id=_cid(calendar),
@@ -851,14 +849,14 @@ class TestAdoptRecurrenceRaces:
             patch.object(series_repository, "_find_by_key", created_meanwhile),
             patch.object(series_repository, "lock_series") as lock_series,
         ):
-            adopted_into = await series_repository.adopt_recurrence(
+            adoption = await series_repository.adopt_recurrence(
                 user_id=USER_ID,
                 calendar_id=_cid(calendar),
                 recurring_event_id="new-master",
                 into_recurring_event_id="old-master",
             )
 
-        assert adopted_into is None
+        assert adoption is None
         lock_series.assert_not_called()
         assert len(await series_repository.find_all(USER_ID)) == 2
 
@@ -901,15 +899,17 @@ class TestAdoptRecurrenceRaces:
             return await real_lock(series_ids, user_id)
 
         with patch.object(series_repository, "lock_series", merged_meanwhile):
-            adopted_into = await series_repository.adopt_recurrence(
+            adoption = await series_repository.adopt_recurrence(
                 user_id=USER_ID,
                 calendar_id=_cid(calendar),
                 recurring_event_id="new-master",
                 into_recurring_event_id="old-master",
             )
 
-        assert adopted_into == manual.id
-        assert await series_repository.find_by_id(_sid(started), USER_ID) is None
+        assert adoption is not None
+        assert adoption.into_series_id == manual.id
+        assert adoption.to_absorb is not None
+        assert adoption.to_absorb.id == started.id
 
 
 @pytest.mark.integration
@@ -941,7 +941,7 @@ class TestAdoptRecurrenceFromASplit:
         await series_repository.alias_recurrences(split_series, _sid(elsewhere))
         await series_repository.delete(_sid(split_series), USER_ID)
 
-        adopted_into = await series_repository.adopt_recurrence(
+        adoption = await series_repository.adopt_recurrence(
             user_id=USER_ID,
             calendar_id=_cid(calendar),
             recurring_event_id="new-master",
@@ -949,5 +949,5 @@ class TestAdoptRecurrenceFromASplit:
             into_split_recurring_event_id="old-master_R20260801T090000",
         )
 
-        assert adopted_into == elsewhere.id
-        assert adopted_into != root.id
+        assert adoption == RecurrenceAdoption(_sid(elsewhere))
+        assert elsewhere.id != root.id

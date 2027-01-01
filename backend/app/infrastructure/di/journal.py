@@ -219,6 +219,7 @@ from app.core.journal.services.outdoor_dashboard_service import (
 )
 from app.core.journal.services.review_item_service import ReviewItemService
 from app.core.journal.services.route_service import RouteService
+from app.core.journal.services.series_absorber import SeriesAbsorber
 from app.core.settings.models import UserSettingsRepository
 from app.core.tasks.adapters.sql.task_anchor_repository import SqlTaskAnchorRepository
 from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
@@ -755,7 +756,7 @@ class JournalProvider(Provider):
     def task_series_recurrence_service(
         self, connection: AsyncConnection, event_publisher: OutboxEventPublisher
     ) -> TaskSeriesRecurrenceService:
-        """Provide the tasks domain's half of a series delete.
+        """Provide the tasks domain's half of a series delete or merge.
 
         Here rather than in ``TaskProvider`` for the reason the journal
         delete's half above is.
@@ -773,6 +774,7 @@ class JournalProvider(Provider):
         calendar_info_repo: CalendarInfoRepository,
         date_resolver: JournalDateResolver,
         journal_merge_service: JournalMergeService,
+        series_absorber: SeriesAbsorber,
     ) -> JournalSeriesMergeService:
         """Provide a JournalSeriesMergeService instance."""
         return JournalSeriesMergeService(
@@ -781,6 +783,18 @@ class JournalProvider(Provider):
             calendar_info_repo=calendar_info_repo,
             date_resolver=date_resolver,
             journal_merge_service=journal_merge_service,
+            series_absorber=series_absorber,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def series_absorber(
+        self,
+        series_repo: JournalSeriesRepository,
+        task_series_recurrence: TaskSeriesRecurrenceService,
+    ) -> SeriesAbsorber:
+        """Provide the closing step a series merge and a split's fold share."""
+        return SeriesAbsorber(
+            series_repo=series_repo, task_series_recurrence=task_series_recurrence
         )
 
     @provide(scope=Scope.REQUEST)

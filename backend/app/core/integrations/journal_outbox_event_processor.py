@@ -115,6 +115,8 @@ from app.core.journal.adapters.sql.review_item_repository import (
 )
 from app.core.journal.adapters.sql.route_repository import SqlRouteRepository
 from app.core.journal.services.journal_service import JournalService
+from app.core.journal.services.series_absorber import series_absorber_on
+from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 from app.infrastructure.unit_of_work import savepoint
 
 if TYPE_CHECKING:
@@ -378,8 +380,11 @@ class JournalOutboxEventProcessor:
             connection, self.link_repo, journal_service
         )
         self.series_repo = SqlJournalSeriesRepository(connection)
+        self.series_absorber = series_absorber_on(
+            connection, OutboxEventPublisher(connection)
+        )
         self.split_adopter = SplitAdopter(
-            self.link_repo, self.series_repo, self.recurrence_tidier
+            self.link_repo, self.series_absorber, self.recurrence_tidier
         )
         self.review_item_repo = SqlReviewItemRepository(connection)
         self.unmatched_participant_repo = SqlUnmatchedParticipantEmailRepository(
@@ -839,6 +844,9 @@ class JournalOutboxEventProcessor:
                 journal=existing_journal,
                 calendar_id=UUID(calendar_id),
                 payload=payload,
+                transaction=self.connection,
+                source=_provenance_for_source(payload.integration_source),
+                changed_by=payload.integration_source or "system",
             )
             journal_data = adopted_journal_data(journal_data, existing_journal)
 
@@ -1305,9 +1313,6 @@ class JournalOutboxEventProcessor:
         from app.core.journal.services.journal_merge_service import (
             journal_merge_service_on,
         )
-        from app.infrastructure.events.outbox_event_publisher import (
-            OutboxEventPublisher,
-        )
 
         return journal_merge_service_on(
             self.connection, OutboxEventPublisher(self.connection)
@@ -1348,11 +1353,14 @@ class JournalOutboxEventProcessor:
         if new_key and payload.split_adopted_from:
             # The old series survives the deleted journal: the new recurrence
             # still belongs in it.
-            await self.series_repo.adopt_recurrence(
+            await self.series_absorber.adopt_recurrence(
                 user_id=str(payload.journal_data["user_id"]),
                 calendar_id=UUID(payload.calendar_id),
                 recurring_event_id=new_key,
                 into_recurring_event_id=payload.split_adopted_from,
+                transaction=self.connection,
+                source=_provenance_for_source(payload.integration_source),
+                changed_by=payload.integration_source or "system",
             )
         event_data.update(
             existing_journal_id=None,

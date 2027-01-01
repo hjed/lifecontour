@@ -12,6 +12,8 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
+from core_shared.models.history import Provenance
+from core_shared.models.tasks import SeriesRecurrence
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -22,6 +24,7 @@ from app.core.journal.adapters.sql.journal_series_repository import (
     SqlJournalSeriesRepository,
 )
 from app.core.journal.models.journal_series import JournalSeries
+from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from tests.integration.core.integrations.journal_sync_seeding import (
     MASTER_ID,
     USER_ID,
@@ -30,6 +33,11 @@ from tests.integration.core.integrations.journal_sync_seeding import (
     event_state,
     journal_exists,
     sync_event,
+)
+from tests.integration.tasks.task_seeding import (
+    create_list_task,
+    seed_task_list_id,
+    task_events,
 )
 
 NEW_MASTER = "9p7kac2r5m992mshlenq0j10pf"
@@ -398,6 +406,59 @@ class TestAdoptionFallback:
             s.id for s in await series_repo.get_series_for_journal(created, USER_ID)
         ] == [old_series.id]
         assert len(await series_repo.find_all(USER_ID)) == 1
+
+
+@pytest.mark.integration
+class TestATaskRecurringInASeriesStartedForTheNewRecurrence:
+    """Folding that series into the old one carries its tasks along, by either
+    route the sync can take."""
+
+    @pytest.mark.parametrize("target_deleted", [False, True])
+    async def test_it_recurs_in_the_old_series(
+        self, async_connection: AsyncConnection, target_deleted: bool
+    ) -> None:
+        calendar_id = await create_calendar(async_connection)
+        processor = build_processor(async_connection)
+        journals, starts = await _seed_old_recurrence(processor, calendar_id)
+        started = await processor.process_event(
+            sync_event(
+                "journal_event.created",
+                calendar_id=calendar_id,
+                external_event_id=f"{NEW_MASTER}_week9",
+                title="Pilates",
+                start=starts[3] + timedelta(weeks=6),
+                recurring_event_id=NEW_MASTER,
+                series_recurring_event_id=NEW_MASTER,
+            )
+        )
+        series_repo = SqlJournalSeriesRepository(async_connection)
+        [old] = await series_repo.get_series_for_journal(journals[1], USER_ID)
+        [new] = await series_repo.get_series_for_journal(started["journal_id"], USER_ID)
+        assert new.id != old.id
+        task_id = await create_list_task(
+            async_connection,
+            task_list_id=await seed_task_list_id(async_connection, user_id=USER_ID),
+            due_journal_id=started["journal_id"],
+            recurrence=SeriesRecurrence(series_id=_series_id(new)),
+            user_id=USER_ID,
+        )
+        if target_deleted:
+            await async_connection.execute(
+                text("DELETE FROM journals WHERE id = :id"), {"id": journals[2]}
+            )
+
+        await _adopt(
+            processor, calendar_id, journal_id=journals[2], start=starts[2], week=2
+        )
+
+        assert [s.id for s in await series_repo.find_all(USER_ID)] == [old.id]
+        task = await SqlTaskRepository(async_connection).find_by_id(task_id, USER_ID)
+        assert task is not None
+        assert task.recurrence == SeriesRecurrence(series_id=_series_id(old))
+        assert task.due_journal_id == started["journal_id"]
+        (event,) = await task_events(async_connection, task_id=task_id)
+        assert event.payload["source"] == Provenance.GOOGLE_CALENDAR.value
+        assert event.payload["changed_by"] == "google"
 
 
 @pytest.mark.integration

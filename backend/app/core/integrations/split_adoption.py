@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from core_shared.models.history import Provenance
 from core_shared.models.journals import Journal
 from core_shared.models.outbox_events import JournalSyncEventData
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.integrations.adapters.sql.journal_event_link_repository import (
     SqlJournalEventLinkRepository,
@@ -39,12 +40,12 @@ from app.core.integrations.cancelled_recurrence_tidier import (
     TidyOutcome,
 )
 from app.core.integrations.recurrence_keys import root_recurring_event_id
-from app.core.journal.models.repositories import JournalSeriesRepository
 from app.core.journal.services.journal_date_resolver import (
     JournalDateResolver,
     local_date,
     local_day_window,
 )
+from app.core.journal.services.series_absorber import SeriesAbsorber
 
 
 @dataclass(frozen=True)
@@ -135,12 +136,12 @@ class SplitAdopter:
     def __init__(
         self,
         link_repo: SqlJournalEventLinkRepository,
-        series_repo: JournalSeriesRepository,
+        series_absorber: SeriesAbsorber,
         tidier: CancelledRecurrenceTidier,
     ) -> None:
-        """Initialize over the processor's links, series and tidier."""
+        """Initialize over the processor's links, absorber and tidier."""
         self.link_repo = link_repo
-        self.series_repo = series_repo
+        self.series_absorber = series_absorber
         self.tidier = tidier
 
     async def is_superseded(
@@ -163,7 +164,14 @@ class SplitAdopter:
         )
 
     async def begin(
-        self, *, journal: Journal, calendar_id: UUID, payload: JournalSyncEventData
+        self,
+        *,
+        journal: Journal,
+        calendar_id: UUID,
+        payload: JournalSyncEventData,
+        transaction: AsyncConnection,
+        source: Provenance,
+        changed_by: str,
     ) -> SplitAdoption:
         """Fold the new recurrence into the old series; note where the journal was.
 
@@ -180,7 +188,7 @@ class SplitAdopter:
         new_key = payload.series_recurring_event_id or payload.recurring_event_id
         into_key = payload.split_adopted_from
         if new_key and into_key and new_key != into_key:
-            await self.series_repo.adopt_recurrence(
+            await self.series_absorber.adopt_recurrence(
                 user_id=journal.user_id,
                 calendar_id=calendar_id,
                 recurring_event_id=new_key,
@@ -188,6 +196,9 @@ class SplitAdopter:
                 into_split_recurring_event_id=(
                     old_link.recurring_event_id if old_link else None
                 ),
+                transaction=transaction,
+                source=source,
+                changed_by=changed_by,
             )
         return SplitAdoption(
             journal_id=journal.id,
