@@ -157,6 +157,52 @@ class TestRedeliveredGearUsageCreate:
         }
 
 
+class TestGearUsageBesideMaintenance:
+    @pytest.mark.asyncio
+    async def test_usage_is_pushed_once_the_maintained_gear_is_deleted(
+        self, mock_transport: Any, async_connection: AsyncConnection
+    ) -> None:
+        """Deleting its gear leaves the maintenance entry, with nothing to push."""
+        journal_id = await _insert_gear_usage_journal(
+            async_connection, start=_PAST_START, end=_PAST_END
+        )
+        await _configure_snipeit(async_connection)
+        await async_connection.execute(
+            text("""
+                INSERT INTO journal_gear_maintenance_data
+                    (journal_id, gear_item_id, maintenance_type,
+                     created_at, updated_at)
+                VALUES (:id, NULL, 'routine inspection', now(), now())
+            """),
+            {"id": journal_id},
+        )
+        _queue_asset_dates(mock_transport)
+        for action in ("checkout", "checkin"):
+            mock_transport.add_response(
+                f"/hardware/42/{action}",
+                json_data={"status": "success", "messages": "Done."},
+                method="POST",
+            )
+        consumer = SnipeItWorkerStreamConsumer(
+            stream_client=AsyncMock(),
+            session_factory=lambda: _session_factory(async_connection),
+        )
+
+        with (
+            patch("worker._get_auth_data", return_value={"mock": "auth"}),
+            patch(
+                "worker._create_sync_service",
+                side_effect=_sync_service_factory(mock_transport),
+            ),
+        ):
+            await consumer._handle_event(_journal_created(journal_id))
+
+        assert await _sync_statuses(async_connection, journal_id) == {
+            "snipeit_checkout": "success",
+            "snipeit_checkin": "success",
+        }
+
+
 async def _checkout_error(async_connection: AsyncConnection, journal_id: int) -> str:
     result = await async_connection.execute(
         text("""

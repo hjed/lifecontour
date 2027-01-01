@@ -330,7 +330,7 @@ class CompositeUpdateResult(NamedTuple):
 
 def _is_unpopulated(value: object) -> bool:
     """True for values a type-data column holds when nothing was ever set."""
-    return value is None or value == "" or value is False
+    return value in (None, "", (), []) or value is False
 
 
 def expand_type_dependencies(types: set[JournalType]) -> set[JournalType]:
