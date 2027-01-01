@@ -64,6 +64,7 @@ export interface PickerTriggerProps {
   readonly testId: string;
   readonly disabled?: boolean;
   readonly align?: 'start' | 'end';
+  readonly triggerClassName?: string;
 }
 
 interface ResponsivePickerProps extends PickerTriggerProps {
@@ -86,6 +87,7 @@ export function ResponsivePicker({
   testId,
   disabled = false,
   align = 'start',
+  triggerClassName,
   sheetDescription,
   children,
 }: ResponsivePickerProps) {
@@ -129,7 +131,10 @@ export function ResponsivePicker({
           <Button
             variant='outline'
             size='sm'
-            className='hidden h-6 gap-1 text-xs md:inline-flex'
+            className={cn(
+              'hidden h-6 gap-1 text-xs md:inline-flex',
+              triggerClassName
+            )}
             disabled={disabled || isChoosing}
             aria-label={triggerLabel}
             data-testid={`${testId}-trigger`}
@@ -151,7 +156,7 @@ export function ResponsivePicker({
         <SheetTrigger asChild>
           <Button
             variant='outline'
-            className='min-h-11 gap-1 md:hidden'
+            className={cn('min-h-11 gap-1 md:hidden', triggerClassName)}
             disabled={disabled || isChoosing}
             aria-label={triggerLabel}
             data-testid={`${testId}-sheet-trigger`}

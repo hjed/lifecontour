@@ -12,7 +12,7 @@
 
 import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
-import { Combine } from 'lucide-react';
+import { ChevronsUpDown, Combine } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -26,22 +26,15 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   DEFAULT_SERIES_MERGE_POLICIES,
   JournalApiError,
-  useJournalSeries,
   useMergeSeries,
   useSeriesMergePreview,
 } from '@/lib/api/journals';
 import type {
+  JournalSeriesListItem,
   SeriesFieldPolicy,
   SeriesMergeDay,
   SeriesMergeField,
@@ -49,6 +42,7 @@ import type {
   SeriesMergePlan,
   SeriesMergePolicies,
 } from '@/types/journals';
+import { SeriesPicker } from './SeriesPicker';
 
 interface MergeSeriesDialogProps {
   readonly destinationSeriesId: string;
@@ -137,7 +131,8 @@ export function MergeSeriesDialog({
   destinationSeriesName,
 }: MergeSeriesDialogProps) {
   const [open, setOpen] = useState(false);
-  const [sourceSeriesId, setSourceSeriesId] = useState<string | null>(null);
+  const [source, setSource] = useState<JournalSeriesListItem | null>(null);
+  const sourceSeriesId = source?.id ?? null;
   const [policies, setPolicies] = useState<SeriesMergePolicies>(
     DEFAULT_SERIES_MERGE_POLICIES
   );
@@ -146,7 +141,6 @@ export function MergeSeriesDialog({
   // the preview, because the user was told those days would merge.
   const [result, setResult] = useState<SeriesMergePlan | null>(null);
 
-  const { data: allSeries } = useJournalSeries();
   const preview = useSeriesMergePreview(
     destinationSeriesId,
     // Once merged the source series is gone: never preview it again.
@@ -155,9 +149,6 @@ export function MergeSeriesDialog({
   );
   const mergeSeries = useMergeSeries();
 
-  const otherSeries = (allSeries?.data ?? []).filter(
-    series => series.id !== destinationSeriesId
-  );
   const plan = result ?? (sourceSeriesId ? preview.data : undefined);
   const confirmedPairs = (plan?.days ?? [])
     .filter(day => day.kind === 'candidate')
@@ -168,7 +159,7 @@ export function MergeSeriesDialog({
     );
 
   const reset = () => {
-    setSourceSeriesId(null);
+    setSource(null);
     setPolicies(DEFAULT_SERIES_MERGE_POLICIES);
     setUnticked(new Set());
     setResult(null);
@@ -242,28 +233,28 @@ export function MergeSeriesDialog({
         )}
 
         {!result && (
-          <div className='space-y-2'>
-            <Label htmlFor='merge-series-source'>Series to merge in</Label>
-            <Select
-              // '' keeps the Select controlled while showing the placeholder.
-              value={sourceSeriesId ?? ''}
-              onValueChange={value => setSourceSeriesId(value || null)}
-            >
-              <SelectTrigger
-                id='merge-series-source'
-                aria-label='Series to merge in'
-                data-testid='merge-series-source'
-              >
-                <SelectValue placeholder='Choose a series' />
-              </SelectTrigger>
-              <SelectContent>
-                {otherSeries.map(series => (
-                  <SelectItem key={series.id} value={series.id}>
-                    {series.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className='min-w-0 space-y-2'>
+            <p className='text-sm font-medium'>Series to merge in</p>
+            <SeriesPicker
+              title='Series to merge in'
+              triggerLabel={`Series to merge in: ${source?.name ?? 'none chosen'}`}
+              triggerContent={
+                <>
+                  <span className='min-w-0 truncate'>
+                    {source?.name ?? 'Choose a series'}
+                  </span>
+                  <ChevronsUpDown
+                    className='text-muted-foreground'
+                    aria-hidden
+                  />
+                </>
+              }
+              triggerClassName='w-full justify-between font-normal md:h-9 md:text-sm'
+              testId='merge-series-source'
+              excludeSeriesIds={[destinationSeriesId]}
+              excludedMessage='This is the series you are merging into'
+              onSelect={async series => setSource(series)}
+            />
           </div>
         )}
 
