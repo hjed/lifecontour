@@ -469,6 +469,34 @@ class TestTheRecurrenceSplits:
 
         assert await _series_row_locker(async_connection, other) == before
 
+    @pytest.mark.parametrize("new_version_has_task", [False, True])
+    async def test_an_adoption_with_an_unchanged_etag_still_settles_what_it_folded(
+        self, async_connection: AsyncConnection, new_version_has_task: bool
+    ) -> None:
+        """The journal's link already names the new event, at the same version."""
+        synced = await _waiting_beside_a_new_version(
+            async_connection, new_version_has_task=new_version_has_task
+        )
+        adopting = synced.starts[1] + timedelta(minutes=10)
+        await async_connection.execute(
+            text(
+                """
+                UPDATE journal_external_event_links
+                SET external_event_id = :external_id, external_version = '"etag-new"'
+                WHERE journal_id = :journal_id
+                """
+            ),
+            {
+                "external_id": f"{UNRELATED_ID}_{adopting:%Y%m%d}",
+                "journal_id": synced.weekly.journals[1],
+            },
+        )
+
+        adoption = await synced.adopt(1)
+
+        assert adoption["reason"] == "etag_unchanged"
+        assert await synced.rows() == [Row(CANCELLED, 3, True), Row(OPEN, 4, True)]
+
     async def test_with_the_adopted_journal_deleted_it_recurs_in_the_new_one(
         self, synced: SyncedRoutine
     ) -> None:
