@@ -1440,6 +1440,10 @@ tasks stay, as both journals do. A cancelled event on one side adds two cases:
 
 The sync's processor is built by hand and gets its absorber from `series_absorber_on`.
 
+A split fold runs before the adopted journal is live again, so settling inside it would send a copy
+past that journal. `SplitAdopter.begin` therefore passes `settle_waiting=False`; the processor settles
+once the journal is saved, or when it skips the update, and then calls `remove_duplicate_routines`.
+
 A `TaskUpdated` whose only change is `recurrence` marks no daily summary stale: no summary shows it,
 and deleting a long-running series would otherwise regenerate one for every past task.
 

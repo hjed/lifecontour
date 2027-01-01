@@ -5,6 +5,7 @@ series' recurrences, journals and recurring tasks go to the survivor, then its
 row goes. Both hold the two series rows before they call this.
 """
 
+from dataclasses import dataclass
 from uuid import UUID
 
 from core_shared.models.history import Provenance
@@ -28,6 +29,14 @@ from app.infrastructure.events.outbox_event_publisher import OutboxEventPublishe
 from app.infrastructure.unit_of_work import transactional
 
 
+@dataclass(frozen=True)
+class AbsorbedTasks:
+    """The tasks an absorbed series brought to the survivor."""
+
+    survivor_series_id: UUID
+    moved_task_ids: list[int]
+
+
 class SeriesAbsorber:
     """Moves everything one series holds onto another, then deletes it."""
 
@@ -49,7 +58,7 @@ class SeriesAbsorber:
         transaction: AsyncConnection,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
-    ) -> None:
+    ) -> AbsorbedTasks:
         """Move ``absorbed``'s recurrences, journals and tasks, then delete it.
 
         The alias comes first: it locks every recurrence key ``absorbed``
@@ -59,7 +68,7 @@ class SeriesAbsorber:
         assert absorbed.id is not None
         await self.series_repo.alias_recurrences(absorbed, into_series_id)
         await self.series_repo.move_members(absorbed.id, into_series_id)
-        await self.task_series_recurrence.follow_survivor(
+        moved_task_ids = await self.task_series_recurrence.follow_survivor(
             absorbed_series_id=absorbed.id,
             survivor_series_id=into_series_id,
             user_id=absorbed.user_id,
@@ -69,6 +78,24 @@ class SeriesAbsorber:
             changed_by=changed_by,
         )
         await self.series_repo.delete(absorbed.id, absorbed.user_id)
+        return AbsorbedTasks(into_series_id, moved_task_ids)
+
+    async def remove_duplicate_routines(
+        self,
+        absorbed: AbsorbedTasks,
+        *,
+        transaction: AsyncConnection,
+        source: Provenance,
+        changed_by: str,
+    ) -> None:
+        """Finish an absorption that left the survivor's settling to its caller."""
+        await self.task_series_recurrence.remove_duplicate_routines(
+            moved_task_ids=absorbed.moved_task_ids,
+            survivor_series_id=absorbed.survivor_series_id,
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
+        )
 
     @transactional
     async def adopt_recurrence(
@@ -83,7 +110,7 @@ class SeriesAbsorber:
         transaction: AsyncConnection,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
-    ) -> None:
+    ) -> AbsorbedTasks | None:
         """Fold a split-off recurrence into the old recurrence's series.
 
         See :meth:`JournalSeriesRepository.adopt_recurrence`. A series already
@@ -96,15 +123,16 @@ class SeriesAbsorber:
             into_recurring_event_id=into_recurring_event_id,
             into_split_recurring_event_id=into_split_recurring_event_id,
         )
-        if adoption is not None and adoption.to_absorb is not None:
-            await self.absorb(
-                adoption.to_absorb,
-                adoption.into_series_id,
-                settle_waiting=settle_waiting,
-                transaction=transaction,
-                source=source,
-                changed_by=changed_by,
-            )
+        if adoption is None or adoption.to_absorb is None:
+            return None
+        return await self.absorb(
+            adoption.to_absorb,
+            adoption.into_series_id,
+            settle_waiting=settle_waiting,
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
+        )
 
 
 def series_absorber_on(
