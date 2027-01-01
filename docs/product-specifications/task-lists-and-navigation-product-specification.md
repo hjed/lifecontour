@@ -278,7 +278,7 @@ The copy's date follows the task's recurrence mode:
 
 If the series is merged, the task follows the surviving series; if the series is deleted, the mode falls back to *No date*.
 
-**Undoing a completion.** Reopening a completed recurring task never removes the copy that completion made, whether or not it has been changed. The routine carries on from the copy, and the reopened original stops recurring. After an accidental tick and un-tick, both are open and only the copy recurs. If that copy has already been deleted, or none was made, the original keeps recurring.
+**Undoing a completion.** Reopening a completed recurring task never removes the copy that completion made, whether or not it has been changed. The routine carries on from the copy, and the reopened original stops recurring. After an accidental tick and un-tick, both are open and only the copy recurs. If that copy has already been deleted, or none was made, the original keeps recurring. If it was cancelled, that ended the routine, and neither recurs.
 
 Editing recurrence affects the current task and future copies only.
 
