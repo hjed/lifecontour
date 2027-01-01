@@ -31,7 +31,7 @@ Safety rules:
 
 * The shared ``personal-management`` network is never removed — it is declared
   with a fixed ``name:`` in ``docker-compose.yml``, so every worktree shares it.
-* The unprefixed ``pms`` project (the local dev/prod stack) is refused unless
+* The unprefixed ``pms`` project (the local dev stack) is refused unless
   running in CI or ``--force`` is passed.
 * Only resources labelled with the target project — or named ``<prefix>-*`` /
   ``<prefix>_*`` — are touched. Other worktrees are left alone.
@@ -62,7 +62,7 @@ SHARED_NETWORK = "personal-management"
 PROJECT_LABEL = "com.docker.compose.project"
 WORKING_DIR_LABEL = "com.docker.compose.project.working_dir"
 
-COMPOSE_PROFILES = ("dev", "test", "test-backend", "prod")
+COMPOSE_PROFILES = ("dev", "test", "test-backend")
 COMPOSE_FILE_NAME = "docker-compose.yml"
 ENV_FILE_NAME = ".env.test"
 COMPOSE_STOP_TIMEOUT = "15"
@@ -156,13 +156,13 @@ def derive_prefix(workspace: str | Path, *, ci: bool = False) -> str:
 
 
 def check_prefix_is_safe(prefix: str, *, ci: bool, force: bool) -> None:
-    """Refuse to tear down the shared local dev/prod stack by accident."""
+    """Refuse to tear down the shared local dev stack by accident."""
     if not prefix.strip():
         raise UnsafeTeardownError("no compose project name resolved")
     if prefix == UNPREFIXED_PROJECT and not (ci or force):
         raise UnsafeTeardownError(
             f"refusing to tear down the unprefixed '{UNPREFIXED_PROJECT}' project — "
-            "that is the local dev/prod stack, not a worktree. "
+            "that is the local dev stack, not a worktree. "
             "Pass --force if you really mean it."
         )
 

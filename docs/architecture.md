@@ -80,7 +80,7 @@ Component patterns and UI implementation guidelines:
 ### 🚀 **[Deployment Guide](./architecture/deployment-guide.md)**
 Infrastructure setup, containerization, and operational procedures:
 - Docker configuration and multi-stage builds
-- Nginx proxy setup and SSL configuration
+- Example nginx configuration for your own reverse proxy
 - Observability, monitoring, and health checks
 - CI/CD pipeline and backup strategies
 

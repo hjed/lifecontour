@@ -511,12 +511,11 @@ docker compose exec google-worker pytest tests/unit/ -v
 
 ```bash
 # Enable periodic sync in production
-export ENABLE_PERIODIC_SYNC=true
-export SYNC_INTERVAL_HOURS=6
-
-# Start worker
-docker compose --profile prod up -d google-worker
+ENABLE_PERIODIC_SYNC=true
+SYNC_INTERVAL_HOURS=6
 ```
+
+Set these on the released `ghcr.io/hjed/lifecontour-google-worker` container.
 
 ## Tasks
 

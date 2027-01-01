@@ -149,19 +149,11 @@ project whose worktree no longer exists.
 
 ### Production Deployment
 
-```bash
-# Start all services with nginx proxy
-docker compose --profile prod --env-file .env.prod up -d
-
-# Access via nginx proxy
-# Frontend: http://localhost
-# Backend API: http://localhost/api
-```
-
-The compose `frontend` service always builds the Dockerfile's `development` stage: the dev
-server over the bind-mounted source. For a production frontend, run the released
-`ghcr.io/hjed/lifecontour-frontend` image with `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` set; see
-[Deployment Guide → Frontend Image](docs/architecture/deployment-guide.md#frontend-image).
+The compose file covers development and testing only. In production, run the released
+`ghcr.io/hjed/lifecontour-*` images behind your own reverse proxy, which must route `/api`
+to the backend. The frontend image needs `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` set. See
+[Deployment Guide → Frontend Image](docs/architecture/deployment-guide.md#frontend-image) and the
+[example nginx configuration](docs/architecture/deployment-guide.md#example-nginx-configuration).
 
 ## 🏗️ Architecture
 
@@ -170,7 +162,7 @@ server over the bind-mounted source. For a production frontend, run the released
 - **Backend**: Python 3.14+ with FastAPI, SQLAlchemy Core, PostgreSQL
 - **Frontend**: Next.js 14 with TypeScript, Tailwind CSS, shadcn/ui
 - **Database**: PostgreSQL with Alembic migrations
-- **Deployment**: Docker with nginx reverse proxy
+- **Deployment**: Docker images behind your own reverse proxy
 - **Testing**: pytest (backend), Jest + React Testing Library (frontend), Playwright (e2e)
 
 ### Project Structure

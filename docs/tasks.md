@@ -10,7 +10,7 @@ Lifecontour is a self-hosted personal CRM and journal with a Python FastAPI back
 - **Search:** MeiliSearch with event-driven indexing
 - **Background Processing:** ARQ task queue with Redis
 - **Testing:** pytest (backend), Jest/React Testing Library (frontend), Playwright (e2e)
-- **Deployment:** Docker with nginx proxy support
+- **Deployment:** Docker, behind your own reverse proxy
 
 ## Development Principles
 - **Test-First Development:** Write tests before implementation - no exceptions

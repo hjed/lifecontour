@@ -73,35 +73,13 @@ function Invoke-DockerRebuild {
     Write-Info "Use '.\scripts\dev.ps1 docker-start' to start the services with new images"
 }
 
-# Rebuild Docker images (production)
-function Invoke-DockerRebuildProd {
-    Write-Info "Rebuilding Docker images for production environment..."
-
-    # Check if Docker is available
-    if (-not (Test-Command "docker")) {
-        Write-Error "Docker is not installed. Please install Docker first."
-        exit 1
-    }
-
-    # Stop services first to avoid conflicts
-    Write-Info "Stopping existing services..."
-    docker compose --profile prod down
-
-    # Rebuild images with no cache
-    Write-Info "Rebuilding backend, frontend, nginx, and google-worker images (no cache)..."
-    docker compose --profile prod build --no-cache backend frontend nginx google-worker
-
-    Write-Success "Production Docker images rebuilt successfully!"
-    Write-Info "Use 'docker compose --profile prod up -d' to start the services with new images"
-}
-
 # Rebuild specific Docker service
 function Invoke-DockerRebuildService {
     param([string]$Service, [string]$Profile = "dev")
 
     if ([string]::IsNullOrEmpty($Service)) {
         Write-Error "Please specify a service name to rebuild"
-        Write-Info "Services: backend, frontend, nginx, google-worker"
+        Write-Info "Services: backend, frontend, google-worker"
         exit 1
     }
 
@@ -173,7 +151,6 @@ function Show-Help {
     Write-Host "  docker-start         Start complete Docker development environment"
     Write-Host "  docker-stop          Stop Docker development environment"
     Write-Host "  docker-rebuild       Rebuild all Docker images for development (no cache)"
-    Write-Host "  docker-rebuild-prod  Rebuild all Docker images for production (no cache)"
     Write-Host "  docker-rebuild-service  Rebuild specific Docker service (specify service name)"
     Write-Host ""
     Write-Host "Examples:" -ForegroundColor $Colors.White
@@ -200,9 +177,6 @@ switch ($Command.ToLower()) {
     }
     "docker-rebuild" {
         Invoke-DockerRebuild
-    }
-    "docker-rebuild-prod" {
-        Invoke-DockerRebuildProd
     }
     "docker-rebuild-service" {
         Invoke-DockerRebuildService -Service $ServiceName

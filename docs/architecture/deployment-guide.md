@@ -15,7 +15,7 @@ This document covers deployment architecture, infrastructure setup, containeriza
 - Docker Compose for consistent development setup
 
 ### Production Environment
-- **Reverse Proxy**: Nginx proxy handling SSL termination and load balancing
+- **Reverse Proxy**: Your own proxy, handling SSL termination and routing (not shipped with the app)
 - **Multi-Container Deployment**: Separate containers for backend, frontend, database, search
 - **Orchestration**: Docker Compose or Kubernetes
 - **Database**: PostgreSQL with persistent volume mounts and backups
@@ -91,7 +91,7 @@ The runner leaves out `.next/cache`, the dev dependencies, pnpm and its store.
 during `next build`, and the result is fixed in `routes-manifest.json`. Setting
 `BACKEND_URL` on the running container does not move the `/api` proxy. The released image
 proxies to `http://localhost:8001`, so production must route `/api` to the backend at the
-reverse proxy (see the Nginx configuration below). The runtime `BACKEND_URL` is still read
+reverse proxy (see the [example nginx configuration](#example-nginx-configuration)). The runtime `BACKEND_URL` is still read
 by `healthcheck.sh`.
 
 ### Docker Compose Configuration
@@ -155,22 +155,16 @@ services:
       - backend
     command: pnpm dev
 
-  nginx:
-    image: nginx:alpine
-    ports:
-      - "80:80"
-    volumes:
-      - ./nginx/dev.conf:/etc/nginx/nginx.conf
-    depends_on:
-      - backend
-      - frontend
-
 volumes:
   postgres_dev_data:
   meilisearch_dev_data:
 ```
 
 #### Production (docker-compose.prod.yml)
+
+An example to adapt; this file is not in the repository. Add your reverse proxy to the same
+network, or publish the backend and frontend ports to it.
+
 ```yaml
 version: '3.8'
 
@@ -242,20 +236,6 @@ services:
       timeout: 10s
       retries: 3
 
-  nginx:
-    image: nginx:alpine
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./nginx/prod.conf:/etc/nginx/nginx.conf
-      - ./ssl:/etc/nginx/ssl
-      - nginx-logs:/var/log/nginx
-    depends_on:
-      - backend
-      - frontend
-    restart: unless-stopped
-
   backup:
     image: postgres:18-alpine
     volumes:
@@ -279,13 +259,19 @@ volumes:
   postgres_prod_data:
   meilisearch_prod_data:
   backend-logs:
-  nginx-logs:
   backup-storage:
 ```
 
-## Nginx Proxy Configuration
+## Reverse Proxy
 
-### Production Nginx Configuration
+Lifecontour does not ship a reverse proxy. Put your own in front of the containers to
+terminate TLS and route requests.
+
+### Example Nginx Configuration
+
+This example assumes that nginx shares a Docker network with containers named `backend` and
+`frontend`. Replace `your-domain.com` and the certificate paths.
+
 ```nginx
 events {
     worker_connections 1024;
@@ -306,8 +292,6 @@ http {
 
     # SSL Configuration
     ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_ciphers ECDHE-RSA-AES256-GCM-SHA512:DHE-RSA-AES256-GCM-SHA512;
-    ssl_prefer_server_ciphers off;
 
     server {
         listen 80;
@@ -316,19 +300,23 @@ http {
     }
 
     server {
-        listen 443 ssl http2;
+        listen 443 ssl;
+        http2 on;
         server_name your-domain.com;
 
         ssl_certificate /etc/nginx/ssl/cert.pem;
         ssl_certificate_key /etc/nginx/ssl/key.pem;
 
-        # Security headers
+        # nginx's default of 1m rejects larger GPX uploads
+        client_max_body_size 10m;
+
+        # A location that sets any add_header or proxy_set_header of its own
+        # loses all of the ones below, so set them only here.
         add_header X-Frame-Options DENY;
         add_header X-Content-Type-Options nosniff;
         add_header X-XSS-Protection "1; mode=block";
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains";
 
-        # Proxy settings
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -337,51 +325,34 @@ http {
         # Backend API routes with rate limiting
         location /api/ {
             limit_req zone=api burst=20 nodelay;
-            proxy_pass http://backend/;
+            proxy_pass http://backend;
         }
 
         # Authentication routes with stricter rate limiting
         location /api/auth/ {
             limit_req zone=auth burst=5 nodelay;
-            proxy_pass http://backend/api/auth/;
-        }
-
-        # MCP server endpoint (if exposed via proxy)
-        location /mcp/ {
-            limit_req zone=api burst=10 nodelay;
-            proxy_pass http://backend:3001/;
-            proxy_http_version 1.1;
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection 'upgrade';
-            proxy_cache_bypass $http_upgrade;
+            proxy_pass http://backend;
         }
 
         # Backend health check endpoint
-        location /api/health {
-            proxy_pass http://backend/health;
+        location = /api/health {
+            proxy_pass http://backend;
             access_log off;
         }
 
-        # Frontend health check endpoint
-        location /health {
-            proxy_pass http://frontend/health;
-            access_log off;
+        # MCP server and its OAuth discovery documents
+        location /mcp-server/ {
+            limit_req zone=api burst=10 nodelay;
+            proxy_pass http://backend;
         }
 
-        # Static files (served by Next.js)
-        location /_next/static/ {
-            proxy_pass http://frontend;
-            expires 1y;
-            add_header Cache-Control "public, immutable";
+        location /.well-known/ {
+            proxy_pass http://backend;
         }
 
         # Main frontend application
         location / {
             proxy_pass http://frontend;
-            proxy_http_version 1.1;
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection 'upgrade';
-            proxy_cache_bypass $http_upgrade;
         }
     }
 }
@@ -412,8 +383,11 @@ This is a mitigation, not a guarantee:
   route handler that proxies `/api` with `fetch`/undici, whose client keep-alive
   timeout (4 s) is shorter than uvicorn's.
 
-Production nginx is not affected. Its `/api/` location sends `Connection: upgrade`, so
-it never reuses upstream connections.
+A reverse proxy in front of the backend has the same race if it keeps idle upstream
+connections for longer than uvicorn does. nginx has reused upstream connections by default
+since 1.29.7, but it closes them after 60 s idle
+([`keepalive_timeout`](https://nginx.org/en/docs/http/ngx_http_upstream_module.html#keepalive_timeout)),
+before uvicorn's 65 s. Keep that order if you change either value.
 
 ## Observability and Monitoring
 

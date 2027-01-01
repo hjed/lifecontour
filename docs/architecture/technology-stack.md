@@ -157,7 +157,7 @@ lifecontour/
 - **Search Container**: MeiliSearch 1.38+
 - **Queue Container**: Redis 7+ for ARQ task queue
 - **Worker Containers**: Separate containers per integration (optional)
-- **Reverse Proxy**: nginx for routing
+- **Reverse Proxy**: Supplied by the deployment; not part of this repository
 
 ## Testing Strategy
 
@@ -197,7 +197,7 @@ For detailed testing patterns, implementation guidelines, and examples, see [Tes
 - **Search**: MeiliSearch 1.38+ with persistent volumes
 - **Queue**: Redis 7+ for task queue
 - **Workers**: Integration worker processes (optional separate containers)
-- **Proxy**: nginx for routing and SSL termination
+- **Proxy**: Your own reverse proxy for routing and SSL termination
 
 ### Development Environment
 - **Local**: Docker Compose with hot reload

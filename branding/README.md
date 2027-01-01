@@ -154,9 +154,9 @@ The app's icons live in `frontend/src/app/`, where the Next.js metadata file con
 
   Inkscape does the rasterising, so the output does not depend on which SVG renderer ImageMagick
   was built with.
-- Production nginx caches `.ico`, `.svg` and `.png` for a year. `icon.svg` and `apple-icon.png`
-  are linked with a content hash, so a change reaches browsers at once, but a browser that asks for
-  `/favicon.ico` on its own can keep the old one until its cache expires.
+- Your reverse proxy may cache `.ico`, `.svg` and `.png` for a long time. `icon.svg` and
+  `apple-icon.png` are linked with a content hash, so a change reaches browsers at once, but a
+  browser that asks for `/favicon.ico` on its own can keep the old one until its cache expires.
 
 ## Trademark
 
