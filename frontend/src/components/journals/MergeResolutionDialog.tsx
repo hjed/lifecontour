@@ -409,6 +409,10 @@ const TYPES_MERGED_WITHOUT_CONFLICT: ReadonlySet<string> = new Set([
   'gear_usage',
 ]);
 
+/** Gear maintained is compared by its first item, the field a merge accepts. */
+const isListOfMaintainedGear = (typeKey: string, fieldKey: string): boolean =>
+  typeKey.toLowerCase() === 'gear_maintenance' && fieldKey === 'gear_item_ids';
+
 export function MergeResolutionDialog({
   targetJournal,
   sourceJournal,
@@ -510,6 +514,7 @@ export function MergeResolutionDialog({
 
         if (targetObj && sourceObj) {
           Object.keys(sourceObj).forEach(fieldKey => {
+            if (isListOfMaintainedGear(typeKey, fieldKey)) return;
             const sVal = (sourceObj as Record<string, unknown>)[fieldKey];
             const tVal = (targetObj as Record<string, unknown>)[fieldKey];
             if (

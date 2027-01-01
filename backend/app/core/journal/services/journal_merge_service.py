@@ -183,16 +183,15 @@ def surviving_maintained_gear(
 ) -> tuple[UUID, ...]:
     """The gear a merged GEAR_MAINTENANCE entry lists.
 
-    One side's whole list survives. ``chosen``, the caller's pick, names a side
-    by its first item; an item neither side lists first stands alone.
+    Between two journals with one item each, ``chosen``, the caller's pick, or
+    else the survivor's item is kept. A merge asks about one item only, so once
+    either side lists several, the gear of both is kept with the pick first.
     """
     preferred, other = (source, target) if source_wins else (target, source)
-    if chosen is None:
-        return preferred or other
-    for listed in (preferred, other):
-        if listed[:1] == (chosen,):
-            return listed
-    return (chosen,)
+    picked = () if chosen is None else (chosen,)
+    if max(len(target), len(source)) > 1:
+        return tuple(dict.fromkeys((*picked, *preferred, *other)))
+    return picked or preferred or other
 
 
 class JournalMergeService:
@@ -957,6 +956,10 @@ class JournalMergeService:
         type_overrides = await self._type_data_overrides_for(
             GEAR_MAINTENANCE_TABLE, overrides, transaction
         )
+        if "gear_item_ids" in type_overrides:
+            raise JournalValidationError(
+                "gear_item_ids", "Cannot be chosen in a merge; edit the merged journal"
+            )
         chosen = type_overrides.get("gear_item_id")
         if "gear_item_id" in type_overrides and chosen is None:
             raise JournalValidationError("gear_item_id", "Required")

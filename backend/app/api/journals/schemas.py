@@ -459,7 +459,11 @@ class GearMaintenanceDataSchema(BaseModel):
 
     gear_item_id: str | None = Field(
         default=None,
-        description="UUID of the gear item being maintained",
+        description="Deprecated: the first of gear_item_ids",
+    )
+    gear_item_ids: list[str] = Field(
+        default_factory=list,
+        description="UUIDs of every gear item maintained, in order",
     )
     maintenance_type: str = Field(
         ...,

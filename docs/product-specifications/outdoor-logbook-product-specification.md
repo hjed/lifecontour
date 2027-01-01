@@ -303,7 +303,7 @@ This type does not extend OUTDOOR_ACTIVITY or FITNESS. It uses base journal fiel
 
 | Field | Type | Description |
 |-------|------|-------------|
-| gear_item_id | UUID | FK to gear item entity |
+| gear_item_ids | list of UUIDs | The gear items maintained, in order; at least one, each once |
 | maintenance_type | enum | See maintenance type values below |
 | activity_types | list of strings | Outdoor activity types this gear relates to (same enum as OUTDOOR_PLANNING) |
 | retirement_reason | string, nullable | Reason for retirement (required when maintenance_type is "retiring") |
@@ -323,6 +323,8 @@ This type does not extend OUTDOOR_ACTIVITY or FITNESS. It uses base journal fiel
 The last five, with repairing gear, routine inspection and routine maintenance, correspond one-to-one to Snipe-IT's maintenance kinds (see the [Snipe-IT integration specification](snipe-it-integration-product-specification.md)); retiring gear has no Snipe-IT equivalent.
 
 Users should be able to select or create a gear item inline when creating or editing a GEAR_MAINTENANCE journal.
+
+The API and MCP replace the list with `gear_item_ids`, or change it with `add_gear_item_ids` and `remove_gear_item_ids`. A client that read the list earlier should send its changes, so gear added since is not dropped. The older `gear_item_id` is still accepted for a journal with one gear item, and is refused where it could not say which of several to change. The PDF logbook names every item.
 
 ---
 

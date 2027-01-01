@@ -668,6 +668,7 @@ class TypeDataConverter:
         """Convert GearMaintenanceData domain entity to API schema."""
         return GearMaintenanceDataSchema(
             gear_item_id=str(data.gear_item_id) if data.gear_item_id else None,
+            gear_item_ids=[str(item) for item in data.gear_item_ids],
             maintenance_type=data.maintenance_type,
             activity_types=data.activity_types,
             retirement_reason=data.retirement_reason,

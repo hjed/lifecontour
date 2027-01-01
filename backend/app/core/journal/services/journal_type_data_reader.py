@@ -249,6 +249,7 @@ def _build_gear_maintenance_data(gear_maint_data: Any) -> dict[str, Any]:
         "gear_item_id": str(gear_maint_data.gear_item_id)
         if gear_maint_data.gear_item_id
         else None,
+        "gear_item_ids": [str(item) for item in gear_maint_data.gear_item_ids],
         "maintenance_type": gear_maint_data.maintenance_type,
         "activity_types": gear_maint_data.activity_types,
         "retirement_reason": gear_maint_data.retirement_reason,

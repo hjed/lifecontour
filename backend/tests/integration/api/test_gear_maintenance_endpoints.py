@@ -1,8 +1,133 @@
 """Integration tests for Gear Maintenance API endpoints."""
 
+from typing import Any
+
 import pytest
 from core_shared.models.journals import JournalType
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
+
+MAINTENANCE = JournalType.GEAR_MAINTENANCE.value
+
+
+async def _gear_item(client: AsyncClient, name: str) -> str:
+    response = await client.post(
+        "/api/gear-items",
+        json={"data": {"type": "gear-items", "attributes": {"name": name}}},
+    )
+    assert response.status_code == 201
+    return str(response.json()["data"]["id"])
+
+
+async def _maintenance_journal(client: AsyncClient, gear_item_ids: list[str]) -> str:
+    response = await client.post(
+        "/api/journals",
+        json={
+            "data": {
+                "type": "journals",
+                "attributes": {
+                    "title": "Season check",
+                    "content": "",
+                    "event_date_range": {
+                        "start": "2024-01-01T10:00:00Z",
+                        "end": "2024-01-01T12:00:00Z",
+                    },
+                    "types": [MAINTENANCE],
+                    "type_data": {
+                        MAINTENANCE: {
+                            "gear_item_ids": gear_item_ids,
+                            "maintenance_type": "routine inspection",
+                        }
+                    },
+                },
+            }
+        },
+    )
+    assert response.status_code == 201
+    return str(response.json()["data"]["id"])
+
+
+async def _put_maintenance(
+    client: AsyncClient, journal_id: str, attributes: dict[str, Any]
+) -> Response:
+    return await client.put(
+        f"/api/journals/{journal_id}/types/{MAINTENANCE}/data",
+        json={"data": {"type": "journal-type-data", "attributes": attributes}},
+    )
+
+
+async def _stored_maintenance(client: AsyncClient, journal_id: str) -> dict[str, Any]:
+    response = await client.get(f"/api/journals/{journal_id}")
+    assert response.status_code == 200
+    stored: dict[str, Any] = response.json()["data"]["attributes"]["type_data"][
+        MAINTENANCE
+    ]
+    return stored
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+class TestSeveralGearItems:
+    async def test_items_are_added_and_removed(
+        self, authenticated_client: AsyncClient
+    ) -> None:
+        rope, harness, helmet = [
+            await _gear_item(authenticated_client, name)
+            for name in ("Rope", "Harness", "Helmet")
+        ]
+        journal_id = await _maintenance_journal(authenticated_client, [rope, harness])
+        created = await _stored_maintenance(authenticated_client, journal_id)
+        assert created["gear_item_ids"] == [rope, harness]
+        assert created["gear_item_id"] == rope
+
+        response = await _put_maintenance(
+            authenticated_client,
+            journal_id,
+            {"add_gear_item_ids": [helmet], "remove_gear_item_ids": [rope]},
+        )
+
+        assert response.status_code == 200
+        stored = await _stored_maintenance(authenticated_client, journal_id)
+        assert stored["gear_item_ids"] == [harness, helmet]
+        assert stored["gear_item_id"] == harness
+
+    async def test_an_editor_that_knows_one_item_keeps_the_others(
+        self, authenticated_client: AsyncClient
+    ) -> None:
+        """It sends back everything it loaded, with the field it changed."""
+        gear = [
+            await _gear_item(authenticated_client, name) for name in ("Rope", "Harness")
+        ]
+        journal_id = await _maintenance_journal(authenticated_client, gear)
+        loaded = await _stored_maintenance(authenticated_client, journal_id)
+
+        response = await _put_maintenance(
+            authenticated_client,
+            journal_id,
+            {**loaded, "maintenance_type": "calibration"},
+        )
+
+        assert response.status_code == 200
+        stored = await _stored_maintenance(authenticated_client, journal_id)
+        assert stored["maintenance_type"] == "calibration"
+        assert stored["gear_item_ids"] == gear
+
+    async def test_replacing_one_of_several_through_the_old_field_is_refused(
+        self, authenticated_client: AsyncClient
+    ) -> None:
+        rope, harness, helmet = [
+            await _gear_item(authenticated_client, name)
+            for name in ("Rope", "Harness", "Helmet")
+        ]
+        journal_id = await _maintenance_journal(authenticated_client, [rope, harness])
+
+        response = await _put_maintenance(
+            authenticated_client, journal_id, {"gear_item_id": helmet}
+        )
+
+        assert response.status_code == 400
+        assert "gear_item_ids" in response.text
+        stored = await _stored_maintenance(authenticated_client, journal_id)
+        assert stored["gear_item_ids"] == [rope, harness]
 
 
 @pytest.mark.integration

@@ -543,9 +543,37 @@ class OutdoorTrainingTypeData(TypeDataModel):
 
 
 class GearMaintenanceTypeData(TypeDataModel):
-    """GEAR_MAINTENANCE."""
+    """GEAR_MAINTENANCE: the gear items maintained, and what was done to them."""
 
-    gear_item_id: UUID = Field(description="UUID of the gear item being maintained")
+    gear_item_ids: list[UUID] | None = Field(
+        default=None,
+        description=(
+            "Every gear item maintained, replacing the whole list: items left out "
+            "are removed. At least one; each may appear once. Leave gear_item_id "
+            "out when changing the list"
+        ),
+    )
+    add_gear_item_ids: list[UUID] | None = Field(
+        default=None,
+        description=(
+            "Gear items to add to those already listed. Do not combine with "
+            "gear_item_ids or gear_item_id"
+        ),
+    )
+    remove_gear_item_ids: list[UUID] | None = Field(
+        default=None,
+        description=(
+            "Gear items to remove from those already listed; at least one must "
+            "remain. Do not combine with gear_item_ids or gear_item_id"
+        ),
+    )
+    gear_item_id: UUID | None = Field(
+        default=None,
+        description=(
+            "Deprecated single-item form: the journal's only gear item. Refused "
+            "for a journal listing several, unless it names the first"
+        ),
+    )
     maintenance_type: MaintenanceType = Field(description="Kind of maintenance")
     activity_types: list[OutdoorActivitySubtype] | None = Field(
         default=None, description="Activity types the item is used for"
@@ -558,6 +586,12 @@ class GearMaintenanceTypeData(TypeDataModel):
         ),
         max_length=MAX_RETIREMENT_REASON_LENGTH,
     )
+
+    @model_validator(mode="after")
+    def _needs_gear(self) -> GearMaintenanceTypeData:
+        if not (self.gear_item_ids or self.add_gear_item_ids or self.gear_item_id):
+            raise ValueError("gear_item_ids must list at least one gear item")
+        return self
 
     @model_validator(mode="after")
     def _retirement_needs_a_reason(self) -> GearMaintenanceTypeData:

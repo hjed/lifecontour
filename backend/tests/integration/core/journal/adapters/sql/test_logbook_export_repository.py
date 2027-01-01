@@ -643,7 +643,7 @@ async def test_get_logbook_entries_carries_maintenance_details(
     journal_repo: JournalRepository,
     async_connection: AsyncConnection,
 ) -> None:
-    """A maintenance entry exports its gear list and the first item's name."""
+    """A maintenance entry exports its gear list and every item's name."""
     user_id = "user_logbook_maintenance"
     now = datetime.now(UTC)
     gear = []
@@ -674,4 +674,4 @@ async def test_get_logbook_entries_carries_maintenance_details(
     assert entry.gear_maintenance_data is not None
     assert entry.gear_maintenance_data.maintenance_type == "routine inspection"
     assert entry.gear_maintenance_data.gear_item_ids == tuple(gear)
-    assert entry.gear_item_name == "Rope"
+    assert entry.gear_item_names == ["Rope", "Harness"]

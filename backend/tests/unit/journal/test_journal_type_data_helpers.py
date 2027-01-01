@@ -9,7 +9,7 @@ path persists GEAR_USAGE exactly like the old MCP tool path did.
 
 from datetime import UTC, date, datetime, time
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from core_shared.models.journals import (
@@ -17,6 +17,7 @@ from core_shared.models.journals import (
     AbseilPitchValidationError,
     CalendarInfo,
     ClimbingData,
+    GearMaintenanceData,
     JournalType,
     JournalValidationError,
 )
@@ -150,6 +151,221 @@ class TestGearUsageDelete:
         await helpers.delete_type_specific_data(JournalType.GEAR_USAGE, 7, **repos)
 
         repos["gear_usage_data_repo"].delete.assert_awaited_once_with(7)
+
+
+ROPE, HARNESS, HELMET = (UUID(int=n) for n in (1, 2, 3))
+
+
+def _maintenance_repo(*stored: UUID) -> AsyncMock:
+    repo = AsyncMock()
+    repo.find_by_journal_id.return_value = GearMaintenanceData(
+        journal_id=5, gear_item_ids=stored, maintenance_type="routine inspection"
+    )
+    return repo
+
+
+async def _update_maintenance(repo: AsyncMock, attrs: dict[str, object]) -> None:
+    await helpers.update_gear_maintenance_type_data(5, "GEAR_MAINTENANCE", attrs, repo)
+
+
+class TestUpdateGearMaintenanceGear:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("stored", "attrs", "expected"),
+        [
+            pytest.param(
+                (ROPE,),
+                {"gear_item_ids": [str(HARNESS), str(HELMET)]},
+                (HARNESS, HELMET),
+                id="a list replaces the list",
+            ),
+            pytest.param(
+                (ROPE, HARNESS),
+                {
+                    "add_gear_item_ids": [str(HELMET)],
+                    "remove_gear_item_ids": [str(ROPE)],
+                },
+                (HARNESS, HELMET),
+                id="changes apply to the stored list",
+            ),
+            pytest.param(
+                (ROPE, HARNESS),
+                {
+                    "add_gear_item_ids": [str(ROPE)],
+                    "remove_gear_item_ids": [str(HELMET)],
+                },
+                (ROPE, HARNESS),
+                id="a change already made is a no-op",
+            ),
+            pytest.param(
+                (ROPE, HARNESS),
+                {"maintenance_type": "calibration"},
+                (ROPE, HARNESS),
+                id="gear not mentioned is kept",
+            ),
+            pytest.param(
+                (ROPE, HARNESS),
+                {"gear_item_id": str(ROPE)},
+                (ROPE, HARNESS),
+                id="the first item sent back keeps the list",
+            ),
+            pytest.param(
+                (ROPE,),
+                {"gear_item_id": str(HARNESS)},
+                (HARNESS,),
+                id="the old field replaces an only item",
+            ),
+            pytest.param(
+                (ROPE,),
+                {"gear_item_id": str(HARNESS), "gear_item_ids": [str(ROPE)]},
+                (HARNESS,),
+                id="the old field changed in a payload sent back whole",
+            ),
+            pytest.param(
+                (ROPE, HARNESS),
+                {
+                    "gear_item_id": str(ROPE),
+                    "gear_item_ids": [str(ROPE), str(HARNESS)],
+                },
+                (ROPE, HARNESS),
+                id="a payload sent back unchanged",
+            ),
+            pytest.param(
+                (),
+                {"gear_item_id": None, "gear_item_ids": []},
+                (),
+                id="an entry whose gear was deleted sent back unchanged",
+            ),
+        ],
+    )
+    async def test_the_gear_list_after_a_write(
+        self,
+        stored: tuple[UUID, ...],
+        attrs: dict[str, object],
+        expected: tuple[UUID, ...],
+    ) -> None:
+        repo = _maintenance_repo(*stored)
+
+        await _update_maintenance(repo, attrs)
+
+        assert repo.save.await_args.args[0].gear_item_ids == expected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("stored", "attrs", "field"),
+        [
+            pytest.param(
+                (ROPE, HARNESS),
+                {"gear_item_id": str(HELMET)},
+                "gear_item_id",
+                id="the old field cannot say which of several to change",
+            ),
+            pytest.param(
+                (ROPE, HARNESS),
+                {"gear_item_id": str(ROPE), "gear_item_ids": [str(ROPE)]},
+                "gear_item_ids",
+                id="both forms, the list changed",
+            ),
+            pytest.param(
+                (ROPE,),
+                {"gear_item_ids": [str(ROPE)], "add_gear_item_ids": [str(HELMET)]},
+                "gear_item_ids",
+                id="a list with changes",
+            ),
+            pytest.param(
+                (ROPE,),
+                {"gear_item_id": str(ROPE), "remove_gear_item_ids": [str(ROPE)]},
+                "gear_item_id",
+                id="the old field with changes",
+            ),
+            pytest.param(
+                (ROPE,),
+                {
+                    "add_gear_item_ids": [str(HELMET)],
+                    "remove_gear_item_ids": [str(HELMET)],
+                },
+                "remove_gear_item_ids",
+                id="one item both added and removed",
+            ),
+            pytest.param(
+                (ROPE,),
+                {"remove_gear_item_ids": [str(ROPE)]},
+                "gear_item_ids",
+                id="the last item removed",
+            ),
+            pytest.param(
+                (ROPE,), {"gear_item_ids": []}, "gear_item_ids", id="an empty list"
+            ),
+            pytest.param(
+                (ROPE,),
+                {"gear_item_id": None, "gear_item_ids": [str(ROPE)]},
+                "gear_item_id",
+                id="the old field cleared",
+            ),
+            pytest.param(
+                (ROPE,),
+                {"gear_item_ids": [str(HELMET), str(HELMET)]},
+                "gear_item_ids",
+                id="an item listed twice",
+            ),
+            pytest.param(
+                (ROPE,),
+                {"gear_item_ids": str(ROPE)},
+                "gear_item_ids",
+                id="not a list",
+            ),
+            pytest.param(
+                (ROPE,),
+                {"add_gear_item_ids": ["rope"]},
+                "add_gear_item_ids[0]",
+                id="not a uuid",
+            ),
+        ],
+    )
+    async def test_an_ambiguous_or_emptying_write_is_refused(
+        self, stored: tuple[UUID, ...], attrs: dict[str, object], field: str
+    ) -> None:
+        repo = _maintenance_repo(*stored)
+
+        with pytest.raises(JournalValidationError) as caught:
+            await _update_maintenance(repo, attrs)
+
+        assert caught.value.field == field
+        repo.save.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_the_old_field_is_refused_by_naming_the_new_one(self) -> None:
+        with pytest.raises(JournalValidationError, match="gear_item_ids"):
+            await _update_maintenance(
+                _maintenance_repo(ROPE, HARNESS), {"gear_item_id": str(HELMET)}
+            )
+
+    @pytest.mark.asyncio
+    async def test_a_new_entry_may_copy_what_was_read_from_another(self) -> None:
+        repo = AsyncMock()
+        repo.find_by_journal_id.return_value = None
+
+        await _update_maintenance(
+            repo,
+            {
+                "gear_item_id": str(ROPE),
+                "gear_item_ids": [str(ROPE), str(HARNESS)],
+                "maintenance_type": "calibration",
+            },
+        )
+
+        assert repo.save.await_args.args[0].gear_item_ids == (ROPE, HARNESS)
+
+    @pytest.mark.asyncio
+    async def test_a_new_entry_needs_gear(self) -> None:
+        repo = AsyncMock()
+        repo.find_by_journal_id.return_value = None
+
+        with pytest.raises(JournalValidationError) as caught:
+            await _update_maintenance(repo, {"maintenance_type": "calibration"})
+
+        assert caught.value.field == "gear_item_ids"
+        repo.save.assert_not_awaited()
 
 
 class TestUpdateGearUsageTypeData:

@@ -931,13 +931,113 @@ async def update_outdoor_planning_type_data(
     await outdoor_planning_data_repo.save(validated_data)
 
 
+def _gear_item_id_list(attrs: dict[str, Any], field: str) -> tuple[UUID, ...] | None:
+    """The gear items ``attrs`` lists under ``field``; None when it has none."""
+    raw = attrs.get(field)
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise JournalValidationError(field, "Must be a list")
+    return tuple(
+        _parse_gear_item_id(item, f"{field}[{index}]") for index, item in enumerate(raw)
+    )
+
+
+def _refuse_mixed_gear_forms(attrs: dict[str, Any]) -> None:
+    changes = ("add_gear_item_ids", "remove_gear_item_ids")
+    if all(attrs.get(field) is None for field in changes):
+        return
+    for field in ("gear_item_ids", "gear_item_id"):
+        if attrs.get(field) is not None:
+            raise JournalValidationError(
+                field, f"Cannot be combined with {' or '.join(changes)}"
+            )
+
+
+def _with_single_gear_item(
+    stored: tuple[UUID, ...], gear_item_id: UUID
+) -> tuple[UUID, ...]:
+    """The list after a write through the older single ``gear_item_id`` field.
+
+    A client that knows only that field sends back the first item it read,
+    which must not drop the others.
+    """
+    if stored and gear_item_id == stored[0]:
+        return stored
+    if len(stored) > 1:
+        raise JournalValidationError(
+            "gear_item_id",
+            f"This journal lists {len(stored)} gear items; "
+            "use gear_item_ids to change them",
+        )
+    return (gear_item_id,)
+
+
+def _with_gear_changes(
+    stored: tuple[UUID, ...], added: tuple[UUID, ...], removed: tuple[UUID, ...]
+) -> tuple[UUID, ...]:
+    if both := set(added) & set(removed):
+        raise JournalValidationError(
+            "remove_gear_item_ids",
+            f"Gear item {min(both)} is both added and removed",
+        )
+    kept = (item for item in stored if item not in removed)
+    return tuple(dict.fromkeys((*kept, *added)))
+
+
+def _maintained_gear_after(
+    stored: tuple[UUID, ...] | None, attrs: dict[str, Any]
+) -> tuple[UUID, ...]:
+    """The gear a GEAR_MAINTENANCE entry lists once ``attrs`` is applied.
+
+    ``stored`` is None for a new entry. A write cannot leave an entry without
+    gear; one already emptied by deleting its gear can still be edited.
+    """
+    _refuse_mixed_gear_forms(attrs)
+    listed = _gear_item_id_list(attrs, "gear_item_ids")
+    current = listed or () if stored is None else stored
+    single = attrs.get("gear_item_id")
+
+    if "gear_item_id" in attrs and single is None and stored:
+        raise JournalValidationError("gear_item_id", "Required")
+    if single is not None:
+        if listed is not None and listed != current:
+            raise JournalValidationError(
+                "gear_item_ids",
+                "Cannot be changed while gear_item_id is also sent; "
+                "leave gear_item_id out",
+            )
+        gear = _with_single_gear_item(
+            current, _parse_gear_item_id(single, "gear_item_id")
+        )
+    elif listed is not None:
+        gear = listed
+    else:
+        gear = _with_gear_changes(
+            current,
+            _gear_item_id_list(attrs, "add_gear_item_ids") or (),
+            _gear_item_id_list(attrs, "remove_gear_item_ids") or (),
+        )
+
+    if not gear and gear != stored:
+        raise JournalValidationError(
+            "gear_item_ids", "At least one gear item is required"
+        )
+    return gear
+
+
 async def update_gear_maintenance_type_data(
     journal_id: int,
     journal_type: str,
     attrs: dict[str, Any],
     gear_maintenance_data_repo: GearMaintenanceDataRepository,
 ) -> None:
-    """Update or create GEAR_MAINTENANCE type-specific data."""
+    """Update or create GEAR_MAINTENANCE type-specific data.
+
+    ``gear_item_ids`` replaces the whole list; ``add_gear_item_ids`` and
+    ``remove_gear_item_ids`` change the stored one. The older ``gear_item_id``
+    names an entry's only item.
+    """
     from core_shared.models.journals import GearMaintenanceData
     from core_shared.models.journals.exceptions import (
         GearMaintenanceDataValidationError,
@@ -945,19 +1045,11 @@ async def update_gear_maintenance_type_data(
 
     data = await gear_maintenance_data_repo.find_by_journal_id(journal_id)
 
-    updates: dict[str, Any] = {}
-    if "gear_item_id" in attrs:
-        raw_gear_item_id = attrs["gear_item_id"]
-        if not isinstance(raw_gear_item_id, str):
-            raise JournalValidationError("gear_item_id", "Must be a string")
-        try:
-            updates["gear_item_ids"] = (UUID(raw_gear_item_id),)
-        except ValueError:
-            raise JournalValidationError(
-                "gear_item_id", "Must be a valid UUID"
-            ) from None
-    elif not data:
-        raise JournalValidationError("gear_item_id", "Required")
+    updates: dict[str, Any] = {
+        "gear_item_ids": _maintained_gear_after(
+            data.gear_item_ids if data else None, attrs
+        )
+    }
 
     if "maintenance_type" in attrs:
         raw_maintenance_type = attrs["maintenance_type"]

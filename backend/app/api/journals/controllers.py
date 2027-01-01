@@ -1929,7 +1929,7 @@ async def add_type_to_journal(
 
         raise JournalValidationError(
             "type_data",
-            "GEAR_MAINTENANCE type requires initial type data (gear_item_id) to be created.",
+            "GEAR_MAINTENANCE type requires initial type data (gear_item_ids) to be created.",
         )
 
     # GEAR_USAGE requires initial type data (gear_item_id) to be added successfully
