@@ -18,6 +18,7 @@ from core_shared.models.journals import (
     BushwalkingData,
     BushwalkingDataValidationError,
     EventDateRange,
+    GearMaintenanceData,
     Journal,
     JournalContactRelationshipType,
     JournalDomainError,
@@ -733,6 +734,33 @@ class TestUpdateJournalComposite:
         assert result.types_removed == ["gear_usage"]
         assert result.type_data_discarded == {"gear_usage": ["items"]}
         write_service.gear_usage_data_repo.delete.assert_awaited_once_with(9)
+
+    @pytest.mark.asyncio
+    async def test_types_replace_reports_no_gear_for_an_entry_that_lost_it(
+        self,
+        write_service: Any,
+        mock_journal_service: AsyncMock,
+        mock_transaction: AsyncMock,
+    ) -> None:
+        """An empty list holds nothing to lose, like any other unset field."""
+        mock_journal_service.patch_journal.return_value = _journal(journal_id=9)
+        write_service._get_current_types = AsyncMock(
+            return_value={JournalType.GEAR_MAINTENANCE, JournalType.MOOD_RATING}
+        )
+        write_service.gear_maintenance_data_repo.find_by_journal_id.return_value = (
+            GearMaintenanceData(
+                journal_id=9,
+                gear_item_ids=(),
+                maintenance_type="calibration",
+                activity_types=[],
+            )
+        )
+
+        result = await write_service.update_journal_composite(
+            9, JournalPatch(), mock_transaction, types=["mood_rating"]
+        )
+
+        assert result.type_data_discarded == {"gear_maintenance": ["maintenance_type"]}
 
     @pytest.mark.asyncio
     async def test_tags_replace_all(

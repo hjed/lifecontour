@@ -361,12 +361,14 @@ class SnipeItWorkerStreamConsumer(StreamConsumer):
                 )
                 return
 
-            # Check if journal has GEAR_MAINTENANCE type data
+            # Check if journal has maintained gear. An entry whose gear was
+            # deleted has nothing to push, and must not hide gear usage.
             maint_result = await session.execute(
                 text("""
                     SELECT journal_id
                     FROM journal_gear_maintenance_data
                     WHERE journal_id = :journal_id
+                      AND gear_item_id IS NOT NULL
                 """),
                 {"journal_id": journal_id},
             )
