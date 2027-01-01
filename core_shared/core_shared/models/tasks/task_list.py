@@ -1,5 +1,6 @@
 """The TaskList entity: a user's named home for tasks."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum, unique
@@ -8,6 +9,7 @@ from .exceptions import TaskListArchivedError, TaskListValidationError
 from .read_model import TaskJournalRef
 from .series_attachment import SeriesAttachment
 from .task_icon import TaskIcon
+from .task_recurrence import TaskRecurrence
 
 # Mirrors the ``task_lists.name`` column bound.
 MAX_TASK_LIST_NAME_LENGTH = 200
@@ -322,8 +324,10 @@ class TaskListDeletion:
         task_list_id: The list that was deleted
         deleted_task_ids: Tasks deleted with the list, open and closed alike
         kept_task_ids: Tasks kept as journal-only, no longer on any list
+        cleared_recurrences: The setting each kept task that recurred lost, by id
     """
 
     task_list_id: int
     deleted_task_ids: tuple[int, ...]
     kept_task_ids: tuple[int, ...]
+    cleared_recurrences: Mapping[int, TaskRecurrence]

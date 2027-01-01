@@ -4,7 +4,7 @@ The service's rules — lock order, refusal order, concurrency — are proved in
 ``tests/integration/tasks/test_task_service_remove_from_list_integration.py``.
 This file proves what reaches a client: the status and error codes, that the
 answer is the task's read model saying whether it is now **lapsed** (the
-specification's "the user is told so"), that the event carries UI provenance,
+specification's "the user is told so") and whether its recurrence was cleared, that the event carries UI provenance,
 and that another user's task is the same 404 as an absent one, nothing written.
 """
 
@@ -12,6 +12,7 @@ import datetime
 from typing import Any
 
 import pytest
+from core_shared.models.tasks import NoDateRecurrence, TaskRecurrence
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -48,6 +49,7 @@ async def _anchored(
     *,
     due_offset: int,
     user_id: str | None = None,
+    recurrence: TaskRecurrence | None = None,
 ) -> tuple[int, int, int]:
     """A task on a list holding both journals; ``(list, task, due journal)``."""
     owner: dict[str, Any] = {} if user_id is None else {"user_id": user_id}
@@ -63,6 +65,7 @@ async def _anchored(
         task_list_id=list_id,
         creating_journal_id=creating_id,
         due_journal_id=due_id,
+        recurrence=recurrence,
         **owner,
     )
     return list_id, task_id, due_id
@@ -111,12 +114,34 @@ class TestRemovingATask:
 
         assert response.status_code == 200
         assert response.json()["data"]["attributes"]["lapsed"] is False
+        assert response.json()["meta"] == {"recurrence_cleared": False}
         assert await stored_membership(async_connection, task_id) == (None, None)
         [event] = await task_events(async_connection, task_id=task_id)
         assert event.event_type == "TaskListMembershipChanged"
         assert event.payload["changed_fields"] == {"task_list_id": [list_id, None]}
         assert event.payload["source"] == "ui"
         assert event.payload["changed_by"] == "ui"
+
+    async def test_a_recurring_task_is_answered_as_no_longer_recurring(
+        self,
+        authenticated_client: AsyncClient,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        """A retry finds it already off its list, and clears nothing."""
+        _, task_id, _ = await _anchored(
+            async_connection,
+            journal_repository,
+            due_offset=4,
+            recurrence=NoDateRecurrence(),
+        )
+
+        first = await authenticated_client.post(_remove_path(task_id))
+        retry = await authenticated_client.post(_remove_path(task_id))
+
+        assert (first.status_code, retry.status_code) == (200, 200)
+        assert first.json()["meta"] == {"recurrence_cleared": True}
+        assert retry.json()["meta"] == {"recurrence_cleared": False}
 
     async def test_the_removal_reads_back_in_its_history(
         self,

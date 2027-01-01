@@ -295,11 +295,11 @@ class TaskListService:
         """Hard-delete one of the owner's lists, and its tasks with it.
 
         **What survives.** A task holding both a creating and a due journal
-        stays, as a journal-only task: off the list, with no position and no due
-        date, everything else as it was. Its lapse is derived on read, so it
-        reads as lapsed if its due journal has ended. Every other task on the
-        list — open or closed — is deleted, its contact and intermediate links
-        with it.
+        stays, as a journal-only task: off the list, with no position, no due
+        date and no recurrence, everything else as it was. Its lapse is derived
+        on read, so it reads as lapsed if its due journal has ended. Every other
+        task on the list — open or closed — is deleted, its contact and
+        intermediate links with it.
 
         **An archived list is refused**, as every other write to it is: it is
         read-only until unarchived, and deleting it is a write.
@@ -319,11 +319,12 @@ class TaskListService:
 
         **What it announces**, after everything is written, in this order: a
         ``TaskDeleted`` per deleted task, a ``TaskListMembershipChanged`` from
-        the list to none per kept task, and one ``TaskListDeleted`` closing the
-        list's history.
+        the list to none per kept task, naming the recurrence it lost, and one
+        ``TaskListDeleted`` closing the list's history.
 
         Returns:
-            Which tasks were deleted and which were kept.
+            Which tasks were deleted, which were kept, and the recurrences that
+            cleared.
 
         Raises:
             TaskListNotFoundError: No such list, or it belongs to someone else.
@@ -359,6 +360,7 @@ class TaskListService:
                     user_id=user_id,
                     previous_task_list_id=task_list_id,
                     task_list_id=None,
+                    cleared_recurrence=released.cleared_recurrences.get(task_id),
                     source=source,
                     changed_by=changed_by,
                     transaction=transaction,

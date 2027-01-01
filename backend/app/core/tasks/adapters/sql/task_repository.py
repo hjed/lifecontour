@@ -298,15 +298,21 @@ _WRITE_POSITIONS = text(
     """
 )
 
-# All three list columns at once: every CHECK is row-level, and a due date may
-# only sit on a list task.
+# Every list-only column at once: the CHECKs are row-level, and a due date or a
+# recurrence may only sit on a list task.
+_LEAVE_LIST = """task_list_id = NULL,
+        position = NULL,
+        due_date = NULL,
+        recurrence_mode = NULL,
+        recurrence_interval_count = NULL,
+        recurrence_interval_unit = NULL,
+        recurrence_series_id = NULL,
+        updated_at = now()"""
+
 _REMOVE_FROM_LIST = text(
     f"""
     UPDATE tasks
-    SET task_list_id = NULL,
-        position = NULL,
-        due_date = NULL,
-        updated_at = now()
+    SET {_LEAVE_LIST}
     WHERE id = :task_id AND user_id = :user_id AND task_list_id = :task_list_id
     RETURNING {_TASK_COLUMNS}
     """
@@ -320,7 +326,9 @@ _REMOVE_FROM_LIST = text(
 _LOCK_LIST_TASKS_FOR_RELEASE = text(
     """
     SELECT id,
-           (creating_journal_id IS NOT NULL AND due_journal_id IS NOT NULL) AS kept
+           (creating_journal_id IS NOT NULL AND due_journal_id IS NOT NULL) AS kept,
+           recurrence_mode, recurrence_interval_count, recurrence_interval_unit,
+           recurrence_series_id
     FROM tasks
     WHERE task_list_id = :task_list_id AND user_id = :user_id
     ORDER BY id
@@ -332,15 +340,10 @@ _DELETE_RELEASED = text(
     "DELETE FROM tasks WHERE id = ANY(CAST(:ids AS integer[])) AND user_id = :user_id"
 )
 
-# All three list columns in one statement, as ``_REMOVE_FROM_LIST`` clears
-# them: every CHECK is row-level, and a kept task holds both journals.
 _KEEP_RELEASED = text(
-    """
+    f"""
     UPDATE tasks
-    SET task_list_id = NULL,
-        position = NULL,
-        due_date = NULL,
-        updated_at = now()
+    SET {_LEAVE_LIST}
     WHERE id = ANY(CAST(:ids AS integer[])) AND user_id = :user_id
     """
 )
@@ -1176,7 +1179,14 @@ class SqlTaskRepository(TaskRepository):
                 _KEEP_RELEASED, {"ids": list(kept), "user_id": user_id}
             )
         return TaskListDeletion(
-            task_list_id=task_list_id, deleted_task_ids=deleted, kept_task_ids=kept
+            task_list_id=task_list_id,
+            deleted_task_ids=deleted,
+            kept_task_ids=kept,
+            cleared_recurrences={
+                int(row.id): recurrence
+                for row in rows
+                if row.kept and (recurrence := _row_to_recurrence(row)) is not None
+            },
         )
 
     async def remove_from_list(self, task_id: int, user_id: str) -> Task:

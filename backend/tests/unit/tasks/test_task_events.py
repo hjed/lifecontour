@@ -174,6 +174,7 @@ def make_membership_changed(
     *,
     previous_task_list_id: int | None = TASK_LIST_ID,
     task_list_id: int | None = OTHER_TASK_LIST_ID,
+    cleared_recurrence: TaskRecurrence | None = None,
     source: Provenance = Provenance.SYSTEM,
     changed_by: str = "system",
     transaction: AsyncMock | None = None,
@@ -188,6 +189,7 @@ def make_membership_changed(
         user_id=USER_ID,
         previous_task_list_id=previous_task_list_id,
         task_list_id=task_list_id,
+        cleared_recurrence=cleared_recurrence,
         source=source,
         changed_by=changed_by,
         transaction=transaction,
@@ -1730,6 +1732,16 @@ class TestTaskListMembershipChanged:
 
         assert change[0] == TASK_LIST_ID
         assert change[1] is None
+
+    def test_a_recurrence_cleared_by_leaving_is_carried_beside_the_list(self) -> None:
+        event = make_membership_changed(
+            task_list_id=None, cleared_recurrence=NoDateRecurrence()
+        )
+
+        assert event.event_data["changed_fields"] == {
+            "task_list_id": (TASK_LIST_ID, None),
+            "recurrence": ("no_date", None),
+        }
 
     def test_provenance_and_actor_are_carried(self) -> None:
         event = make_membership_changed(source=Provenance.MCP, changed_by="mcp")

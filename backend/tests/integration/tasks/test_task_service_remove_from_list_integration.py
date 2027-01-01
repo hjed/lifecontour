@@ -8,6 +8,8 @@ database is left holding:
 
 - the task leaves with its journals, status, flag, icon and contacts, and its
   position goes;
+- a recurring task stops recurring, and the event says so, while the copy an
+  earlier completion left stays on the list and still recurs;
 - a task whose due journal has passed reads as **lapsed** straight after, one
   due in the future does not, and nor does a done one;
 - refused shapes (undated, due on a date, one journal) write nothing;
@@ -16,7 +18,8 @@ database is left holding:
 - over real connections the locks queue rather than deadlock: two removals from
   one list, a removal and an edit of its task, a removal racing a move of its
   task, a removal and a reorder of its list, a removal and an archive either
-  way round, a removal and a delete of its list either way round (a removal
+  way round, a completion that waited for a recurring task's removal (which
+  leaves no copy), a removal and a delete of its list either way round (a removal
   that waited for the delete answers the no-op, the task kept journal-only), a
   removal and a delete of its journal, and a removal against a move and a
   journal delete that would close a cycle with a task-first order.
@@ -33,12 +36,13 @@ from typing import Any
 import pytest
 from core_shared.models.history import Provenance
 from core_shared.models.tasks import (
-    Task,
+    NoDateRecurrence,
     TaskIcon,
     TaskListArchivedError,
     TaskListChangedConcurrentlyError,
     TaskListRemovalNeedsJournalsError,
     TaskNotFoundError,
+    TaskRecurrence,
     TaskStatus,
 )
 from sqlalchemy import text
@@ -49,6 +53,7 @@ from app.core.settings.adapters.sql.user_settings_repository import (
     SqlUserSettingsRepository,
 )
 from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
+from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from app.core.tasks.services.task_list_service import TaskListService
 from app.core.tasks.services.task_read_service import TaskReadService
 from app.core.tasks.services.task_service import TaskService
@@ -113,6 +118,7 @@ async def _anchored_list_task(
     *,
     due_offset: int,
     status: TaskStatus = TaskStatus.NOT_DONE,
+    recurrence: TaskRecurrence | None = None,
 ) -> tuple[int, int, int, int]:
     """A task on a list holding both journals; ``(list, task, creating, due)``."""
     creating_id = await create_journal(
@@ -130,6 +136,7 @@ async def _anchored_list_task(
         status=status,
         flagged=True,
         icon=TaskIcon.TENT,
+        recurrence=recurrence,
     )
     return list_id, task_id, creating_id, due_id
 
@@ -242,6 +249,59 @@ class TestARemoval:
             "source": "ui",
             "changed_by": "ui",
         }
+
+    @pytest.mark.asyncio
+    async def test_a_recurring_task_stops_recurring_and_its_event_says_so(
+        self,
+        service: TaskService,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        list_id, task_id, _, _ = await _anchored_list_task(
+            async_connection,
+            journal_repository,
+            due_offset=5,
+            recurrence=NoDateRecurrence(),
+        )
+
+        await _remove(service, async_connection, task_id)
+
+        stored = await task_repository.find_by_id(task_id, USER_ID)
+        assert stored is not None
+        assert (stored.task_list_id, stored.recurrence) == (None, None)
+        [event] = await task_events(async_connection, task_id=task_id)
+        assert event.payload["changed_fields"] == {
+            "task_list_id": [list_id, None],
+            "recurrence": ["no_date", None],
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_completed_tasks_copy_stays_on_the_list_and_recurs(
+        self,
+        service: TaskService,
+        task_repository: SqlTaskRepository,
+        async_connection: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        list_id, task_id, _, _ = await _anchored_list_task(
+            async_connection,
+            journal_repository,
+            due_offset=5,
+            recurrence=NoDateRecurrence(),
+        )
+        await service.set_status(
+            user_id=USER_ID,
+            task_id=task_id,
+            status=TaskStatus.DONE,
+            transaction=async_connection,
+        )
+
+        await _remove(service, async_connection, task_id)
+
+        [copy] = await task_repository.find_open_tasks_on_list(list_id, USER_ID)
+        assert copy.recurrence_of_task_id == task_id
+        assert copy.recurrence == NoDateRecurrence()
 
 
 class TestNothingIsWritten:
@@ -383,7 +443,9 @@ class Committed:
 
 
 @asynccontextmanager
-async def committed_rows(async_engine: AsyncEngine) -> AsyncIterator[Committed]:
+async def committed_rows(
+    async_engine: AsyncEngine, *, recurrence: TaskRecurrence | None = None
+) -> AsyncIterator[Committed]:
     """Two lists; two tasks holding both journals on the first, committed.
 
     Two transactions only overlap on rows both can see, which the savepoint
@@ -409,6 +471,7 @@ async def committed_rows(async_engine: AsyncEngine) -> AsyncIterator[Committed]:
                 creating_journal_id=creating_id,
                 due_journal_id=due_id,
                 user_id=owner,
+                recurrence=recurrence,
             )
             for position in (0, 1)
         ]
@@ -445,20 +508,13 @@ async def committed_rows(async_engine: AsyncEngine) -> AsyncIterator[Committed]:
 Step = Callable[[AsyncConnection], Any]
 
 
-def _removing(
-    owner: str,
-    task_id: int,
-    refused: list[BaseException],
-    answered: list[Task] | None = None,
-) -> Step:
+def _removing(owner: str, task_id: int, refused: list[BaseException]) -> Step:
     async def run(connection: AsyncConnection) -> None:
         service = service_on(connection, SqlUserSettingsRepository(connection))
         try:
-            task = await service.remove_from_list(
+            await service.remove_from_list(
                 user_id=owner, task_id=task_id, transaction=connection
             )
-            if answered is not None:
-                answered.append(task)
         except (
             TaskListArchivedError,
             TaskListChangedConcurrentlyError,
@@ -633,6 +689,28 @@ class TestTheLocksHold:
                 assert await stored_membership(check, c.task_id) == (None, None)
 
     @pytest.mark.asyncio
+    async def test_a_completion_that_waited_for_a_removal_leaves_no_copy(
+        self, async_engine: AsyncEngine
+    ) -> None:
+        """The completion judges the locked row, which no longer recurs."""
+        async with committed_rows(async_engine, recurrence=NoDateRecurrence()) as c:
+            refused: list[BaseException] = []
+
+            await overlap(
+                async_engine,
+                _removing(c.owner, c.task_id, refused),
+                _completing(c.owner, c.task_id),
+            )
+
+            assert refused == []
+            async with async_engine.connect() as check:
+                assert await stored_status(check, c.task_id) == "done"
+                on_list = await SqlTaskRepository(check).find_open_tasks_on_list(
+                    c.list_id, c.owner
+                )
+            assert [task.id for task in on_list] == [c.other_task_id]
+
+    @pytest.mark.asyncio
     async def test_a_removal_during_a_status_edit_waits_and_both_land(
         self, async_engine: AsyncEngine
     ) -> None:
@@ -781,18 +859,14 @@ class TestTheLocksHold:
         not a 404 for a task that still exists."""
         async with committed_rows(async_engine) as c:
             refused: list[BaseException] = []
-            answered: list[Task] = []
 
             await overlap(
                 async_engine,
                 _deleting_list(c.owner, c.list_id),
-                _removing(c.owner, c.task_id, refused, answered),
+                _removing(c.owner, c.task_id, refused),
             )
 
             assert refused == []
-            assert [(task.id, task.task_list_id) for task in answered] == [
-                (c.task_id, None)
-            ]
             assert await _committed_membership(async_engine, c.task_id) == (None, None)
             # The delete's own event for the task it kept; the removal adds none.
             assert await _event_types(async_engine, c.task_id) == [

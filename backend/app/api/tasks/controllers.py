@@ -86,6 +86,8 @@ from app.api.tasks.schemas import (
     TaskIntermediateJournalLinkRequest,
     TaskMoveRequest,
     TaskReadResponse,
+    TaskRemovalMeta,
+    TaskRemovedFromListResponse,
     TaskReorderRequest,
     TaskResource,
     TaskResponse,
@@ -777,7 +779,7 @@ async def remove_task_from_list(
     task_read_service: FromDishka[TaskReadService],
     connection: FromDishka[AsyncConnection],
     user: FromDishka[SessionUser],  # Require authentication
-) -> TaskReadResponse:
+) -> TaskRemovedFromListResponse:
     """Take a task off its list, making it a journal-only task. No body.
 
     Only a task holding **both** a creating journal and a due journal may
@@ -790,6 +792,11 @@ async def remove_task_from_list(
     passed (or been cancelled) is lapsed the moment it leaves. The response is
     the task read model ``GET /api/tasks/{task_id}`` answers, with ``lapsed``
     and ``lapse_reason``, read once the removal has committed.
+
+    **And whether it stopped recurring.** Only a task on a list can recur, so
+    leaving clears the setting, and ``meta.recurrence_cleared`` is true when
+    there was one. A completed task's next copy is another task: it stays where
+    it is and keeps recurring.
 
     Removing a task that is on no list is a no-op — nothing changes and no
     history is written. An action sub-resource, as ``/move`` is: leaving a list
@@ -806,7 +813,7 @@ async def remove_task_from_list(
              ``TASK_LIST_REMOVAL_NEEDS_JOURNALS`` when it lacks a creating or a
              due journal. Nothing is written.
     """
-    await task_service.remove_from_list(
+    cleared = await task_service.remove_from_list(
         user_id=user.id,
         task_id=task_id,
         transaction=connection,
@@ -814,8 +821,9 @@ async def remove_task_from_list(
         changed_by="ui",
     )
     model = await task_read_service.read_model(user.id, task_id)
-    return TaskReadResponse(
-        data=to_task_read_resource(model, get_request_base_url(request))
+    return TaskRemovedFromListResponse(
+        data=to_task_read_resource(model, get_request_base_url(request)),
+        meta=TaskRemovalMeta(recurrence_cleared=cleared is not None),
     )
 
 

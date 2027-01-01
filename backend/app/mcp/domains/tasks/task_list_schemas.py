@@ -59,6 +59,9 @@ class TaskListDeletedResponse(BaseModel):
             "now journal-only and on no list"
         )
     )
+    recurrence_cleared_task_ids: list[int] = Field(
+        description="The kept tasks that were recurring and no longer are"
+    )
 
 
 class TaskListsMCP(BaseModel):

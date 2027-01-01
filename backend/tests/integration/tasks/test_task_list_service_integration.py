@@ -1426,7 +1426,10 @@ class TestDeleteTaskList:
         deletion = await _delete(async_connection, list_id)
 
         assert deletion == TaskListDeletion(
-            task_list_id=list_id, deleted_task_ids=(), kept_task_ids=()
+            task_list_id=list_id,
+            deleted_task_ids=(),
+            kept_task_ids=(),
+            cleared_recurrences={},
         )
         assert not await _list_exists(async_connection, list_id)
         (event,) = await task_list_events(async_connection, task_list_id=list_id)
@@ -1482,6 +1485,49 @@ class TestDeleteTaskList:
             list_event.payload["deleted_task_count"],
             list_event.payload["kept_task_count"],
         ) == (2, 1)
+
+    @pytest.mark.asyncio
+    async def test_a_kept_recurring_task_stops_and_its_open_copy_goes_with_the_list(
+        self, async_connection: AsyncConnection, journal_repository: Any
+    ) -> None:
+        """A copy never has a creating journal, so the delete never keeps one."""
+        list_id = await _seeded_list(async_connection)
+        creating_id = await create_journal(journal_repository, title="Arose")
+        due_id = await create_journal(journal_repository, title="Due", days_offset=7)
+        completed = await create_list_task(
+            async_connection,
+            task_list_id=list_id,
+            creating_journal_id=creating_id,
+            due_journal_id=due_id,
+            recurrence=NoDateRecurrence(),
+        )
+        await _task_service(async_connection).set_status(
+            user_id=USER_ID,
+            task_id=completed,
+            status=TaskStatus.DONE,
+            transaction=async_connection,
+        )
+        repository = SqlTaskRepository(async_connection)
+        [copy] = await repository.find_open_tasks_on_list(list_id, USER_ID)
+        assert copy.id is not None
+        assert copy.recurrence_of_task_id == completed
+
+        deletion = await _delete(async_connection, list_id)
+
+        assert deletion == TaskListDeletion(
+            task_list_id=list_id,
+            deleted_task_ids=(copy.id,),
+            kept_task_ids=(completed,),
+            cleared_recurrences={completed: NoDateRecurrence()},
+        )
+        kept = await repository.find_by_id(completed, USER_ID)
+        assert kept is not None
+        assert (kept.status, kept.recurrence) == (TaskStatus.DONE, None)
+        event = (await task_events(async_connection, task_id=completed))[-1]
+        assert event.payload["changed_fields"] == {
+            "task_list_id": [list_id, None],
+            "recurrence": ["no_date", None],
+        }
 
     @pytest.mark.asyncio
     async def test_a_kept_task_whose_journal_has_passed_reads_as_lapsed(

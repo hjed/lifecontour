@@ -21,7 +21,12 @@ from typing import Any
 import pytest
 from core_shared.models.history import Provenance
 from core_shared.models.journals.event_state import EventState
-from core_shared.models.tasks import TaskIcon, TaskStatus
+from core_shared.models.tasks import (
+    NoDateRecurrence,
+    TaskIcon,
+    TaskRecurrence,
+    TaskStatus,
+)
 from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -5193,6 +5198,7 @@ async def _anchored_list_task(
     *,
     due_offset: int,
     user_id: str = USER_ID,
+    recurrence: TaskRecurrence | None = None,
 ) -> tuple[int, int, int]:
     """A task on a list holding both journals; ``(list, task, due journal)``."""
     creating_id = await create_journal(
@@ -5208,6 +5214,7 @@ async def _anchored_list_task(
         creating_journal_id=creating_id,
         due_journal_id=due_id,
         user_id=user_id,
+        recurrence=recurrence,
     )
     return list_id, task_id, due_id
 
@@ -5269,6 +5276,25 @@ class TestRemoveTaskFromList:
 
         assert payload["lapsed"] is False
         assert payload["task_list_id"] is None
+        assert payload["recurrence_cleared"] is False
+
+    async def test_a_recurring_task_is_answered_as_no_longer_recurring(
+        self,
+        authenticated_lifespan_client: Any,
+        clean_database: AsyncConnection,
+        journal_repository: SqlJournalRepository,
+    ) -> None:
+        _, task_id, _ = await _anchored_list_task(
+            clean_database,
+            journal_repository,
+            due_offset=4,
+            recurrence=NoDateRecurrence(),
+        )
+
+        async with authenticated_lifespan_client() as client:
+            payload = await _remove_task_from_list(client, task_id=task_id)
+
+        assert payload["recurrence_cleared"] is True
 
     async def test_a_journal_only_task_is_answered_unchanged(
         self,

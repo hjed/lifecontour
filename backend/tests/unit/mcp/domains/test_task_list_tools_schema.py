@@ -400,8 +400,13 @@ class TestTheDeleteTool:
             "task_list_id",
             "deleted_task_ids",
             "kept_task_ids",
+            "recurrence_cleared_task_ids",
         }
-        for key in ("deleted_task_ids", "kept_task_ids"):
+        for key in (
+            "deleted_task_ids",
+            "kept_task_ids",
+            "recurrence_cleared_task_ids",
+        ):
             assert schema["properties"][key]["items"]["type"] == "integer", key
 
     async def test_describes_which_tasks_survive_and_the_archived_refusal(
@@ -412,6 +417,7 @@ class TestTheDeleteTool:
 
         assert "both" in description
         assert "journal-only" in description
+        assert "stops recurring" in description
         assert "archived" in description
         assert "unarchive" in description.lower()
 

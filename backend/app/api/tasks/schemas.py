@@ -1103,6 +1103,25 @@ class TaskReadResponse(JsonApiResponse[TaskReadResource]):
     pass
 
 
+class TaskRemovalMeta(BaseModel):
+    """What a removal did that the task it answers with cannot show."""
+
+    recurrence_cleared: bool = Field(
+        ...,
+        description=(
+            "Whether this request cleared the task's recurrence: only a task on "
+            "a list can recur"
+        ),
+    )
+
+
+class TaskRemovedFromListResponse(BaseModel):
+    """Response model for taking a task off its list."""
+
+    data: TaskReadResource = Field(..., description="The task, off every list")
+    meta: TaskRemovalMeta = Field(..., description="What the removal cleared")
+
+
 class JournalTasksResponse(BaseModel):
     """Response model for a journal's tasks.
 

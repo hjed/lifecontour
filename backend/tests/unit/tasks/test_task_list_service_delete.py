@@ -24,6 +24,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from core_shared.models.history import Provenance
 from core_shared.models.tasks import (
+    NoDateRecurrence,
     TaskList,
     TaskListArchivedError,
     TaskListDeletion,
@@ -73,7 +74,10 @@ class _Ports:
         self.task_list_repo.find_by_id_for_share.return_value = stored
         self.task_repo.release_list_tasks.return_value = released or (
             TaskListDeletion(
-                task_list_id=LIST_ID, deleted_task_ids=(), kept_task_ids=()
+                task_list_id=LIST_ID,
+                deleted_task_ids=(),
+                kept_task_ids=(),
+                cleared_recurrences={},
             )
         )
         self.calls.attach_mock(self.task_list_repo, "task_list_repo")
@@ -186,7 +190,10 @@ class TestWhatADeleteAnnounces:
         ports = _Ports(
             stored=_list(),
             released=TaskListDeletion(
-                task_list_id=LIST_ID, deleted_task_ids=(3, 5), kept_task_ids=(4,)
+                task_list_id=LIST_ID,
+                deleted_task_ids=(3, 5),
+                kept_task_ids=(4,),
+                cleared_recurrences={},
             ),
         )
 
@@ -208,9 +215,34 @@ class TestWhatADeleteAnnounces:
         assert {each.event_data["source"] for each in events} == {"mcp"}
         assert {each.event_data["changed_by"] for each in events} == {"mcp"}
 
+    async def test_only_a_kept_task_that_recurred_announces_a_cleared_recurrence(
+        self,
+    ) -> None:
+        ports = _Ports(
+            stored=_list(),
+            released=TaskListDeletion(
+                task_list_id=LIST_ID,
+                deleted_task_ids=(),
+                kept_task_ids=(4, 6),
+                cleared_recurrences={6: NoDateRecurrence()},
+            ),
+        )
+
+        await _delete(ports)
+
+        one_off, recurring, _ = ports.published()
+        assert one_off.event_data["changed_fields"] == {"task_list_id": (LIST_ID, None)}
+        assert recurring.event_data["changed_fields"] == {
+            "task_list_id": (LIST_ID, None),
+            "recurrence": ("no_date", None),
+        }
+
     async def test_it_answers_with_what_was_released(self) -> None:
         released = TaskListDeletion(
-            task_list_id=LIST_ID, deleted_task_ids=(3,), kept_task_ids=(4, 6)
+            task_list_id=LIST_ID,
+            deleted_task_ids=(3,),
+            kept_task_ids=(4, 6),
+            cleared_recurrences={},
         )
         ports = _Ports(stored=_list(), released=released)
 

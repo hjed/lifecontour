@@ -885,7 +885,7 @@ refused row.
 | `add_to_list` | Puts a task at the **bottom** of a list (a journal-only task joining, a move from another list, or rejoining its own): one past the owner's highest position on it, closed tasks included, so a reopened task keeps its slot. Keeps the journals, due date, status, flag and icon. |
 | `move_within_list` | Moves an open task to just after another open task on its list, or to the top (`after_task_id=None`). The pure rule `core_shared.models.tasks.reorder_open_tasks` hands the open tasks' **existing** positions out again in the new order, so no new value appears and closed tasks keep theirs; only changed rows are written. **Not an edit**: no event, no `updated_at` change. |
 | `arrange_open_tasks` | Moves a **block** of open tasks, in the order given, to the top of their list, directly after one open task or directly before one (ITER21-001 Phase 25, the MCP reorder). The named tasks leave their places and the other open tasks keep their relative order; the pure rule `core_shared.models.tasks.arrange_open_tasks` shares `reorder_open_tasks`'s slot assignment, so the same guarantees hold. **Not an edit.** |
-| `remove_from_list` | Clears `task_list_id`, `position` and `due_date` in one statement. A task without both journals is refused by `ck_tasks_journal_only_has_both_anchors`. |
+| `remove_from_list` | Clears `task_list_id`, `position`, `due_date` and the recurrence columns in one statement. A task without both journals is refused by `ck_tasks_journal_only_has_both_anchors`. |
 | `find_open_tasks_on_list` | Not-done tasks in `(position, id)` order, unpaged. |
 | `find_closed_tasks_on_list` | Done and cancelled tasks, `closed_at DESC, id DESC`, as a `TaskPage` (`limit`/`offset` and a total from a separate `COUNT`, so a page past the end still reports it). |
 | `count_open_tasks_by_list` | Open-task counts for a set of lists in one statement; a list with none is absent. |
@@ -940,7 +940,8 @@ owner-checked; reads check it with an `EXISTS` on `task_lists`.
     `FOR SHARE` — keeping out joins and creates, which
     lock it exclusively — then every task on it `FOR NO KEY UPDATE ... ORDER BY id`
     (`TaskRepository.release_list_tasks`), deletes those without both journals and clears
-    `task_list_id`, `position` and `due_date` on the rest in one `UPDATE`, and only then locks the
+    `task_list_id`, `position`, `due_date` and the recurrence columns on the rest in one `UPDATE`,
+    and only then locks the
     list `FOR UPDATE NOWAIT` to delete its row (the FK is `RESTRICT`, so the tasks must go
     first). Another holder of the list at that point may be queued behind one of the delete's
     tasks, so waiting could deadlock; `NOWAIT` refuses any holder with `TaskListBusyError` (409
@@ -989,7 +990,8 @@ month and year steps need the domain's
 | `ck_tasks_recurrence_of_not_self` | `recurrence_of_task_id <> id` | |
 
 - **Row-level, like 0146's.** A write that takes a task off its list must clear its recurrence in
-  the same statement, or `ck_tasks_recurrence_only_on_list` refuses it.
+  the same statement, or `ck_tasks_recurrence_only_on_list` refuses it. The two that do,
+  `remove_from_list` and `release_list_tasks`, share one `SET` fragment (`_LEAVE_LIST`).
 - **`recurrence_of_task_id` is neither unique nor list-only.** An original that kept its copy
   can be set recurring again and make a second one; and a copy never has a creating journal, so it
   can never become journal-only.
