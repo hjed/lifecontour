@@ -13,12 +13,17 @@ from core_shared.models.history import Provenance
 from core_shared.models.journals import EventState
 from core_shared.models.tasks import SeriesRecurrence, TaskStatus
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from app.core.journal.adapters.sql.journal_series_repository import (
+    SqlJournalSeriesRepository,
+)
 from app.core.journal.models.series_merge import SeriesMergePair, SeriesMergePolicies
 from app.core.journal.services.journal_merge_service import journal_merge_service_on
+from app.core.tasks.services.task_event_cancellation_service import EventWatch
 from app.core.tasks.services.task_service import TaskService
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
+from tests.integration.concurrency_helpers import overlap
 from tests.integration.series_merge_seeding import add_to_series, seed_member
 from tests.integration.tasks.task_seeding import (
     USER_ID,
@@ -33,11 +38,15 @@ from tests.integration.tasks.weekly_series_seeding import (
     WEEKS,
     Row,
     Weekly,
+    committed_weekly,
     routine,
     seed_weekly,
     set_event_state,
 )
-from tests.journal_service_factory import build_journal_series_merge_service
+from tests.journal_service_factory import (
+    build_journal_series_merge_service,
+    build_journal_series_service,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -150,6 +159,23 @@ class TestTwoJournalsMerge:
         assert await routine(async_connection, weekly) == [
             Row(CANCELLED, 0, True),
             Row(OPEN, 1, True),
+        ]
+
+    async def test_between_two_cancelled_events_the_copy_moves_past_the_later(
+        self, async_connection: AsyncConnection, weekly: Weekly
+    ) -> None:
+        await _cancel(async_connection, weekly, 0)
+        await _cancel(async_connection, weekly, 2)
+
+        await _merge_journals(
+            async_connection,
+            target_id=weekly.journals[2],
+            source_id=weekly.journals[0],
+        )
+
+        assert await routine(async_connection, weekly) == [
+            Row(CANCELLED, 2, True),
+            Row(OPEN, 3, True),
         ]
 
     async def test_two_live_events_change_no_task(
@@ -323,6 +349,41 @@ class TestTwoSeriesMerge:
 
         assert _recurring_open(await series.rows()) == [Row(OPEN, 0, True)]
 
+    async def test_a_restored_task_whose_copy_was_reworded_replaces_nothing(
+        self, async_connection: AsyncConnection, service: TaskService
+    ) -> None:
+        """Its routine is other work by now, so the task moving in still recurs."""
+        series = await _two_series(async_connection, both_have_task=True)
+        await _cancel(async_connection, series.new, 0)
+        watch = await cancellation_service_on(async_connection).watch(
+            [series.new.journals[0]],
+            user_id=USER_ID,
+            transaction=async_connection,
+            source=Provenance.UI,
+            changed_by="ui",
+        )
+        await set_event_state(
+            async_connection, series.new.journals[0], EventState.CONFIRMED
+        )
+        await watch.settle()
+        copy_id = await async_connection.scalar(
+            text("SELECT id FROM tasks WHERE recurrence_of_task_id = :id"),
+            {"id": series.new.task_id},
+        )
+        await service.update_task(
+            user_id=USER_ID,
+            task_id=copy_id,
+            text="something else",
+            transaction=async_connection,
+        )
+
+        await series.merge(0, 1, 2, 3)
+
+        assert _recurring_open(await series.rows()) == [
+            Row(OPEN, 0, True),
+            Row(OPEN, 1, True),
+        ]
+
     async def test_a_removed_copy_is_not_made_again(
         self, async_connection: AsyncConnection
     ) -> None:
@@ -350,3 +411,82 @@ class TestTwoSeriesMerge:
         )
 
         assert await series.rows() == merged
+
+
+class TestAJournalMergeOverlapsAnotherWrite:
+    """It waits for the series holding nothing the other write still needs."""
+
+    async def test_deleting_the_series(self, async_engine: AsyncEngine) -> None:
+        async with committed_weekly(async_engine) as (owner, weekly):
+
+            async def hold(conn: AsyncConnection) -> None:
+                await SqlJournalSeriesRepository(conn).lock_series(
+                    [weekly.series_id], owner
+                )
+
+            async def merge(conn: AsyncConnection) -> None:
+                await _merge_journals(
+                    conn, target_id=weekly.journals[1], source_id=weekly.journals[0]
+                )
+
+            async def delete(conn: AsyncConnection) -> None:
+                await build_journal_series_service(conn).delete_series(
+                    weekly.series_id, owner, conn
+                )
+
+            await overlap(async_engine, hold, merge, then=delete)
+
+            async with async_engine.connect() as check:
+                assert await routine(check, weekly) == [Row(OPEN, 1, False)]
+
+    async def test_cancelling_an_event_whose_next_week_has_the_lower_id(
+        self, async_engine: AsyncEngine
+    ) -> None:
+        async with committed_weekly(async_engine) as (owner, weekly):
+            async with async_engine.begin() as setup:
+                earlier = await seed_member(
+                    setup,
+                    weekly.series_id,
+                    title="Weekly review",
+                    start=FIRST_WEEK - timedelta(weeks=1),
+                    user_id=owner,
+                )
+                await setup.execute(
+                    text("UPDATE tasks SET due_journal_id = :due WHERE id = :id"),
+                    {"due": earlier, "id": weekly.task_id},
+                )
+                await set_event_state(
+                    setup, weekly.journals[0], EventState.CONFIRMED, user_id=owner
+                )
+            weekly.journals.append(earlier)
+            watches: list[EventWatch] = []
+
+            async def hold(conn: AsyncConnection) -> None:
+                watches.append(
+                    await cancellation_service_on(conn).watch(
+                        [earlier],
+                        user_id=owner,
+                        transaction=conn,
+                        source=Provenance.UI,
+                        changed_by="ui",
+                    )
+                )
+
+            async def cancel(conn: AsyncConnection) -> None:
+                await set_event_state(
+                    conn, earlier, EventState.CANCELLED, user_id=owner
+                )
+                await watches[0].settle()
+
+            async def merge(conn: AsyncConnection) -> None:
+                await _merge_journals(
+                    conn, target_id=weekly.journals[0], source_id=earlier
+                )
+
+            await overlap(async_engine, hold, merge, then=cancel)
+
+            async with async_engine.connect() as check:
+                assert await routine(check, weekly) == [
+                    Row(CANCELLED, 0, False),
+                    Row(OPEN, 0, True),
+                ]

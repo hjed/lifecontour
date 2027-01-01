@@ -385,16 +385,20 @@ class EventWatch:
             await self._settle(self.live_before - live)
 
     async def settle_merge(self, survivor_id: int) -> None:
-        """Settle after the watched events became one, if any of them changed state."""
+        """Settle after the watched events became one, unless all stayed live.
+
+        Two cancelled ones settle too: a task moving to the other's day may leave
+        its copy before it.
+        """
         if not self.series_ids:
             return
         live = await self.cancellation.waiting_repo.find_live_journals(
             [survivor_id], self.user_id
         )
-        if live and self.live_before != set(self.journal_ids):
-            await self._settle(())
-        elif not live and self.live_before:
-            await self._settle([survivor_id])
+        if live and self.live_before == set(self.journal_ids):
+            return
+        newly_cancelled = [survivor_id] if self.live_before and not live else []
+        await self._settle(newly_cancelled)
 
     async def _settle(self, cancelled_journal_ids: Collection[int]) -> None:
         await self.cancellation.settle(
