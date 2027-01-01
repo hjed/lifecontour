@@ -335,8 +335,10 @@ async def set_task_status(
     series' next journal; if there is none, no copy is made and
     stopped_series_name in the answer names the series, so tell the user the task
     will not come back. Cancelling a recurring task ends its recurrence. To skip
-    one occurrence, cancel its event instead: that cancels the task due in it and
-    leaves the next copy in the following journal. Setting a task that its event
+    one occurrence of a task that recurs in a journal series, cancel its event in
+    that series instead: that cancels the task due in it and leaves the next copy
+    in the following journal. No other recurring task is skipped that way.
+    Setting a task that its event
     cancelled back to not done or done leaves the routine with that copy, or
     with the task itself when there is no copy or the copy's event was cancelled
     too.
