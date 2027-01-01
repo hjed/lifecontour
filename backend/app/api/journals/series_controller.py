@@ -18,6 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.api.common.schemas import JsonApiLinks, get_request_base_url
 from app.api.journals.schemas import (
     JournalSeriesCreateRequest,
+    JournalSeriesListItemAttributes,
+    JournalSeriesListItemResource,
     JournalSeriesListResponse,
     JournalSeriesMergePlanAttributes,
     JournalSeriesMergePlanResource,
@@ -31,7 +33,7 @@ from app.api.journals.schemas import (
     SeriesMergeDay,
     SeriesMergeJournalSummary,
 )
-from app.core.journal.models.journal_series import JournalSeries
+from app.core.journal.models.journal_series import JournalSeries, ListedSeries
 from app.core.journal.models.repositories import JournalRepository
 from app.core.journal.models.series_merge import SeriesMergePair, SeriesMergePolicies
 from app.core.journal.services.journal_series_merge_service import (
@@ -68,6 +70,17 @@ def _to_resource(
         links=JsonApiLinks(self=f"{base_url}/api/journals/series/{series.id}")
         if series.id
         else None,
+    )
+
+
+def _to_list_item(listed: ListedSeries, base_url: str) -> JournalSeriesListItemResource:
+    resource = _to_resource(listed.series, base_url)
+    return JournalSeriesListItemResource(
+        id=resource.id,
+        attributes=JournalSeriesListItemAttributes(
+            **resource.attributes, is_active=listed.is_active
+        ),
+        links=resource.links,
     )
 
 
@@ -115,11 +128,15 @@ async def list_journal_series(
     series_service: FromDishka[JournalSeriesService],
     user: FromDishka[SessionUser],
 ) -> JournalSeriesListResponse:
-    """List all journal series for the current user, ordered by name."""
+    """List all journal series for the current user, ordered by name.
+
+    Each says whether it is active: it has a journal today or later, in the
+    user's timezone, that is not a cancelled event.
+    """
     base_url = get_request_base_url(request)
     all_series = await series_service.list_series(user.id)
     return JournalSeriesListResponse(
-        data=[_to_resource(series, base_url) for series in all_series]
+        data=[_to_list_item(listed, base_url) for listed in all_series]
     )
 
 

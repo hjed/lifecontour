@@ -1471,6 +1471,17 @@ class JournalSeriesRepository(ABC):
         pass
 
     @abstractmethod
+    async def find_active_ids(
+        self, user_id: str, *, today_start: datetime
+    ) -> set[UUID]:
+        """The user's series that have a journal today or later.
+
+        ``today_start`` is the user's local midnight. A journal counts until the
+        day it *ends* is over, and a cancelled event never counts.
+        """
+        pass
+
+    @abstractmethod
     async def save(self, series: JournalSeries) -> JournalSeries:
         """Save a series (insert when id is None, update otherwise)."""
         pass

@@ -1,6 +1,6 @@
 """Integration tests for MCP journal series tools."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -36,7 +36,10 @@ async def _call_tool(
 
 
 async def _seed_journal(
-    connection: AsyncConnection, title: str = "Series member"
+    connection: AsyncConnection,
+    title: str = "Series member",
+    *,
+    start: datetime = datetime(2026, 8, 1, 9, 0, tzinfo=UTC),
 ) -> int:
     journal = await SqlJournalRepository(connection).save(
         Journal(
@@ -44,8 +47,8 @@ async def _seed_journal(
             title=title,
             content="",
             event_date_range=EventDateRange(
-                start=datetime(2026, 8, 1, 9, 0, tzinfo=UTC),
-                end=datetime(2026, 8, 1, 10, 0, tzinfo=UTC),
+                start=start,
+                end=start + timedelta(hours=1),
             ),
         )
     )
@@ -99,6 +102,26 @@ class TestJournalSeriesToolsIntegration:
             assert "error" not in payload
             names = [s["name"] for s in payload["series"]]
             assert names == ["Alpha series", "Zebra series"]
+
+    @pytest.mark.asyncio
+    async def test_list_series_says_which_are_active(
+        self, authenticated_lifespan_client, clean_database: AsyncConnection
+    ) -> None:
+        for name, days_from_now in (("Over", -30), ("Running", 30)):
+            series_id = await _seed_series(clean_database, name=name)
+            journal_id = await _seed_journal(
+                clean_database,
+                start=datetime.now(UTC) + timedelta(days=days_from_now),
+            )
+            await SqlJournalSeriesRepository(clean_database).add_member(
+                UUID(series_id), journal_id
+            )
+
+        async with authenticated_lifespan_client() as client:
+            payload = await _call_tool(client, "list_series", {})
+
+        activity = {s["name"]: s["is_active"] for s in payload["series"]}
+        assert activity == {"Over": False, "Running": True}
 
     @pytest.mark.asyncio
     async def test_get_series_returns_members(

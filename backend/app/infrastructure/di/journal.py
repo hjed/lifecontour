@@ -734,9 +734,14 @@ class JournalProvider(Provider):
         self,
         series_repo: JournalSeriesRepository,
         journal_repo: JournalRepository,
+        date_resolver: JournalDateResolver,
     ) -> JournalSeriesService:
         """Provide a JournalSeriesService instance."""
-        return JournalSeriesService(series_repo=series_repo, journal_repo=journal_repo)
+        return JournalSeriesService(
+            series_repo=series_repo,
+            journal_repo=journal_repo,
+            date_resolver=date_resolver,
+        )
 
     @provide(scope=Scope.REQUEST)
     def journal_series_merge_service(

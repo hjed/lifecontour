@@ -4,6 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import cast
 from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
 
 import pytest
 from core_shared.models.journals import (
@@ -15,7 +16,8 @@ from core_shared.models.journals import (
 )
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core.journal.models.journal_series import JournalSeries
+from app.core.journal.models.journal_series import JournalSeries, ListedSeries
+from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.journal.services.journal_series_service import JournalSeriesService
 
 USER_ID = "user-1"
@@ -65,8 +67,21 @@ def journal_repo() -> AsyncMock:
 
 
 @pytest.fixture
-def service(series_repo: AsyncMock, journal_repo: AsyncMock) -> JournalSeriesService:
-    return JournalSeriesService(series_repo=series_repo, journal_repo=journal_repo)
+def user_settings_repo() -> AsyncMock:
+    repo = AsyncMock()
+    repo.get_timezone.return_value = "Australia/Sydney"
+    return repo
+
+
+@pytest.fixture
+def service(
+    series_repo: AsyncMock, journal_repo: AsyncMock, user_settings_repo: AsyncMock
+) -> JournalSeriesService:
+    return JournalSeriesService(
+        series_repo=series_repo,
+        journal_repo=journal_repo,
+        date_resolver=JournalDateResolver(user_settings_repo=user_settings_repo),
+    )
 
 
 class TestJournalSeriesEntity:
@@ -83,6 +98,35 @@ class TestJournalSeriesEntity:
         synced = _make_series(calendar_id=uuid.uuid4(), recurring_event_id="master123")
         assert manual.auto_created is False
         assert synced.auto_created is True
+
+
+class TestListSeries:
+    async def test_marks_each_series_active_or_not_in_the_repository_order(
+        self, service: JournalSeriesService, series_repo: AsyncMock
+    ) -> None:
+        over, running = _make_series(name="Over"), _make_series(name="Running")
+        series_repo.find_all.return_value = [over, running]
+        series_repo.find_active_ids.return_value = {_series_uuid(running)}
+
+        listed = await service.list_series(USER_ID)
+
+        assert listed == [
+            ListedSeries(series=over, is_active=False),
+            ListedSeries(series=running, is_active=True),
+        ]
+
+    async def test_activity_is_judged_from_the_users_local_midnight(
+        self, service: JournalSeriesService, series_repo: AsyncMock
+    ) -> None:
+        series_repo.find_all.return_value = []
+        late_on_the_17th_in_utc = datetime(2026, 8, 17, 20, 0, tzinfo=UTC)
+
+        await service.list_series(USER_ID, now=late_on_the_17th_in_utc)
+
+        series_repo.find_active_ids.assert_awaited_once_with(
+            USER_ID,
+            today_start=datetime(2026, 8, 18, tzinfo=ZoneInfo("Australia/Sydney")),
+        )
 
 
 class TestCreateSeries:

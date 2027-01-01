@@ -1181,10 +1181,18 @@ class JournalSeriesDetailMCPResponse(JournalSeriesMCPResponse):
     member_journals: list[SeriesMemberJournalMCP]
 
 
+class JournalSeriesListItemMCP(JournalSeriesMCPResponse):
+    """A series in the series list."""
+
+    is_active: bool = Field(
+        description="Has a journal today or later that is not a cancelled event"
+    )
+
+
 class JournalSeriesListMCPResponse(BaseModel):
     """Every series the user has."""
 
-    series: list[JournalSeriesMCPResponse]
+    series: list[JournalSeriesListItemMCP]
 
 
 class SeriesDeletedMCPResponse(BaseModel):

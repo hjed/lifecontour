@@ -31,8 +31,15 @@ _FIND_AND_HOLD = text(
     """
 )
 
+_CANDIDATE_NOT_CANCELLED = """
+    NOT EXISTS (
+        SELECT 1 FROM journal_calendar_info info
+        WHERE info.journal_id = candidate.id AND info.event_state = :cancelled
+    )
+"""
+
 _FIND_NEXT_JOURNAL = text(
-    """
+    f"""
     WITH members AS (
         SELECT j.id, j.event_date_range_start AS starts_at
         FROM journal_series_members m
@@ -49,12 +56,22 @@ _FIND_NEXT_JOURNAL = text(
             WHEN due.id IS NULL THEN candidate.starts_at >= :tomorrow
             ELSE (candidate.starts_at, candidate.id) > (due.starts_at, due.id)
           END
-      AND NOT EXISTS (
-          SELECT 1 FROM journal_calendar_info info
-          WHERE info.journal_id = candidate.id AND info.event_state = :cancelled
-      )
+      AND {_CANDIDATE_NOT_CANCELLED}
     ORDER BY candidate.starts_at, candidate.id
     LIMIT 1
+    """
+).bindparams(cancelled=EventState.CANCELLED.value)
+
+_FIND_ACTIVE_IDS = text(
+    f"""
+    SELECT DISTINCT s.id
+    FROM journal_series s
+    JOIN journal_series_members m ON m.series_id = s.id
+    JOIN journals candidate ON candidate.id = m.journal_id
+    WHERE s.user_id = :user_id
+      AND candidate.user_id = :user_id
+      AND candidate.event_date_range_end >= :today_start
+      AND {_CANDIDATE_NOT_CANCELLED}
     """
 ).bindparams(cancelled=EventState.CANCELLED.value)
 
@@ -137,6 +154,15 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
         )
         result = await self.conn.execute(query, {"user_id": user_id})
         return [_row_to_series(row) for row in result.fetchall()]
+
+    async def find_active_ids(
+        self, user_id: str, *, today_start: datetime
+    ) -> set[UUID]:
+        """The user's series with a non-cancelled journal today or later."""
+        result = await self.conn.execute(
+            _FIND_ACTIVE_IDS, {"user_id": user_id, "today_start": today_start}
+        )
+        return set(result.scalars())
 
     async def save(self, series: JournalSeries) -> JournalSeries:
         """Save a series (insert when id is None, update otherwise)."""
