@@ -115,6 +115,29 @@ describe('OutdoorLogbookStats', () => {
     expect(screen.queryByTestId('logbook-stats-ready')).not.toBeInTheDocument();
   });
 
+  it('labels every tile but shows no number while loading', () => {
+    mockUseOutdoorDashboard.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      error: null,
+    });
+
+    render(<OutdoorLogbookStats />);
+
+    const row = screen.getByTestId('logbook-stats-loading');
+    expect(row).toHaveAttribute('aria-busy', 'true');
+    const loading = within(row);
+    for (const label of [
+      'Incomplete activities',
+      'Upcoming',
+      'Templates done',
+      'Activities logged',
+    ]) {
+      expect(loading.getByText(label)).toBeInTheDocument();
+    }
+    expect(loading.queryByTestId('stat-value')).not.toBeInTheDocument();
+  });
+
   it('renders zeroes rather than an error banner when a source fails', () => {
     // The widgets below already report the failure; a second banner here
     // would just duplicate it.

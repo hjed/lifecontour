@@ -190,6 +190,7 @@ depends on are therefore asserted in
 
 - Use shadcn/ui `Skeleton` component for loading states
 - Match skeleton dimensions to actual content layout
+- When a tile's layout is known before its data, render the real layout and use a skeleton only for the unknown value, so nothing below it moves when the data arrives
 - Provide skeletons for all major content areas
 - Use consistent spacing and proportions
 - Implement smooth transitions between loading and loaded states
