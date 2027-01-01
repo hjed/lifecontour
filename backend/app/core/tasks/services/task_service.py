@@ -854,7 +854,12 @@ class TaskService:
             # ``"done"``, so the comment that used to stand here was wrong.
             changed_fields["status"] = (task.status.value, status.value)
             if updated.recurrence is not None and await self._ends_recurrence(
-                task, status, user_id
+                task,
+                status,
+                user_id,
+                source=source,
+                changed_by=changed_by,
+                transaction=transaction,
             ):
                 changed_fields["recurrence"] = (
                     recurrence_event_value(updated.recurrence),
@@ -954,15 +959,27 @@ class TaskService:
         return saved
 
     async def _ends_recurrence(
-        self, task: Task, status: TaskStatus, user_id: str
+        self,
+        task: Task,
+        status: TaskStatus,
+        user_id: str,
+        *,
+        source: Provenance,
+        changed_by: str,
+        transaction: AsyncConnection,
     ) -> bool:
         """Whether moving a recurring task to ``status`` makes it a one-off.
 
         Cancelling does. So does undoing a completion whose copy still exists:
-        the copy carries the routine on, and two tasks must not both recur.
+        the copy carries the routine on, and two tasks must not both recur. A
+        task cancelled with its event gives way to its copy on the same ground.
         """
         if status is TaskStatus.CANCELLED:
             return True
+        if task.is_waiting:
+            return not await self.recurring_copier.take_back_routine(
+                task, source=source, changed_by=changed_by, transaction=transaction
+            )
         if (task.status, status) != (TaskStatus.DONE, TaskStatus.NOT_DONE):
             return False
         assert task.id is not None  # read from its row
@@ -1504,6 +1521,13 @@ class TaskService:
             TaskListArchivedError: When the task is on an archived list. The
                 statement has run by then; raising is what undoes it.
         """
+        await self.recurring_copier.forget_copy(
+            task_id,
+            user_id,
+            source=source,
+            changed_by=changed_by,
+            transaction=transaction,
+        )
         task_list_id = await self.task_repo.delete(task_id, user_id)
         await self._hold_list_writable(task_list_id, task_id, user_id)
 
@@ -2706,7 +2730,8 @@ class TaskService:
         A date or journal being **set** is judged — the journal must be one of
         ``journals`` (locked, and so the user's) and future-dated, the date today
         or later. One the task already has is not re-judged, so a lapsed or
-        overdue task stays editable, and a clear reads no clock.
+        overdue task stays editable, and a clear reads no clock. Re-dating a
+        task that waits for its event ends the wait, and its recurrence.
 
         Returns the task with the change applied, and the due journal it left —
         retained by the caller as an intermediate journal — or ``None`` when it
@@ -2742,6 +2767,13 @@ class TaskService:
             )
             if new_date is not None:
                 await self._require_due_date_allowed(user_id, new_date, now)
+
+        if updated.is_waiting:
+            changed_fields["recurrence"] = (
+                recurrence_event_value(updated.recurrence),
+                None,
+            )
+            updated = replace(updated, recurrence=None)
 
         left = task.due_journal_id if new_journal != task.due_journal_id else None
         return updated, left
