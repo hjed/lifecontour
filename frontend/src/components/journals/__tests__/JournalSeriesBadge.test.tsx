@@ -7,73 +7,24 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { JournalSeriesBadge } from '../JournalSeriesBadge';
-import type { JournalSeries, JournalSeriesRef } from '@/types/journals';
+import type { JournalSeriesRef } from '@/types/journals';
 
-// Mock Popover component
-jest.mock('@/components/ui/popover', () => ({
-  Popover: ({ children }: { children?: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  PopoverTrigger: ({ children }: { children?: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  PopoverContent: ({ children }: { children?: React.ReactNode }) => (
-    <div data-testid='popover-content'>{children}</div>
-  ),
-}));
-
-// Mock Select component
-jest.mock('@/components/ui/select', () => ({
-  Select: ({
-    children,
-    onValueChange,
-  }: {
-    children?: React.ReactNode;
-    onValueChange?: (value: string) => void;
-  }) => (
-    <div data-testid='select'>
-      <button
-        type='button'
-        data-testid='select-first-option'
-        onClick={() => onValueChange?.('series-3')}
-      >
-        pick first
-      </button>
-      {children}
-    </div>
-  ),
-  SelectTrigger: ({
-    children,
-    id,
-  }: {
-    children?: React.ReactNode;
-    id?: string;
-  }) => (
-    <div id={id} data-testid='select-trigger'>
-      {children}
-    </div>
-  ),
-  SelectValue: ({ placeholder }: { placeholder?: string }) => (
-    <span>{placeholder}</span>
-  ),
-  SelectContent: ({ children }: { children?: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  SelectItem: ({ children }: { children?: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
+jest.mock('@/lib/api/journals', () => ({
+  useJournalSeries: () => ({
+    data: {
+      data: [
+        { id: 'series-1', name: 'Physio appointments', is_active: true },
+        { id: 'series-3', name: 'Book club', is_active: false },
+      ],
+    },
+    isError: false,
+  }),
 }));
 
 describe('JournalSeriesBadge', () => {
   const mockSeries: JournalSeriesRef[] = [
     { id: 'series-1', name: 'Physio appointments' },
     { id: 'series-2', name: 'Weekly standup' },
-  ];
-
-  const mockAvailableSeries: JournalSeries[] = [
-    { id: 'series-1', name: 'Physio appointments' },
-    { id: 'series-2', name: 'Weekly standup' },
-    { id: 'series-3', name: 'Book club' },
   ];
 
   const mockOnSeriesAdd = jest.fn();
@@ -111,54 +62,57 @@ describe('JournalSeriesBadge', () => {
   });
 
   describe('Add to Series', () => {
-    it('renders add button when onSeriesAdd is provided', () => {
-      render(
-        <JournalSeriesBadge
-          series={mockSeries}
-          onSeriesAdd={mockOnSeriesAdd}
-          availableSeries={mockAvailableSeries}
-        />
-      );
-
-      expect(screen.getByText('Add to Series')).toBeInTheDocument();
-    });
-
-    it('does not render add button when onSeriesAdd is not provided', () => {
-      render(<JournalSeriesBadge series={mockSeries} />);
-
-      expect(screen.queryByText('Add to Series')).not.toBeInTheDocument();
-    });
-
-    it('adds the selected existing series', async () => {
+    async function openPicker(
+      props: Partial<React.ComponentProps<typeof JournalSeriesBadge>> = {}
+    ) {
       const user = userEvent.setup();
       render(
         <JournalSeriesBadge
           series={mockSeries}
           onSeriesAdd={mockOnSeriesAdd}
-          availableSeries={mockAvailableSeries}
+          {...props}
         />
       );
+      await user.click(screen.getByTestId('series-picker-trigger'));
+      const search = await screen.findByRole('combobox', {
+        name: 'Add to series',
+      });
+      return { user, search };
+    }
 
-      await user.click(screen.getByTestId('select-first-option'));
-      await user.click(screen.getByRole('button', { name: 'Add' }));
+    it('does not offer to add when onSeriesAdd is not provided', () => {
+      render(<JournalSeriesBadge series={mockSeries} />);
+
+      expect(
+        screen.queryByTestId('series-picker-trigger')
+      ).not.toBeInTheDocument();
+    });
+
+    it('adds the chosen series', async () => {
+      const { user } = await openPicker();
+
+      await user.click(screen.getByRole('option', { name: /Book club/ }));
 
       expect(mockOnSeriesAdd).toHaveBeenCalledWith('series-3');
     });
 
-    it('creates a new series from the popover input', async () => {
-      const user = userEvent.setup();
-      render(
-        <JournalSeriesBadge
-          series={mockSeries}
-          onSeriesAdd={mockOnSeriesAdd}
-          onSeriesCreate={mockOnSeriesCreate}
-          availableSeries={mockAvailableSeries}
-        />
-      );
+    it('does not offer a series the journal is already in', async () => {
+      const { user, search } = await openPicker({
+        onSeriesCreate: mockOnSeriesCreate,
+      });
+      expect(
+        screen.queryByRole('option', { name: /Physio/ })
+      ).not.toBeInTheDocument();
 
-      const input = screen.getByPlaceholderText('New series name');
-      await user.type(input, 'Dentist visits');
-      await user.click(screen.getByRole('button', { name: 'Create & Add' }));
+      await user.type(search, 'Physio appointments');
+
+      expect(screen.getByText('Already in this series')).toBeInTheDocument();
+    });
+
+    it('creates a series from the typed name', async () => {
+      const { user } = await openPicker({ onSeriesCreate: mockOnSeriesCreate });
+
+      await user.keyboard('Dentist visits{Enter}');
 
       expect(mockOnSeriesCreate).toHaveBeenCalledWith('Dentist visits');
     });

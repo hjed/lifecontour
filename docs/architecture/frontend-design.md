@@ -279,7 +279,7 @@ Below the desktop breakpoint a section's tag tree is reached from its own page r
 `SeriesPicker` (`components/journals/SeriesPicker.tsx`) chooses one of the user's journal series, in the same `ResponsivePicker` shell.
 
 - **Active series come first.** They are listed under "Active" and then "Inactive", by name within each, and every row has an icon and the word. `is_active` comes from the API; see *Series* in the [journal specification](../journal-system-specification.md#series).
-- **The whole list loads when the picker opens, and is filtered in the browser.** Every typed word must appear in the name, ignoring case. The filter is our own because cmdk's re-sorts groups by score, which could put Inactive above Active.
+- **The whole list loads when the picker opens, and is filtered in the browser.** It is read again on every open (`staleTime: 0`), because any change to a journal's dates, state or membership can change which series are active. Every typed word must appear in the name, ignoring case. The filter is our own because cmdk's re-sorts groups by score, which could put Inactive above Active.
 - **Creating is a row in the list.** With `onCreate`, a typed name that no series has is offered last as **Create “name”**. It waits for the list, since a duplicate could not be recognised before then. A name that belongs to an excluded series shows the caller's `excludedMessage` instead.
 
 ### Journals Toolbar on Phones
