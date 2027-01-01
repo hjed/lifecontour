@@ -25,7 +25,7 @@ both inherit them.
 
 import datetime
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -1154,6 +1154,82 @@ class TaskRecurrenceRepository(ABC):
         Returns:
             The tasks deleted, in id order.
         """
+
+
+@dataclass(frozen=True)
+class RoutinePlace:
+    """A series, and the journal in it that a recurring task is due in."""
+
+    series_id: UUID
+    due_journal_id: int | None
+
+
+@dataclass(frozen=True)
+class RoutineCopy:
+    """The copy that carries a closed task's routine on."""
+
+    task_id: int
+    placed_by_hand: bool
+    has_copy: bool
+
+
+class WaitingTaskRepository(ABC):
+    """The tasks an event's cancellation reaches, and the copies they leave.
+
+    A task cancelled with its event is *waiting* while it keeps its series
+    recurrence. Its copy is the task that names it in ``recurrence_of_task_id``
+    and was created no earlier than it closed. Every method is owner-scoped.
+    """
+
+    @abstractmethod
+    async def find_series_of_journals(
+        self, journal_ids: Collection[int], user_id: str
+    ) -> set[UUID]:
+        """The series these journals are in, or that a task due in one recurs in."""
+
+    @abstractmethod
+    async def find_places(
+        self,
+        series_ids: Collection[UUID],
+        user_id: str,
+        *,
+        cancelled_journal_ids: Collection[int],
+    ) -> list[RoutinePlace]:
+        """Where the tasks :meth:`lock_affected` would answer are due. No lock."""
+
+    @abstractmethod
+    async def lock_affected(
+        self,
+        series_ids: Collection[UUID],
+        user_id: str,
+        *,
+        cancelled_journal_ids: Collection[int],
+    ) -> list[int]:
+        """Lock the series' waiting tasks, and the open ones due in these journals.
+
+        In id order, so an original comes before its copies. Tasks on archived
+        lists are left out, and so is a copy that a waiting original places.
+        """
+
+    @abstractmethod
+    async def is_placed_copy(self, task_id: int, user_id: str) -> bool:
+        """Whether a waiting original decides where this task is due.
+
+        Not once the user has re-dated it: that leaves an intermediate link,
+        and the task then waits for its own event.
+        """
+
+    @abstractmethod
+    async def find_copy(self, original_id: int, user_id: str) -> RoutineCopy | None:
+        """The copy made since this closed task last closed, if it still exists."""
+
+    @abstractmethod
+    async def is_live(self, journal_id: int, user_id: str) -> bool:
+        """Whether the journal exists and is not a cancelled event."""
+
+    @abstractmethod
+    async def is_member(self, place: RoutinePlace, user_id: str) -> bool:
+        """Whether the place's journal is in its series."""
 
 
 class TaskListRepository(ABC):

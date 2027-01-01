@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -1441,6 +1441,18 @@ class JournalSeriesRepository(ABC):
         The hold conflicts with a series delete or merge, but not with adding a
         member. A journal merge adds members while it holds the journals, so a
         caller may hold a series first and then lock journals.
+        """
+        pass
+
+    @abstractmethod
+    async def lock_for_settling(
+        self, series_ids: Collection[UUID], user_id: str
+    ) -> None:
+        """Queue behind any other write settling these series' waiting tasks.
+
+        Two at once would each miss the journal the other was cancelling or
+        adding. Unlike a delete or merge it lets completions, and journals
+        joining, go on.
         """
         pass
 

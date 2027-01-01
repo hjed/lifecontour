@@ -509,6 +509,30 @@ class TestRecurrenceOf:
 
 
 @pytest.mark.unit
+class TestWaiting:
+    @pytest.mark.parametrize(
+        ("status", "recurrence", "waits"),
+        [
+            (TaskStatus.CANCELLED, NoDateRecurrence(), True),
+            (TaskStatus.CANCELLED, None, False),
+            (TaskStatus.DONE, NoDateRecurrence(), False),
+            (TaskStatus.NOT_DONE, NoDateRecurrence(), False),
+        ],
+    )
+    def test_only_a_cancelled_task_that_still_recurs_waits(
+        self, status: TaskStatus, recurrence: NoDateRecurrence | None, waits: bool
+    ) -> None:
+        task = Task(
+            user_id="user-1",
+            text="prepare the agenda",
+            task_list_id=1,
+            status=status,
+            recurrence=recurrence,
+        )
+
+        assert task.is_waiting is waits
+
+
 class TestStoppedSeries:
     """The series a done task found no next journal in."""
 

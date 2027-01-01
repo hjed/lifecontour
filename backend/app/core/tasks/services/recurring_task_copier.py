@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from core_shared.models.tasks import SeriesRecurrence, next_recurring_copy
 
 from app.core.journal.services.journal_date_resolver import local_day_window, today_in
+from app.core.tasks.models.events import TaskUpdated, recurrence_event_value
 from app.core.tasks.services.task_creation_recorder import TaskCreationRecorder
 
 if TYPE_CHECKING:
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
         JournalSeriesRepository,
     )
     from app.core.journal.services.journal_date_resolver import JournalDateResolver
-    from app.core.tasks.models.repositories import TaskRepository
+    from app.core.tasks.models.repositories import TaskRepository, WaitingTaskRepository
     from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 
 
@@ -41,6 +42,7 @@ class RecurringTaskCopier:
         task_repo: TaskRepository,
         journal_repo: JournalRepository,
         series_repo: JournalSeriesRepository,
+        waiting_repo: WaitingTaskRepository,
         contact_repo: ContactRepository,
         date_resolver: JournalDateResolver,
         event_publisher: OutboxEventPublisher,
@@ -48,7 +50,9 @@ class RecurringTaskCopier:
         self.task_repo = task_repo
         self.journal_repo = journal_repo
         self.series_repo = series_repo
+        self.waiting_repo = waiting_repo
         self.date_resolver = date_resolver
+        self.event_publisher = event_publisher
         self.creation_recorder = TaskCreationRecorder(
             task_repo, contact_repo, event_publisher
         )
@@ -63,11 +67,11 @@ class RecurringTaskCopier:
     ) -> int | None:
         """Hold the series, then find the journal the caller should lock next."""
         await self.series_repo.find_and_hold(series_id, user_id)
-        return await self._find_next_journal(
+        return await self.find_next_journal(
             series_id, user_id, due_journal_id=due_journal_id, now=now
         )
 
-    async def _find_next_journal(
+    async def find_next_journal(
         self,
         series_id: UUID,
         user_id: str,
@@ -106,7 +110,7 @@ class RecurringTaskCopier:
         """
         held = set(locked)
         while True:
-            next_id = await self._find_next_journal(
+            next_id = await self.find_next_journal(
                 series_id,
                 completed.user_id,
                 due_journal_id=completed.due_journal_id,
@@ -148,6 +152,94 @@ class RecurringTaskCopier:
             completed,
             await self.date_resolver.today(completed.user_id, now),
             next_journal_id=next_journal_id,
+        )
+
+    async def copy_into(
+        self,
+        original: Task,
+        journal_id: int,
+        *,
+        now: datetime.datetime | None,
+        source: Provenance,
+        changed_by: str,
+        transaction: AsyncConnection,
+    ) -> None:
+        """Give a waiting task its copy, due in a journal the caller holds."""
+        copy = next_recurring_copy(
+            original,
+            await self.date_resolver.today(original.user_id, now),
+            next_journal_id=journal_id,
+        )
+        assert copy is not None and original.id is not None
+        await self.create_next_copy(
+            copy,
+            original_id=original.id,
+            source=source,
+            changed_by=changed_by,
+            transaction=transaction,
+        )
+
+    async def take_back_routine(
+        self,
+        waiting: Task,
+        *,
+        source: Provenance,
+        changed_by: str,
+        transaction: AsyncConnection,
+    ) -> bool:
+        """Whether a waiting task leaving *cancelled* still carries its routine.
+
+        It does when it has no copy, or when its copy is waiting too, which then
+        gives the routine up. Any other copy has taken the routine on.
+        """
+        assert waiting.id is not None  # read from its row
+        found = await self.waiting_repo.find_copy(waiting.id, waiting.user_id)
+        if found is None:
+            return True
+        copy = await self.task_repo.find_by_id_for_update(
+            found.task_id, waiting.user_id
+        )
+        if copy is None:
+            return True
+        if (
+            not copy.is_waiting
+            or found.has_copy
+            or not isinstance(copy.recurrence, SeriesRecurrence)
+        ):
+            return False
+        await self.task_repo.save(replace(copy, recurrence=None))
+        await self._announce_end(
+            found.task_id,
+            copy.user_id,
+            copy.recurrence.series_id,
+            source=source,
+            changed_by=changed_by,
+            transaction=transaction,
+        )
+        return True
+
+    async def _announce_end(
+        self,
+        task_id: int,
+        user_id: str,
+        series_id: UUID,
+        *,
+        source: Provenance,
+        changed_by: str,
+        transaction: AsyncConnection,
+    ) -> None:
+        recurrence = SeriesRecurrence(series_id=series_id)
+        await self.event_publisher.publish(
+            TaskUpdated(
+                task_id=task_id,
+                user_id=user_id,
+                changed_fields={
+                    "recurrence": (recurrence_event_value(recurrence), None)
+                },
+                source=source,
+                changed_by=changed_by,
+                transaction=transaction,
+            )
         )
 
     async def create_next_copy(

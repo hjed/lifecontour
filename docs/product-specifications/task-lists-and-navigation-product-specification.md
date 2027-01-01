@@ -199,7 +199,7 @@ How journal operations affect tasks **that are on a list** (journal-only tasks k
 | Journal operation | Effect on a list task |
 |---|---|
 | **Delete** | Not blocked. The task's link to that journal (due, creating or intermediate) is removed. If it was the due journal the task becomes undated. The confirmation states how many list tasks will lose their link. |
-| **Cancel** | Links are kept. While the journal is cancelled the task is treated as undated (not overdue, not on the dashboard through that journal); un-cancelling restores the date. |
+| **Cancel** | Links are kept. While the journal is cancelled the task is treated as undated (not overdue, not on the dashboard through that journal); un-cancelling restores the date. A task that recurs in a series is cancelled with its event instead (see *Recurring Tasks*). |
 | **Merge** | Links re-point to the surviving journal, as today. |
 
 ### Contacts, events and history
@@ -262,7 +262,7 @@ A list may be associated with **one** journal — a packing list for a trip, pre
 
 ## Recurring Tasks
 
-A task on an ordinary list can be set to recur. **Completion is the only trigger**: when a recurring task is marked done, a new copy is created in the same list, at the same position, not done. Cancelling a recurring task does not create a copy; it ends the recurrence.
+A task on an ordinary list can be set to recur. When a recurring task is marked done, a new copy is created in the same list, at the same position, not done. Cancelling a recurring task by hand does not create a copy; it ends the recurrence. The one other trigger is a cancelled event (below).
 
 The copy inherits text, flag, icon, contacts and the recurrence setting. It does not inherit the creating journal or intermediate journals, and it records which task it came from so history can show the chain.
 
@@ -277,6 +277,18 @@ The copy's date follows the task's recurrence mode:
 **No next journal, no copy.** In *next journal in a series* mode a copy is created only if such a journal already exists in the series at the moment the task is completed. If none exists, no copy is made and the chain stops there: the completed task is marked "did not recur — no next *series name* journal", and nothing is created later when a journal appears. The user restarts the routine by adding the task again. There is never an undated placeholder waiting for a journal.
 
 If the series is merged, the task follows the surviving series; an open task identical to one already there (same list, text, dates, journals, flag, icon and contacts) merges into it. If the series is deleted, its tasks stop recurring: each stays on its journal with its date and status, and completing one makes no copy. Only deleting the journal itself takes a task off it.
+
+**A cancelled event cancels its recurring task.** When an event in a series is cancelled, here or in the calendar it came from, the open task due in it that recurs in the series is cancelled with it, and its copy is made in the series' next live journal. Other tasks due in the event, and tasks on archived lists, keep their status.
+
+| What happens | The task cancelled with its event | Its copy |
+|---|---|---|
+| Several events in a row are cancelled | Stays on the first | One, in the first live journal after them |
+| No live journal is left | Waits | None, or cancelled beside it, until a live journal appears in the series |
+| The event is un-cancelled | Reopens. It recurs again only if it has no copy, or its copy was waiting too | Kept as it is |
+| A journal joins, or a later event is un-cancelled | Unchanged | Moves to the first live journal after the cancelled event |
+| The user re-dates, completes or cancels the copy | Unchanged | Left where the user put it |
+
+A task the user cancelled is never reopened by its event.
 
 **Undoing a completion.** Reopening a completed recurring task never removes the copy that completion made, whether or not it has been changed. The routine carries on from the copy, and the reopened original stops recurring. After an accidental tick and un-tick, both are open and only the copy recurs. If that copy has already been deleted, or none was made, the original keeps recurring. If it was cancelled, that ended the routine, and neither recurs.
 

@@ -17,8 +17,16 @@ from app.core.journal.models.repositories import (
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
 from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
-from app.core.tasks.models.repositories import TaskListRepository, TaskRepository
+from app.core.tasks.adapters.sql.waiting_task_repository import SqlWaitingTaskRepository
+from app.core.tasks.models.repositories import (
+    TaskListRepository,
+    TaskRepository,
+    WaitingTaskRepository,
+)
 from app.core.tasks.services.recurring_task_copier import RecurringTaskCopier
+from app.core.tasks.services.task_event_cancellation_service import (
+    TaskEventCancellationService,
+)
 from app.core.tasks.services.task_list_read_service import TaskListReadService
 from app.core.tasks.services.task_list_service import TaskListService
 from app.core.tasks.services.task_read_service import TaskReadService
@@ -112,6 +120,7 @@ class TaskProvider(Provider):
         task_repo: TaskRepository,
         journal_repo: JournalRepository,
         series_repo: JournalSeriesRepository,
+        waiting_repo: WaitingTaskRepository,
         contact_repo: ContactRepository,
         date_resolver: JournalDateResolver,
         event_publisher: OutboxEventPublisher,
@@ -121,8 +130,38 @@ class TaskProvider(Provider):
             task_repo=task_repo,
             journal_repo=journal_repo,
             series_repo=series_repo,
+            waiting_repo=waiting_repo,
             contact_repo=contact_repo,
             date_resolver=date_resolver,
+            event_publisher=event_publisher,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def waiting_task_repository(
+        self, connection: AsyncConnection
+    ) -> WaitingTaskRepository:
+        """Provide a WaitingTaskRepository instance on the request connection."""
+        return SqlWaitingTaskRepository(connection)
+
+    @provide(scope=Scope.REQUEST)
+    def task_event_cancellation_service(
+        self,
+        waiting_repo: WaitingTaskRepository,
+        task_repo: TaskRepository,
+        task_list_repo: TaskListRepository,
+        journal_repo: JournalRepository,
+        series_repo: JournalSeriesRepository,
+        recurring_copier: RecurringTaskCopier,
+        event_publisher: OutboxEventPublisher,
+    ) -> TaskEventCancellationService:
+        """Provide the service that follows an event's state into its tasks."""
+        return TaskEventCancellationService(
+            waiting_repo=waiting_repo,
+            task_repo=task_repo,
+            task_list_repo=task_list_repo,
+            journal_repo=journal_repo,
+            series_repo=series_repo,
+            recurring_copier=recurring_copier,
             event_publisher=event_publisher,
         )
 

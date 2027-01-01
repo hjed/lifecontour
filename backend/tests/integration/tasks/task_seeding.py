@@ -57,8 +57,12 @@ from app.core.tasks.adapters.sql.task_repository import (
     SqlTaskRepository,
     recurrence_columns,
 )
+from app.core.tasks.adapters.sql.waiting_task_repository import SqlWaitingTaskRepository
 from app.core.tasks.models.task_list_events import TASK_LIST_EVENT_TYPES
 from app.core.tasks.services.recurring_task_copier import RecurringTaskCopier
+from app.core.tasks.services.task_event_cancellation_service import (
+    TaskEventCancellationService,
+)
 from app.core.tasks.services.task_service import TaskService
 from app.infrastructure.di.contacts import ContactProvider
 from app.infrastructure.di.infrastructure import InfrastructureProvider
@@ -692,8 +696,24 @@ def recurring_copier_on(
         task_repo=task_repo(connection),
         journal_repo=journal_repo(connection),
         series_repo=SqlJournalSeriesRepository(connection),
+        waiting_repo=SqlWaitingTaskRepository(connection),
         contact_repo=SqlContactRepository(connection),
         date_resolver=JournalDateResolver(SqlUserSettingsRepository(connection)),
+        event_publisher=OutboxEventPublisher(connection),
+    )
+
+
+def cancellation_service_on(
+    connection: AsyncConnection,
+) -> TaskEventCancellationService:
+    """A ``TaskEventCancellationService`` over real adapters on ``connection``."""
+    return TaskEventCancellationService(
+        waiting_repo=SqlWaitingTaskRepository(connection),
+        task_repo=SqlTaskRepository(connection),
+        task_list_repo=SqlTaskListRepository(connection),
+        journal_repo=SqlJournalRepository(connection),
+        series_repo=SqlJournalSeriesRepository(connection),
+        recurring_copier=recurring_copier_on(connection),
         event_publisher=OutboxEventPublisher(connection),
     )
 

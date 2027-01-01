@@ -1,6 +1,6 @@
 """SQL implementation of JournalSeriesRepository."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -37,6 +37,16 @@ _CANDIDATE_NOT_CANCELLED = """
         WHERE info.journal_id = candidate.id AND info.event_state = :cancelled
     )
 """
+
+_LOCK_FOR_SETTLING = text(
+    """
+    SELECT id
+    FROM journal_series
+    WHERE id = ANY(:series_ids) AND user_id = :user_id
+    ORDER BY id
+    FOR NO KEY UPDATE
+    """
+)
 
 _FIND_NEXT_JOURNAL = text(
     f"""
@@ -120,6 +130,14 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
         )
         row = result.fetchone()
         return _row_to_series(row) if row else None
+
+    async def lock_for_settling(
+        self, series_ids: Collection[UUID], user_id: str
+    ) -> None:
+        """Lock the series ``FOR NO KEY UPDATE``, in id order."""
+        await self.conn.execute(
+            _LOCK_FOR_SETTLING, {"series_ids": list(series_ids), "user_id": user_id}
+        )
 
     async def find_next_journal_id(
         self,
