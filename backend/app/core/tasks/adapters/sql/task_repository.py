@@ -227,7 +227,8 @@ _INSERT_RECURRING_COPY = text(
     INSERT INTO tasks (
         user_id, text, status, due_journal_id, task_list_id, position, due_date,
         flagged, icon, recurrence_mode, recurrence_interval_count,
-        recurrence_interval_unit, recurrence_series_id, recurrence_of_task_id
+        recurrence_interval_unit, recurrence_series_id, recurrence_of_task_id,
+        created_at
     )
     SELECT original.user_id, CAST(:text AS TEXT), CAST(:status AS VARCHAR),
            CAST(:due_journal_id AS INTEGER), original.task_list_id,
@@ -236,13 +237,17 @@ _INSERT_RECURRING_COPY = text(
            CAST(:recurrence_mode AS VARCHAR),
            CAST(:recurrence_interval_count AS INTEGER),
            CAST(:recurrence_interval_unit AS VARCHAR),
-           CAST(:recurrence_series_id AS UUID), original.id
+           CAST(:recurrence_series_id AS UUID), original.id,
+           GREATEST(now(), original.closed_at)
     FROM tasks original
     WHERE original.id = :original_id AND original.user_id = :user_id
     RETURNING {_TASK_COLUMNS}
     """
 ).bindparams(status=TaskStatus.NOT_DONE.value)
 
+# The original can have been cancelled after this transaction began, and a copy
+# that looked older than that would not count as its copy.
+#
 # A completion stamps the original's ``closed_at`` and its copy's ``created_at``
 # with one transaction's ``now()``, and no later edit moves either, so equal
 # times tell its copy from one an earlier completion made.

@@ -4,9 +4,12 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import NamedTuple
 from uuid import UUID
 
-from core_shared.models.tasks import SeriesRecurrence, Task
+from core_shared.models.journals import EventState
+from core_shared.models.tasks import SeriesRecurrence, Task, TaskStatus
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
@@ -15,6 +18,7 @@ from tests.integration.tasks.task_seeding import (
     USER_ID,
     committed_task_list,
     create_list_task,
+    mark_journal_as_event,
     seed_series,
 )
 
@@ -76,3 +80,50 @@ async def open_tasks(
     conn: AsyncConnection, list_id: int, user_id: str = USER_ID
 ) -> list[Task]:
     return await SqlTaskRepository(conn).find_open_tasks_on_list(list_id, user_id)
+
+
+_SET_EVENT_STATE = text(
+    "UPDATE journal_calendar_info SET event_state = :state WHERE journal_id = :id"
+)
+
+_ROUTINE = text(
+    """
+    SELECT status, due_journal_id, recurrence_mode IS NOT NULL AS recurs
+    FROM tasks
+    WHERE task_list_id = :list_id
+    ORDER BY id
+    """
+)
+
+
+async def set_event_state(
+    conn: AsyncConnection, journal_id: int, state: EventState, *, user_id: str = USER_ID
+) -> None:
+    updated = await conn.execute(_SET_EVENT_STATE, {"state": state, "id": journal_id})
+    if updated.rowcount == 0:
+        await mark_journal_as_event(
+            conn, journal_id, event_state=state, user_id=user_id
+        )
+
+
+class Row(NamedTuple):
+    """One task of a routine: its status, the week it is due in, if it recurs."""
+
+    status: TaskStatus
+    week: int | None
+    recurs: bool
+
+
+async def routine(conn: AsyncConnection, weekly: Weekly) -> list[Row]:
+    """Every task on the weekly series' list, oldest first."""
+    rows = await conn.execute(_ROUTINE, {"list_id": weekly.list_id})
+    return [
+        Row(
+            TaskStatus(row.status),
+            None
+            if row.due_journal_id is None
+            else weekly.journals.index(row.due_journal_id),
+            row.recurs,
+        )
+        for row in rows
+    ]

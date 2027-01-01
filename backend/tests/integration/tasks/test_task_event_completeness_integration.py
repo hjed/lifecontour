@@ -54,7 +54,8 @@ from uuid import UUID
 
 import pytest
 from core_shared.models.history import Provenance
-from core_shared.models.tasks import NoDateRecurrence, TaskIcon, TaskStatus
+from core_shared.models.journals import EventState
+from core_shared.models.tasks import NoDateRecurrence, Task, TaskIcon, TaskStatus
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.contacts.adapters.sql.contact_relationship_repository import (
@@ -78,12 +79,14 @@ from app.core.journal.services.journal_merge_service import JournalMergeService
 from app.core.tasks.adapters.sql.task_contact_repository import (
     SqlTaskContactRepository,
 )
+from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from app.core.tasks.models.events import contact_field_name
 from app.core.tasks.models.repositories import (
     TaskAnchorRepository,
     TaskContactRepository,
     TaskRecurrenceRepository,
     TaskRepository,
+    WaitingTaskRepository,
 )
 from app.core.tasks.services.task_contact_merge_service import (
     TaskContactMergeService,
@@ -98,6 +101,7 @@ from tests.integration.tasks.task_seeding import (
     FIXED_PAST_INSTANT,
     USER_ID,
     TaskEventRow,
+    cancellation_service_on,
     create_contact,
     create_journal,
     create_list_task,
@@ -107,7 +111,10 @@ from tests.integration.tasks.task_seeding import (
     stored_anchors,
     task_events,
 )
-from tests.integration.tasks.weekly_series_seeding import seed_weekly
+from tests.integration.tasks.weekly_series_seeding import (
+    seed_weekly,
+    set_event_state,
+)
 from tests.journal_service_factory import (
     build_journal_series_merge_service,
     build_journal_series_service,
@@ -699,6 +706,50 @@ async def _act_merge_the_series_away(fixtures: _Fixtures, seeded: Seeded) -> Non
     )
 
 
+async def _act_cancel_its_event(fixtures: _Fixtures, seeded: Seeded) -> None:
+    journal_id = (await _stored(fixtures, seeded)).require_anchor("due")
+    await set_event_state(fixtures.connection, journal_id, EventState.CANCELLED)
+    await _settle(fixtures, [journal_id], cancelled=[journal_id])
+
+
+async def _act_restore_its_event(fixtures: _Fixtures, seeded: Seeded) -> None:
+    journal_id = (await _stored(fixtures, seeded)).require_anchor("due")
+    await set_event_state(fixtures.connection, journal_id, EventState.CONFIRMED)
+    await _settle(fixtures, [journal_id], cancelled=[])
+
+
+async def _stored(fixtures: _Fixtures, seeded: Seeded) -> Task:
+    stored = await SqlTaskRepository(fixtures.connection).find_by_id(
+        seeded.task_id, USER_ID
+    )
+    assert stored is not None
+    return stored
+
+
+async def _settle(
+    fixtures: _Fixtures, journal_ids: list[int], *, cancelled: list[int]
+) -> None:
+    cancellation = cancellation_service_on(fixtures.connection)
+    await cancellation.settle(
+        await cancellation.hold_series(journal_ids, USER_ID),
+        user_id=USER_ID,
+        cancelled_journal_ids=cancelled,
+        transaction=fixtures.connection,
+        source=Provenance.UI,
+        changed_by="ui",
+    )
+
+
+async def _seed_waiting_task(fixtures: _Fixtures) -> Seeded:
+    """In the last journal of its series, so it waits without a copy."""
+    weekly = await seed_weekly(
+        fixtures.connection, await seed_task_list_id(fixtures.connection), due_week=3
+    )
+    seeded = Seeded(task_id=weekly.task_id, series_id=weekly.series_id)
+    await _act_cancel_its_event(fixtures, seeded)
+    return seeded
+
+
 async def _seed_list_with_one_task(
     fixtures: _Fixtures, *, both_journals: bool
 ) -> Seeded:
@@ -733,8 +784,11 @@ async def _act_delete_the_list(fixtures: _Fixtures, seeded: Seeded) -> None:
     )
 
 
-# The one path that writes two tasks, so publishes one event for each.
+# The paths that write two tasks, a routine's original and its copy, so publish
+# one event for each.
 RECURRING_COMPLETION = "completing a recurring task"
+EVENT_CANCELLATION = "its event is cancelled, and the routine carries on"
+TWO_TASK_PATHS = {RECURRING_COMPLETION, EVENT_CANCELLATION}
 
 WRITE_PATHS: list[WritePath] = [
     WritePath(
@@ -971,6 +1025,20 @@ WRITE_PATHS: list[WritePath] = [
         act=_act_merge_the_series_away,
         expects=["deleted"],
     ),
+    WritePath(
+        name=EVENT_CANCELLATION,
+        ports=frozenset({"save", "insert_recurring_copy"}),
+        seed=_seed_weekly_task,
+        act=_act_cancel_its_event,
+        expects=["updated:status", "created"],
+    ),
+    WritePath(
+        name="its event is restored",
+        ports=frozenset({"save"}),
+        seed=_seed_waiting_task,
+        act=_act_restore_its_event,
+        expects=["updated:status"],
+    ),
     # A list delete reaches each of its tasks through one port, and each task
     # announces one fact: it went, or it left the list as a journal-only task.
     WritePath(
@@ -1014,6 +1082,14 @@ PORT_READ_METHODS = frozenset(
         "find_by_id_for_share",
         # Asked when a recurring task is reopened: is its next copy still there?
         "has_copy_from_completion",
+        # A cancelled event's questions about the tasks waiting for it.
+        "find_series_of_journals",
+        "find_places",
+        "lock_affected",
+        "is_placed_copy",
+        "find_copy",
+        "is_live",
+        "is_member",
         "list_intermediate_journal_ids",
         "list_contact_ids",
         "find_tasks_for_journal",
@@ -1194,7 +1270,7 @@ class TestEveryWritePathPublishes:
         [
             path
             for path in WRITE_PATHS
-            if path.name not in RETAINING_PATHS | {RECURRING_COMPLETION}
+            if path.name not in RETAINING_PATHS | TWO_TASK_PATHS
         ],
         ids=lambda path: path.name,
     )
@@ -1209,7 +1285,7 @@ class TestEveryWritePathPublishes:
         A write that leaves a due journal — a retarget, or a plain edit that
         replaces or clears one — publishes the link it retains and then its
         own event. Nothing else may publish more than one event for a task
-        (completing a recurring task publishes one for each of its two).
+        (a path that writes two tasks publishes one for each).
         Asserted against what each path **actually published** rather than against its declared
         ``expects``, because a change that made a second path publish twice
         would ordinarily arrive with its expectation updated to match — and
@@ -1322,6 +1398,7 @@ class TestEveryPortWriteIsAccountedFor:
             | set(TaskAnchorRepository.__abstractmethods__)
             | set(TaskContactRepository.__abstractmethods__)
             | set(TaskRecurrenceRepository.__abstractmethods__)
+            | set(WaitingTaskRepository.__abstractmethods__)
         )
         covered = {port for path in WRITE_PATHS for port in path.ports}
 
@@ -1346,6 +1423,7 @@ class TestEveryPortWriteIsAccountedFor:
             | set(TaskAnchorRepository.__abstractmethods__)
             | set(TaskContactRepository.__abstractmethods__)
             | set(TaskRecurrenceRepository.__abstractmethods__)
+            | set(WaitingTaskRepository.__abstractmethods__)
         )
         claimed = (
             PORT_READ_METHODS

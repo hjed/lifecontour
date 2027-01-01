@@ -1312,8 +1312,8 @@ The interval count has no upper bound in the value object; the surface that sets
 
 ### Completing a recurring task
 
-Completion is the only trigger. `TaskService.update_task` is the one method that can mark a task
-done, so the list page, the dashboard, the journal page, REST and MCP `set_task_status` all recur
+Completion is the usual trigger; a [cancelled event](#when-a-recurring-tasks-event-is-cancelled) is the
+other. `TaskService.update_task` is the one method that can mark a task done, so the list page, the dashboard, the journal page, REST and MCP `set_task_status` all recur
 alike. When a task **enters** *done*, the same unit of work:
 
 1. saves it and publishes its `TaskUpdated`; it keeps its recurrence setting;
@@ -1422,11 +1422,40 @@ one in the survivor on list, text, dates, journals, flag, icon and contacts
 have merged, so two tasks due the same day by then share a due journal. Where a day's journals were
 left unmerged the due journals differ, and both tasks stay, as both journals do.
 
-The sync's processor is built by hand and gets its
-absorber from `series_absorber_on`.
+The sync's processor is built by hand and gets its absorber from `series_absorber_on`.
 
 A `TaskUpdated` whose only change is `recurrence` marks no daily summary stale: no summary shows it,
 and deleting a long-running series would otherwise regenerate one for every past task.
+
+### When a recurring task's event is cancelled
+
+The task is cancelled with its event and **keeps its recurrence**, where cancelling by hand clears it.
+That is what marks it as *waiting* (`Task.is_waiting`); there is no column for it. Its *copy* is the
+task naming it in `recurrence_of_task_id` and created no earlier than it closed, so a copy left by an
+older completion never counts.
+
+`TaskEventCancellationService.settle` is one rule over the series' present state, not a handler per
+event, so the outcome does not depend on the order a calendar reports cancellations in:
+
+1. **Cancel** the open tasks due in the journals that have only now become cancelled. Only those, so a
+   task the user reopened on a cancelled event survives a redelivery. A copy that a waiting original
+   places is skipped; step 2 moves it.
+2. **Settle** every waiting original in the series, in id order. If its event is live it reopens, and
+   `RecurringTaskCopier.take_back_routine` decides whether it still recurs: yes with no copy, or with
+   a copy that is waiting too and then gives the routine up; no once the copy has moved on. If its
+   event is still cancelled, its one copy belongs in the first live journal after it, and is made,
+   moved or reopened there, or cancelled beside it when there is none.
+
+A copy is left alone once it is done, cancelled by hand or re-dated. A re-date leaves an intermediate
+link, which is how it is told apart, so settling adds no link when it moves a copy. Such a copy waits
+for its own event, as does one whose original's journal has left the series or been deleted. Tasks on archived lists are skipped.
+
+**Lock order** is a completion's. The caller takes `hold_series` first, which queues it behind any
+other write settling those series (`JournalSeriesRepository.lock_for_settling`): two at once would
+each miss the journal the other was cancelling or adding. Then it takes each journal it cancels
+`FOR UPDATE`, which a completion's `FOR KEY SHARE` respects, so no copy lands in a journal as it is
+cancelled. `settle` locks the next live journals, then the tasks in id order, then their lists, and
+looks the next journal up again once the tasks are held.
 
 ### A list's tasks
 

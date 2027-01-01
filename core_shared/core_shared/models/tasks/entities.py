@@ -112,6 +112,14 @@ class Task:
             ),
         )
 
+    @property
+    def is_waiting(self) -> bool:
+        """Whether it was cancelled with its event, so its routine can resume.
+
+        Cancelling a task by hand clears its recurrence; an event leaves it.
+        """
+        return self.status is TaskStatus.CANCELLED and self.recurrence is not None
+
     def require_anchor(self, anchor: TaskJournalAnchor) -> int:
         """The id of one of the task's journal anchors, which must be present.
 
