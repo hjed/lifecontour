@@ -290,7 +290,8 @@ the *creating* journal where it arose and the *due* journal where it matters.
   the rest as journal-only tasks), and the list exclusively only at the end, with `NOWAIT` — a
   holder then may be waiting on one of its tasks, so the delete refuses with `TaskListBusyError`
   rather than risk a deadlock. It publishes `TaskDeleted` per deleted task, `TaskListMembershipChanged`
-  `{task_list_id: [id, null]}` per kept one (with any recurrence it lost), then `TaskListDeleted`. A task write waits for the delete
+  `{task_list_id: [id, null]}` per kept one (with any recurrence it lost), `TaskUpdated` per task
+  on another list that stopped recurring because its copy was on this one, then `TaskListDeleted`. A task write waits for the delete
   on its task and goes on if the delete kept it, as a journal-only task. A *task* delete refuses after its `DELETE … RETURNING
   task_list_id`, and raising rolls the unit of work back. Merges of journals and contacts still
   re-point an archived list's task links: they are the journal's and the contact's operations.
@@ -1455,7 +1456,8 @@ recur once the list was restored otherwise.
 `TaskService` keeps one routine when the user acts on these tasks. Reopening or completing a waiting
 task asks `take_back_routine` too. Re-dating one ends its recurrence, and so does deleting its copy
 (`RecurringTaskCopier.forget_copy`), even from an archived
-list, or the next change to the series would make the copy again.
+list, or the whole list the copy is on (`release_list_tasks`): the next change to the series would
+otherwise make the copy again.
 
 **Lock order** is a completion's. The caller takes `hold_series` first, which queues it behind any
 other write settling those series (`JournalSeriesRepository.lock_for_settling`): two at once would

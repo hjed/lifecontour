@@ -37,7 +37,12 @@ from core_shared.models.tasks import (
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.journal.models.repositories import JournalRepository
-from app.core.tasks.models.events import TaskDeleted, TaskListMembershipChanged
+from app.core.tasks.models.events import (
+    TaskDeleted,
+    TaskListMembershipChanged,
+    TaskUpdated,
+    recurrence_event_value,
+)
 from app.core.tasks.models.repositories import TaskListRepository, TaskRepository
 from app.core.tasks.models.task_list_events import (
     TaskListCreated,
@@ -322,7 +327,9 @@ class TaskListService:
 
         **What it announces**, after everything is written, in this order: a
         ``TaskDeleted`` per deleted task, a ``TaskListMembershipChanged`` from
-        the list to none per kept task, naming the recurrence it lost, and one
+        the list to none per kept task, naming the recurrence it lost, a
+        ``TaskUpdated`` per task elsewhere that stopped recurring because its copy
+        was here, and one
         ``TaskListDeleted`` closing the list's history.
 
         Returns:
@@ -364,6 +371,19 @@ class TaskListService:
                     previous_task_list_id=task_list_id,
                     task_list_id=None,
                     cleared_recurrence=released.cleared_recurrences.get(task_id),
+                    source=source,
+                    changed_by=changed_by,
+                    transaction=transaction,
+                )
+            )
+        for task_id, recurrence in released.ended_waits.items():
+            await self.event_publisher.publish(
+                TaskUpdated(
+                    task_id=task_id,
+                    user_id=user_id,
+                    changed_fields={
+                        "recurrence": (recurrence_event_value(recurrence), None)
+                    },
                     source=source,
                     changed_by=changed_by,
                     transaction=transaction,

@@ -1,7 +1,7 @@
 """The TaskList entity: a user's named home for tasks."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum, unique
 
@@ -357,9 +357,12 @@ class TaskListDeletion:
         deleted_task_ids: Tasks deleted with the list, open and closed alike
         kept_task_ids: Tasks kept as journal-only, no longer on any list
         cleared_recurrences: The setting each kept task that recurred lost, by id
+        ended_waits: The setting lost by each task on another list that was
+            cancelled with its event and left its copy on this one, by id
     """
 
     task_list_id: int
     deleted_task_ids: tuple[int, ...]
     kept_task_ids: tuple[int, ...]
     cleared_recurrences: Mapping[int, TaskRecurrence]
+    ended_waits: Mapping[int, TaskRecurrence] = field(default_factory=dict)

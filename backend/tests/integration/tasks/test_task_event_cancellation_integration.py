@@ -7,7 +7,7 @@ marks it as *waiting*; its copy carries the routine on in the next live journal.
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 import pytest_asyncio
@@ -27,6 +27,7 @@ from app.core.journal.models.series_merge import SeriesMergePolicies
 from app.core.settings.adapters.sql.user_settings_repository import (
     SqlUserSettingsRepository,
 )
+from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
 from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from app.core.tasks.services.task_service import TaskService
 from app.infrastructure.unit_of_work import unit_of_work
@@ -63,12 +64,20 @@ from tests.journal_service_factory import (
     build_journal_series_merge_service,
     build_journal_series_service,
 )
+from tests.task_list_service_factory import build_task_list_service
 
 OPEN = TaskStatus.NOT_DONE
 DONE = TaskStatus.DONE
 CANCELLED = TaskStatus.CANCELLED
 
 NOW = FIRST_WEEK - timedelta(days=1)
+
+
+class Moved(NamedTuple):
+    """A copy, and the list it was moved to."""
+
+    copy_id: int
+    list_id: int
 
 
 @dataclass(frozen=True)
@@ -135,18 +144,18 @@ class Routine:
         )
         await delete_journal(self.conn, journal_id)
 
-    async def archive_copy_elsewhere(self) -> int:
-        """Move the copy to an archived list."""
+    async def move_copy(self, *, archived_at: datetime | None = None) -> Moved:
+        """Move the copy to a list of its own."""
         copy = await self.task(1)
-        assert copy.id is not None
         elsewhere = await seed_task_list(
-            self.conn, "Elsewhere", archived_at=FIXED_PAST_INSTANT
+            self.conn, "Elsewhere", archived_at=archived_at, user_id=self.user_id
         )
+        assert copy.id is not None and elsewhere.id is not None
         await self.conn.execute(
             text("UPDATE tasks SET task_list_id = :list WHERE id = :id"),
             {"list": elsewhere.id, "id": copy.id},
         )
-        return copy.id
+        return Moved(copy.id, elsewhere.id)
 
     async def archive(self, *, archived: bool) -> None:
         """Archive the routine's list, or take it out of the archive."""
@@ -330,12 +339,12 @@ class TestTheEventIsCancelled:
         """Otherwise both would recur once that list was restored."""
         await weekly.cancel(0)
         await weekly.cancel(1, 2, 3)
-        copy = await weekly.archive_copy_elsewhere()
+        copy = await weekly.move_copy(archived_at=FIXED_PAST_INSTANT)
 
         await weekly.restore(0)
 
         assert await weekly.rows() == [Row(OPEN, 0, True)]
-        assert not await weekly.recurs(copy)
+        assert not await weekly.recurs(copy.copy_id)
 
     async def test_an_archived_lists_task_is_left_alone(self, weekly: Routine) -> None:
         await weekly.archive(archived=True)
@@ -585,23 +594,64 @@ class TestTheUserChangesTheCopy:
     ) -> None:
         """Otherwise the copy would come back once that list was restored."""
         await weekly.cancel(0)
-        copy = await weekly.task(1)
-        assert copy.id is not None
-        elsewhere = await seed_task_list(weekly.conn, "Elsewhere")
-        await weekly.conn.execute(
-            text("UPDATE tasks SET task_list_id = :list WHERE id = :id"),
-            {"list": elsewhere.id, "id": copy.id},
-        )
-        await weekly.conn.execute(
-            text("UPDATE task_lists SET archived_at = now() WHERE id = :id"),
-            {"id": weekly.weekly.list_id},
-        )
+        copy = await weekly.move_copy()
+        await weekly.archive(archived=True)
 
         await weekly.service.delete_task(
-            user_id=USER_ID, task_id=copy.id, transaction=weekly.conn
+            user_id=USER_ID, task_id=copy.copy_id, transaction=weekly.conn
         )
 
         assert await weekly.rows() == [Row(CANCELLED, 0, False)]
+
+    async def test_deleting_the_list_it_was_moved_to_ends_the_routine(
+        self, weekly: Routine
+    ) -> None:
+        await weekly.cancel(0)
+        copy = await weekly.move_copy()
+
+        await build_task_list_service(weekly.conn).delete_task_list(
+            user_id=USER_ID,
+            task_list_id=copy.list_id,
+            transaction=weekly.conn,
+            source=Provenance.UI,
+            changed_by="ui",
+        )
+        await weekly.settle()
+
+        assert await weekly.rows() == [Row(CANCELLED, 0, False)]
+        ended = (await task_events(weekly.conn, task_id=weekly.weekly.task_id))[-1]
+        assert ended.payload["changed_fields"] == {
+            "recurrence": [f"series:{weekly.weekly.series_id}", None]
+        }
+        assert ended.payload["source"] == Provenance.UI.value
+
+    async def test_deleting_the_list_of_an_earlier_completions_copy_leaves_the_wait(
+        self, weekly: Routine
+    ) -> None:
+        await weekly.set_status(0, DONE)
+        earlier = await weekly.move_copy()
+        await weekly.conn.execute(
+            text(
+                "UPDATE tasks SET created_at = created_at - interval '1 day' "
+                "WHERE id = :id"
+            ),
+            {"id": earlier.copy_id},
+        )
+        await weekly.set_status(0, OPEN)
+        await weekly.conn.execute(
+            text(
+                "UPDATE tasks SET recurrence_mode = 'series', "
+                "recurrence_series_id = :series WHERE id = :id"
+            ),
+            {"series": weekly.weekly.series_id, "id": weekly.weekly.task_id},
+        )
+        await weekly.cancel(0)
+
+        await build_task_list_service(weekly.conn).delete_task_list(
+            user_id=USER_ID, task_list_id=earlier.list_id, transaction=weekly.conn
+        )
+
+        assert await weekly.rows() == [Row(CANCELLED, 0, True), Row(OPEN, 1, True)]
 
     async def test_losing_its_journal_leaves_it_undated(self, weekly: Routine) -> None:
         await weekly.cancel(0)
@@ -915,6 +965,36 @@ class TestACancellationOverlapsAnotherWrite:
                     Row(CANCELLED, 1, True),
                     Row(OPEN, 2, True),
                 ]
+
+    async def test_deleting_the_copy_waits_for_its_list_before_the_waiting_task(
+        self, async_engine: AsyncEngine
+    ) -> None:
+        """A move of the waiting task onto that list locks the list first."""
+        async with committed_weekly(async_engine) as (owner, weekly):
+            async with async_engine.begin() as setup:
+                await self._routine(setup, owner, weekly).cancel(0)
+            async with async_engine.begin() as setup:
+                copy = await self._routine(setup, owner, weekly).move_copy()
+
+            async def lock_list(conn: AsyncConnection) -> None:
+                await SqlTaskListRepository(conn).find_by_id_for_update(
+                    copy.list_id, owner
+                )
+
+            async def lock_waiting(conn: AsyncConnection) -> None:
+                await SqlTaskRepository(conn).find_by_id_for_update(
+                    weekly.task_id, owner
+                )
+
+            async def delete(conn: AsyncConnection) -> None:
+                await self._routine(conn, owner, weekly).service.delete_task(
+                    user_id=owner, task_id=copy.copy_id, transaction=conn
+                )
+
+            await overlap(async_engine, lock_list, delete, then=lock_waiting)
+
+            async with async_engine.connect() as check:
+                assert await routine(check, weekly) == [Row(CANCELLED, 0, False)]
 
 
 async def _overlap(
