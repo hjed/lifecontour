@@ -1384,7 +1384,7 @@ one already moved to another list keeps recurring.
 |---|---|
 | runs out | Untouched. Completing the last one makes no copy (above). |
 | is deleted | Keep their journal, date and status, and stop recurring. |
-| is merged into another | Recur in the survivor, keeping their journal, date and status. |
+| is merged into another | Recur in the survivor, keeping their date, status and journal (a confirmed pair's merge moves them to its surviving journal). |
 
 `JournalSeriesService.delete_series` locks the series `FOR UPDATE`, asks
 `TaskSeriesRecurrenceService.stop_recurring` to clear the tasks' recurrence, then deletes the row.
