@@ -126,6 +126,23 @@ class TaskListArchivedError(TaskDomainError):
         self.task_list_id = task_list_id
 
 
+class TaskListIsTemplateError(TaskDomainError):
+    """Exception raised when a template is used as a working list.
+
+    A template is a pattern to copy: its tasks have no status, dates or
+    recurrence, and it has no place among the lists a user reorders. Like
+    :class:`TaskListArchivedError` this is a 409 rather than a 404, because the
+    template exists and is the caller's.
+    """
+
+    def __init__(self, task_list_id: int):
+        super().__init__(
+            f"Task list with ID {task_list_id} is a template, not a working list",
+            409,
+        )
+        self.task_list_id = task_list_id
+
+
 class TaskListChangedConcurrentlyError(TaskDomainError):
     """A list membership write found the list changed while it waited.
 

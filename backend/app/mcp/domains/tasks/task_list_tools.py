@@ -407,9 +407,9 @@ async def move_task_list(
     Move one of the user's task lists to a new place in their order, and answer
     with all their active lists in the new order.
 
-    Archived lists are not counted by the index and keep their place; an
-    archived list cannot be moved until it is unarchived. Reordering is not
-    recorded in history.
+    Archived lists and templates are not counted by the index and keep their
+    place; an archived list cannot be moved until it is unarchived, and a
+    template cannot be moved. Reordering is not recorded in history.
     """
     user_id = await get_current_user_id()
     task_lists = await task_list_service.move_task_list(

@@ -198,8 +198,8 @@ class TaskListService:
         Every one of the owner's lists is locked first, so a concurrent move
         waits and then builds on this one's order rather than writing back the
         order it read before. ``index`` counts active lists only, the view a
-        person reorders; archived lists keep their place relative to their
-        neighbours, and an index past the end moves the list to the bottom (see
+        person reorders; archived lists and templates keep their place relative
+        to their neighbours, and an index past the end moves the list to the bottom (see
         :func:`reorder_task_lists`). Every list is then renumbered densely.
 
         Publishes no event: reordering is not part of a list's history.
@@ -209,12 +209,15 @@ class TaskListService:
 
         Raises:
             TaskListNotFoundError: No such list, or it belongs to someone else.
+            TaskListIsTemplateError: The list is a template, which has no place
+                among the lists a person orders.
             TaskListArchivedError: The list is archived, and so read-only.
         """
         locked = await self.task_list_repo.list_for_user_for_update(user_id)
         moved = next((each for each in locked if each.id == task_list_id), None)
         if moved is None:
             raise TaskListNotFoundError(task_list_id)
+        moved.ensure_working_list()
         moved.ensure_writable()
 
         await self.task_list_repo.reposition(

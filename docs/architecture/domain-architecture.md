@@ -168,6 +168,16 @@ the *creating* journal where it arose and the *due* journal where it matters.
   (`core_shared/core_shared/models/tasks/series_attachment.py`) holds the series and its
   `RegenerationMode` as one value, so neither exists without the other. That a copy's source is a
   template, and that the series is the owner's, are service rules
+- **A template holds no work.** `TaskList.is_working_list` is true of every kind but a template, and
+  `TaskList.ensure_tasks_writable()` refuses a template with `TaskListIsTemplateError` (409) before it
+  applies the archived rule. Every task write asks it: the ones that reach a list through
+  `TaskService._hold_list_writable`, and the create, move and agent reorder that lock the list
+  themselves. So a template's tasks never gain a status change, a date, a journal or a recurrence. The
+  database cannot hold this rule, since a task's row does not know its list's kind. A contact merge
+  still re-points a template task's contact links, as it does an archived list's. Working-list reads
+  leave templates out: `list_for_user` in SQL, and `get_task_list_view` and `TaskReadService`'s list
+  reads as `TaskListNotFoundError`. Reads that find tasks by a date or a journal need no filter,
+  because a template task has neither
 - **Domain Enums**: `TaskListKind` (`task_list.py`) and `RegenerationMode` — for each journal when it
   is created, or after the previous one has passed (`series_attachment.py`); `TaskStatus` — not done
   (default), done, cancelled
@@ -263,7 +273,8 @@ the *creating* journal where it arose and the *due* journal where it matters.
   entity — `TaskList.ensure_writable()` raises `TaskListArchivedError` (409) for an archived list —
   and every service write but unarchive calls it right after its locked read.
   The rule reaches the list's **tasks** too: every `TaskService` write (status, text, delete,
-  retarget, contact link/unlink, intermediate-journal attach/detach) calls it on the task's list
+  retarget, contact link/unlink, intermediate-journal attach/detach) calls it on the task's list,
+  as `ensure_tasks_writable()`,
   through `TaskService._hold_list_writable`, which reads the list with
   `TaskListRepository.find_by_id_for_share` (`FOR SHARE`) and keeps it for the unit of work. The
   share lock conflicts with the `FOR NO KEY UPDATE` an archive takes, but not with another task
@@ -285,7 +296,7 @@ the *creating* journal where it arose and the *due* journal where it matters.
   re-point an archived list's task links: they are the journal's and the contact's operations.
   **Creating a task on a list** (`TaskService.create_list_task`) is the one exception to that lock
   order: it has no task row yet, and its insert computes the bottom of the list, so it reads the
-  list with `find_by_id_for_update` (`FOR NO KEY UPDATE`) **first** and calls `ensure_writable()`
+  list with `find_by_id_for_update` (`FOR NO KEY UPDATE`) **first** and calls `ensure_tasks_writable()`
   itself. Taking share first and update second would be a lock upgrade two concurrent creates
   deadlock on. A create **due in a journal** (ITER21-001 Phase 20) takes one lock before the list:
   the due journal `FOR KEY SHARE` (`JournalRepository.find_and_lock_by_ids_for_user`, owner-scoped),

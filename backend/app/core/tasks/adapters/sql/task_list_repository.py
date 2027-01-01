@@ -438,14 +438,20 @@ class SqlTaskListRepository(TaskListRepository):
     async def list_for_user(
         self, user_id: str, listing: TaskListListing
     ) -> TaskListPage:
-        """List the user's lists for one listing: filtered, ordered, paged.
+        """List the user's working lists for one listing: filtered, ordered, paged.
 
         An unpaged listing is one statement and its total is its length; a
         paged one counts separately, because a page past the end has no row to
         carry a window total and must still report one.
         """
-        where = f"WHERE user_id = :user_id {_ARCHIVE_CLAUSES[listing.archived]}"
-        params: dict[str, Any] = {"user_id": user_id}
+        where = (
+            "WHERE user_id = :user_id AND kind <> :template_kind "
+            f"{_ARCHIVE_CLAUSES[listing.archived]}"
+        )
+        params: dict[str, Any] = {
+            "user_id": user_id,
+            "template_kind": TaskListKind.TEMPLATE.value,
+        }
         if listing.name_contains is not None:
             where = f"{where} {_NAME_CONTAINS}"
             params["name_pattern"] = _contains_pattern(listing.name_contains)

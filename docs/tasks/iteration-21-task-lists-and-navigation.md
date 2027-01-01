@@ -5989,15 +5989,49 @@ reads `TaskList`.
 - *Phases 12 and 14:* move or detach a series' templates, archived ones included, before the series
   row goes, or `RESTRICT` refuses (`23001`).
 
-#### Phase 2: Template rules and exclusion
+#### Phase 2: Template rules and exclusion ✅ DONE
 
+**Status:** ✅ Done — one PR.
 **Prerequisites:** Phase 1.
-**Estimated diff:** ~130 production → **~800 tracked** (×6)
+**Estimated diff:** ~130 production → **~800 tracked** (×6) · **Actual:** ~130 production → **~770
+tracked** (713 insertions, 55 deletions excluding this document: 133 production, 556 tests, 24 architecture docs)
 
 **Acceptance Criteria:**
 
-- [ ] Template tasks carry no status, dates or recurrence and cannot be completed; templates excluded from every working-list read.
-- [ ] Until Phase 7 opens the allowed ones, every list-task write that targets a template (create, move onto) is refused, so a template can never hold a working task.
+- [x] Template tasks carry no status, dates or recurrence and cannot be completed; templates excluded from every working-list read.
+- [x] Until Phase 7 opens the allowed ones, every list-task write that targets a template (create, move onto) is refused, so a template can never hold a working task.
+
+**Delivered:**
+- `TaskList.is_working_list`, `ensure_working_list()` and `ensure_tasks_writable()`, and
+  `TaskListIsTemplateError` (409 `TASK_LIST_IS_TEMPLATE`).
+- Every `TaskService` write to a task on a template, a create on one and a move onto one are refused.
+- `list_for_user` leaves templates out of its rows and its total; reading one list, its open tasks or
+  its completed ones answers a template as a missing list.
+- `reorder_task_lists` leaves templates where they are and does not count them in the index;
+  `move_task_list` refuses one.
+
+**Tests:** unit `test_task_list_entity.py::TestATemplateHoldsNoWork`, `test_task_list_order.py` and the
+write table in `test_task_service_archived_list.py`; integration
+`test_template_list_rules_integration.py`, `test_template_list_endpoints.py`,
+`test_template_list_tools_mcp.py` and `test_task_list_repository_integration.py::TestListKinds`. No E2E:
+no UI, and nothing makes a template yet.
+
+**Decisions (recorded during implementation):**
+- **Reads answer 404, writes 409.** A write names the template, so an agent does not go looking for a
+  list that exists. The template refusal comes before the archived one.
+- **All writes to a template's tasks are refused**, not only creates and moves, until Phase 7.
+- **The dated reads have no filter**: no write can give a template task a date, a journal or a list
+  with one.
+
+**Notes for later phases:**
+- *Phase 3:* an instance list hidden from the sidebar must also stop counting towards the move index, so
+  its rule belongs in both the listing's SQL and `reorder_task_lists`.
+- *Phase 4:* `find_by_id` still returns a template, so its read needs its own not-a-template 404.
+- *Phase 6:* rename, archive, unarchive and delete already accept a template's id, unguarded and
+  answering in the working-list shape.
+- *Phase 7:* `_hold_list_writable` is the gate to open, for the allowed operations only; status, dates,
+  journals and recurrence stay refused. `GET /api/tasks/{id}` still answers a template task with a
+  status, so decide its shape there.
 
 #### Phase 3: Timely visibility of instance lists
 

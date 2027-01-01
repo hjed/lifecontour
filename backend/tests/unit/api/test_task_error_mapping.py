@@ -20,6 +20,7 @@ from core_shared.models.tasks import (
     TaskListArchivedError,
     TaskListBusyError,
     TaskListChangedConcurrentlyError,
+    TaskListIsTemplateError,
     TaskListJournalNotFoundError,
     TaskListRemovalNeedsJournalsError,
     TaskNotFoundError,
@@ -236,6 +237,21 @@ class TestAnArchivedListRefusalIsTellableApart:
         assert error.status == "409"
         assert "12" in (error.detail or "")
         assert "unarchive" in (error.detail or "").lower()
+
+
+@pytest.mark.unit
+class TestATemplateIsNotAWorkingList:
+    """The template exists and is the caller's, so a write to its tasks is a
+    409 of its own rather than *"not found"*."""
+
+    def test_it_has_its_own_code_and_a_conflict_status(self) -> None:
+        response = create_domain_error_response(TaskListIsTemplateError(12))
+
+        error = response.errors[0]
+        assert error.code == "TASK_LIST_IS_TEMPLATE"
+        assert error.status == "409"
+        assert "12" in (error.detail or "")
+        assert "template" in (error.detail or "")
 
 
 @pytest.mark.unit

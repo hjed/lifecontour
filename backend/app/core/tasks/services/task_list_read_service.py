@@ -57,10 +57,11 @@ class TaskListReadService:
         """Return one of the user's lists with its journal.
 
         Raises:
-            TaskListNotFoundError: No such list, or it belongs to someone else.
+            TaskListNotFoundError: No such list, it belongs to someone else, or
+                it is a template, which no working-list read returns.
         """
         found = await self.task_list_repo.find_by_id(task_list_id, user_id)
-        if found is None:
+        if found is None or not found.is_working_list:
             raise TaskListNotFoundError(task_list_id)
         return await self.view(user_id, found)
 
@@ -107,7 +108,7 @@ class TaskListReadService:
     async def list_task_lists(
         self, *, user_id: str, listing: TaskListListing
     ) -> TaskListSummaryPage:
-        """Return the user's lists for one listing, each with its open-task
+        """Return the user's working lists for one listing, each with its open-task
         count, in the order the repository defines for its archived filter:
         manual order for ``ACTIVE`` and ``ALL``, most-recently-archived first
         for ``ARCHIVED``.

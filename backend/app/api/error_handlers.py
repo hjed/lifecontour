@@ -46,6 +46,7 @@ from core_shared.models.tasks import (
     TaskListArchivedError,
     TaskListBusyError,
     TaskListChangedConcurrentlyError,
+    TaskListIsTemplateError,
     TaskListJournalNotFoundError,
     TaskListNotFoundError,
     TaskListRemovalNeedsJournalsError,
@@ -176,6 +177,7 @@ def create_domain_error_response(domain_error: DomainError) -> JsonApiErrorRespo
         TaskListNotFoundError: "TASK_LIST_NOT_FOUND",
         TaskListJournalNotFoundError: "TASK_LIST_JOURNAL_NOT_FOUND",
         TaskListArchivedError: "TASK_LIST_ARCHIVED",
+        TaskListIsTemplateError: "TASK_LIST_IS_TEMPLATE",
         TaskListChangedConcurrentlyError: "TASK_LIST_CHANGED",
         # A list delete that met another writer: the same conflict and remedy.
         TaskListBusyError: "TASK_LIST_CHANGED",
