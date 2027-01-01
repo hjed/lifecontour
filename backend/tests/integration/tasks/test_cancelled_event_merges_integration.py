@@ -458,6 +458,46 @@ class TestTwoSeriesMerge:
 
         assert await series.rows() == [Row(OPEN, 0, True), Row(OPEN, 3, True)]
 
+    async def test_a_kept_twin_of_a_redated_copy_stays_where_the_user_put_it(
+        self, async_connection: AsyncConnection, service: TaskService
+    ) -> None:
+        series = await _two_series(async_connection, both_have_task=True)
+        await _cancel(async_connection, series.old, 0)
+        await _cancel(async_connection, series.new, 0, 1)
+        copy_id = await async_connection.scalar(
+            text("SELECT id FROM tasks WHERE recurrence_of_task_id = :id"),
+            {"id": series.old.task_id},
+        )
+        await service.retarget_due_journal(
+            user_id=USER_ID,
+            task_id=copy_id,
+            due_journal_id=series.old.journals[2],
+            transaction=async_connection,
+            now=FIRST_WEEK - timedelta(days=1),
+        )
+        await service.detach_intermediate_journal(
+            user_id=USER_ID,
+            task_id=copy_id,
+            journal_id=series.old.journals[1],
+            transaction=async_connection,
+        )
+        await series.merge(0, 1, 2, 3)
+        merged = await series.rows()
+        assert _recurring_open(merged) == [Row(OPEN, 2, True)]
+
+        await set_event_state(
+            async_connection, series.new.journals[1], EventState.CONFIRMED
+        )
+        await cancellation_service_on(async_connection).settle(
+            [series.new.series_id],
+            user_id=USER_ID,
+            transaction=async_connection,
+            source=Provenance.GOOGLE_CALENDAR,
+            changed_by="google",
+        )
+
+        assert await series.rows() == merged
+
     async def test_a_removed_copy_is_not_made_again(
         self, async_connection: AsyncConnection
     ) -> None:

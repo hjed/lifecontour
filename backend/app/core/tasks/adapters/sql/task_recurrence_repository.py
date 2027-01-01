@@ -71,7 +71,8 @@ _ROUTINES = f"""
                              AND copy.status IN (:open, :cancelled)))
     ),
     twins AS (
-        SELECT duplicate.id, duplicate.status,
+        SELECT duplicate.id, duplicate.status, duplicate.redated_by_hand,
+               kept.id AS kept_id,
                kept.recurrence_series_id IS NOT NULL AS kept_recurs
         FROM routines duplicate
         JOIN routines kept
@@ -143,6 +144,17 @@ _END_DUPLICATE_ROUTINES = text(
     """
 ).bindparams(**_STATUSES)
 
+_KEEP_REDATED_BY_HAND = text(
+    f"""
+    WITH {_ROUTINES}
+    UPDATE tasks
+    SET redated_by_hand = true
+    WHERE NOT redated_by_hand
+      AND id IN (SELECT kept_id FROM twins
+                 WHERE status = :open AND redated_by_hand)
+    """
+).bindparams(**_STATUSES)
+
 _DELETE_TASKS = text(
     "DELETE FROM tasks WHERE id = ANY(:duplicate_ids) RETURNING id, user_id"
 )
@@ -193,6 +205,7 @@ class SqlTaskRecurrenceRepository(TaskRecurrenceRepository):
         ended = await self.conn.execute(
             _END_DUPLICATE_ROUTINES, {**compared, "duplicate_ids": duplicate_ids}
         )
+        await self.conn.execute(_KEEP_REDATED_BY_HAND, compared)
         deleted = await self.conn.execute(
             _DELETE_TASKS, {"duplicate_ids": duplicate_ids}
         )

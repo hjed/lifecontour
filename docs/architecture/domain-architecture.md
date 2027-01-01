@@ -1468,7 +1468,8 @@ event, so the outcome does not depend on the order a calendar reports cancellati
    moved or reopened there, or cancelled beside it when there is none.
 
 A copy is left alone once it is done, cancelled by hand or re-dated. `TaskService` sets
-`redated_by_hand` whenever the user changes when a list task is due, and settling never does. It adds
+`redated_by_hand` whenever the user changes when a list task is due, and settling never does; a merge
+hands it to the task it keeps when it deletes an identical one that has it. Settling adds
 no intermediate link to the journal a copy leaves either, since the user never put it there. Such a
 copy waits for its own event, as does one whose original's journal has left the series or been deleted.
 Tasks on archived lists are skipped, except that a waiting copy there still gives the routine up when
