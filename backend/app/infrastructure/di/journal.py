@@ -646,6 +646,7 @@ class JournalProvider(Provider):
         self,
         connection: AsyncConnection,
         task_anchor_repo: TaskAnchorRepository,
+        task_event_cancellation: TaskEventCancellationService,
         event_publisher: OutboxEventPublisher,
     ) -> TaskJournalMergeService:
         """Provide the tasks domain's half of a journal merge.
@@ -663,6 +664,7 @@ class JournalProvider(Provider):
         return TaskJournalMergeService(
             task_anchor_repo=task_anchor_repo,
             task_list_repo=SqlTaskListRepository(connection),
+            task_event_cancellation=task_event_cancellation,
             event_publisher=event_publisher,
         )
 
@@ -759,7 +761,10 @@ class JournalProvider(Provider):
 
     @provide(scope=Scope.REQUEST)
     def task_series_recurrence_service(
-        self, connection: AsyncConnection, event_publisher: OutboxEventPublisher
+        self,
+        connection: AsyncConnection,
+        task_event_cancellation: TaskEventCancellationService,
+        event_publisher: OutboxEventPublisher,
     ) -> TaskSeriesRecurrenceService:
         """Provide the tasks domain's half of a series delete or merge.
 
@@ -768,6 +773,7 @@ class JournalProvider(Provider):
         """
         return TaskSeriesRecurrenceService(
             task_recurrence_repo=SqlTaskRecurrenceRepository(connection),
+            task_event_cancellation=task_event_cancellation,
             event_publisher=event_publisher,
         )
 

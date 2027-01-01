@@ -1024,6 +1024,19 @@ month and year steps need the domain's
   tasks it could see, and the `RESTRICT` foreign key then refuses the list (`23001`, or `23503`
   before PostgreSQL 18). `SqlTaskListRepository.delete` answers `TaskListBusyError`, the retryable
   409 it gives for any other holder, and the whole delete rolls back.
+- **Lock order: series, journals, tasks, list.** A completion holds the series
+  `FOR KEY SHARE`; a write that settles its waiting tasks (an event cancelled or restored, a journal
+  merged or joining) takes it `FOR NO KEY UPDATE`, so two of them queue without stopping a completion;
+  a series delete or merge takes it `FOR UPDATE`. A journal whose event is changing is taken `FOR UPDATE`, which a completion's
+  `FOR KEY SHARE` on its next journal respects. The ordinary edit's `FOR NO KEY UPDATE` does not, so a
+  copy could otherwise land in a journal as it was cancelled.
+- **A copy is never older than its original's close.** `insert_recurring_copy` stamps `created_at`
+  with the later of `now()` and the original's `closed_at`. `now()` is when the transaction began, so
+  a sync begun just before a cancellation would otherwise make a copy that did not count as one.
+- **Two rare deadlocks are accepted**, where the caller already holds something later in that order:
+  a journal joining a series from Google (holding the recurrence key and the journal) against a merge
+  of that series; and a series merge, which settles while holding its tasks, against a delete of one of
+  its journals. PostgreSQL aborts one side whole; the stream redelivers, or the user retries.
 - The downgrade refuses while any task recurs or records its original.
 
 Migration `0152` adds `stopped_series_name` (`varchar(500)`, as `journal_series.name`): the series a

@@ -802,6 +802,9 @@ EVENT_CANCELLATION = "its event is cancelled, and the routine carries on"
 COPY_DELETION = "deleting a waiting task's copy ends the wait"
 TWO_TASK_PATHS = {RECURRING_COMPLETION, EVENT_CANCELLATION, COPY_DELETION}
 
+# Duplicates are only known once the absorbed tasks have moved and settled.
+IDENTICAL_TASK_MERGE = "series merge drops an identical task"
+
 WRITE_PATHS: list[WritePath] = [
     WritePath(
         name="create",
@@ -1031,11 +1034,11 @@ WRITE_PATHS: list[WritePath] = [
         expects=["updated:recurrence"],
     ),
     WritePath(
-        name="series merge drops an identical task",
-        ports=frozenset({"delete_tasks_identical_in"}),
+        name=IDENTICAL_TASK_MERGE,
+        ports=frozenset({"remove_duplicate_routines"}),
         seed=_seed_identical_tasks_in_two_series,
         act=_act_merge_the_series_away,
-        expects=["deleted"],
+        expects=["updated:recurrence", "deleted"],
     ),
     WritePath(
         name=EVENT_CANCELLATION,
@@ -1289,7 +1292,8 @@ class TestEveryWritePathPublishes:
         [
             path
             for path in WRITE_PATHS
-            if path.name not in RETAINING_PATHS | TWO_TASK_PATHS
+            if path.name
+            not in RETAINING_PATHS | TWO_TASK_PATHS | {IDENTICAL_TASK_MERGE}
         ],
         ids=lambda path: path.name,
     )
@@ -1304,7 +1308,8 @@ class TestEveryWritePathPublishes:
         A write that leaves a due journal — a retarget, or a plain edit that
         replaces or clears one — publishes the link it retains and then its
         own event. Nothing else may publish more than one event for a task
-        (a path that writes two tasks publishes one for each).
+        (a path that writes two tasks publishes one for each), except a series
+        merge, which moves every task before it can tell which are duplicates.
         Asserted against what each path **actually published** rather than against its declared
         ``expects``, because a change that made a second path publish twice
         would ordinarily arrive with its expectation updated to match — and

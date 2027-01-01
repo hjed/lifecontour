@@ -1,5 +1,7 @@
 """SQL implementation of :class:`TaskRecurrenceRepository`."""
 
+from collections.abc import Collection, Iterable
+from typing import Any
 from uuid import UUID
 
 from core_shared.models.tasks import SeriesRecurrence, TaskStatus
@@ -7,7 +9,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.tasks.adapters.sql.task_repository import recurrence_columns
-from app.core.tasks.models.repositories import OwnedTask, TaskRecurrenceRepository
+from app.core.tasks.models.repositories import (
+    DuplicateRoutines,
+    OwnedTask,
+    TaskRecurrenceRepository,
+)
 
 _LOCK_SERIES_TASKS = text(
     """
@@ -23,38 +29,108 @@ _LOCK_TASKS_TO_COMPARE = text(
     """
     SELECT id
     FROM tasks
-    WHERE recurrence_series_id = :absorbed_id
-       OR (recurrence_series_id = :survivor_id AND status = :open)
+    WHERE recurrence_series_id = :survivor_id
+       OR id = ANY(:moved_ids)
+       OR id IN (SELECT recurrence_of_task_id FROM tasks WHERE id = ANY(:moved_ids))
     ORDER BY id
     FOR UPDATE
     """
-).bindparams(open=TaskStatus.NOT_DONE.value)
+)
 
-_DELETE_IDENTICAL = text(
-    """
-    DELETE FROM tasks AS duplicate
-    USING tasks AS kept
-    WHERE duplicate.recurrence_series_id = :absorbed_id
-      AND kept.recurrence_series_id = :survivor_id
-      AND duplicate.status = :open
-      AND kept.status = :open
-      AND (kept.user_id, kept.task_list_id, kept.text, kept.flagged, kept.icon,
-           kept.due_date, kept.due_journal_id, kept.creating_journal_id)
+# An event restored by the merge leaves its task a one-off beside the copy that
+# carries the routine on, so a routine is its recurring task and, open, the task
+# that one is the copy of. A copy that is done carries nothing on.
+_ROUTINES = """
+    routines AS (
+        SELECT t.*,
+               (t.id = ANY(:moved_ids)
+                OR COALESCE(t.recurrence_of_task_id = ANY(:moved_ids), false)
+                OR EXISTS (SELECT 1 FROM tasks copy
+                           WHERE copy.recurrence_of_task_id = t.id
+                             AND copy.id = ANY(:moved_ids))) AS moved,
+               ARRAY(SELECT contact_id FROM task_contacts
+                     WHERE task_id = t.id ORDER BY contact_id) AS contact_ids,
+               ARRAY(SELECT journal_id FROM task_intermediate_journals
+                     WHERE task_id = t.id ORDER BY journal_id) AS linked_journal_ids
+        FROM tasks t
+        WHERE (t.recurrence_series_id = :survivor_id
+               AND t.status IN (:open, :cancelled))
+           OR (t.status = :open
+               AND EXISTS (SELECT 1 FROM tasks copy
+                           WHERE copy.recurrence_of_task_id = t.id
+                             AND copy.recurrence_series_id = :survivor_id
+                             AND copy.status IN (:open, :cancelled)))
+    ),
+    twins AS (
+        SELECT duplicate.id, duplicate.status,
+               kept.recurrence_series_id IS NOT NULL AS kept_recurs
+        FROM routines duplicate
+        JOIN routines kept
+          ON (kept.status, kept.user_id, kept.task_list_id, kept.text, kept.flagged,
+              kept.icon, kept.due_date, kept.due_journal_id,
+              kept.creating_journal_id, kept.contact_ids, kept.linked_journal_ids)
+             IS NOT DISTINCT FROM
+             (duplicate.status, duplicate.user_id, duplicate.task_list_id,
+              duplicate.text, duplicate.flagged, duplicate.icon,
+              duplicate.due_date, duplicate.due_journal_id,
+              duplicate.creating_journal_id, duplicate.contact_ids,
+              duplicate.linked_journal_ids)
+        WHERE duplicate.moved AND NOT kept.moved
+    )
+"""
+
+_STATUSES = {
+    "open": TaskStatus.NOT_DONE.value,
+    "cancelled": TaskStatus.CANCELLED.value,
+}
+
+# With its one-off original a duplicate of a task that recurs, an untouched copy
+# would be that task's routine a second time.
+_FIND_IDENTICAL = text(
+    f"""
+    WITH {_ROUTINES}
+    SELECT id FROM twins WHERE status = :open
+    UNION
+    SELECT copy.id
+    FROM twins
+    JOIN routines original ON original.id = twins.id
+    JOIN routines copy ON copy.recurrence_of_task_id = original.id
+    WHERE twins.status = :open
+      AND twins.kept_recurs
+      AND original.recurrence_series_id IS NULL
+      AND copy.status = :open
+      AND copy.linked_journal_ids = '{{}}'
+      AND (copy.task_list_id, copy.text, copy.flagged, copy.icon, copy.due_date,
+           copy.contact_ids)
           IS NOT DISTINCT FROM
-          (duplicate.user_id, duplicate.task_list_id, duplicate.text,
-           duplicate.flagged, duplicate.icon, duplicate.due_date,
-           duplicate.due_journal_id, duplicate.creating_journal_id)
-      AND ARRAY(SELECT contact_id FROM task_contacts
-                WHERE task_id = kept.id ORDER BY contact_id)
-        = ARRAY(SELECT contact_id FROM task_contacts
-                WHERE task_id = duplicate.id ORDER BY contact_id)
-      AND ARRAY(SELECT journal_id FROM task_intermediate_journals
-                WHERE task_id = kept.id ORDER BY journal_id)
-        = ARRAY(SELECT journal_id FROM task_intermediate_journals
-                WHERE task_id = duplicate.id ORDER BY journal_id)
-    RETURNING duplicate.id, duplicate.user_id
+          (original.task_list_id, original.text, original.flagged, original.icon,
+           original.due_date, original.contact_ids)
     """
-).bindparams(open=TaskStatus.NOT_DONE.value)
+).bindparams(**_STATUSES)
+
+_END_DUPLICATE_WAITS = text(
+    f"""
+    WITH {_ROUTINES}
+    UPDATE tasks AS waiting
+    SET recurrence_mode = NULL,
+        recurrence_interval_count = NULL,
+        recurrence_interval_unit = NULL,
+        recurrence_series_id = NULL,
+        updated_at = now()
+    WHERE waiting.status = :cancelled
+      AND waiting.recurrence_series_id = :survivor_id
+      AND (waiting.id IN (SELECT id FROM twins WHERE status = :cancelled)
+           OR EXISTS (SELECT 1 FROM tasks copy
+                      WHERE copy.id = ANY(:duplicate_ids)
+                        AND copy.recurrence_of_task_id = waiting.id
+                        AND copy.created_at >= waiting.closed_at))
+    RETURNING waiting.id, waiting.user_id
+    """
+).bindparams(**_STATUSES)
+
+_DELETE_TASKS = text(
+    "DELETE FROM tasks WHERE id = ANY(:duplicate_ids) RETURNING id, user_id"
+)
 
 _WRITE_RECURRENCE = text(
     """
@@ -90,13 +166,28 @@ class SqlTaskRecurrenceRepository(TaskRecurrenceRepository):
             )
         return tasks
 
-    async def delete_tasks_identical_in(
-        self, *, absorbed_series_id: UUID, survivor_series_id: UUID
-    ) -> list[OwnedTask]:
-        series = {"absorbed_id": absorbed_series_id, "survivor_id": survivor_series_id}
-        await self.conn.execute(_LOCK_TASKS_TO_COMPARE, series)
-        rows = await self.conn.execute(_DELETE_IDENTICAL, series)
-        return sorted(
-            (OwnedTask(task_id=row.id, user_id=row.user_id) for row in rows),
-            key=lambda task: task.task_id,
+    async def remove_duplicate_routines(
+        self, *, moved_task_ids: Collection[int], survivor_series_id: UUID
+    ) -> DuplicateRoutines:
+        compared = {
+            "moved_ids": list(moved_task_ids),
+            "survivor_id": survivor_series_id,
+        }
+        await self.conn.execute(_LOCK_TASKS_TO_COMPARE, compared)
+        duplicate_ids = list(await self.conn.scalars(_FIND_IDENTICAL, compared))
+        ended = await self.conn.execute(
+            _END_DUPLICATE_WAITS, {**compared, "duplicate_ids": duplicate_ids}
         )
+        deleted = await self.conn.execute(
+            _DELETE_TASKS, {"duplicate_ids": duplicate_ids}
+        )
+        return DuplicateRoutines(
+            deleted=_owned_in_order(deleted), no_longer_waiting=_owned_in_order(ended)
+        )
+
+
+def _owned_in_order(rows: Iterable[Any]) -> list[OwnedTask]:
+    return sorted(
+        (OwnedTask(task_id=row.id, user_id=row.user_id) for row in rows),
+        key=lambda task: task.task_id,
+    )

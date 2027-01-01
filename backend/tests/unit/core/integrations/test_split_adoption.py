@@ -96,6 +96,7 @@ async def test_the_old_recurrence_is_locked_before_anything_is_written() -> None
         transaction=NO_TRANSACTION,
         source=Provenance.GOOGLE_CALENDAR,
         changed_by="google",
+        settle_waiting=False,
     )
 
 

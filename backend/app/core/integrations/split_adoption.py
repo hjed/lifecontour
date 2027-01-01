@@ -196,6 +196,7 @@ class SplitAdopter:
                 into_split_recurring_event_id=(
                     old_link.recurring_event_id if old_link else None
                 ),
+                settle_waiting=False,
                 transaction=transaction,
                 source=source,
                 changed_by=changed_by,

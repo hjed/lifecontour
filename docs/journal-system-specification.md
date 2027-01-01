@@ -276,7 +276,12 @@ works like this (`JournalSeriesMergeService`, REST
 5. **Pairs fail alone.** Each pair merges in its own savepoint. If the journal
    merge refuses a pair (for example, one journal is the other's ancestor), that
    pair is reported as `failed` and its source journal still joins D.
-6. **The recurrence follows D.** If S came from a recurring calendar event, its
+6. **Recurring tasks follow D.** A task recurring in S recurs in D, and one
+   identical to a task already there merges into it. A pair in which one event
+   was cancelled cancels or reopens its tasks by the state the merged journal
+   ends in (see
+   [When a recurring task's series changes](architecture/domain-architecture.md#when-a-recurring-tasks-series-changes)).
+7. **The recurrence follows D.** If S came from a recurring calendar event, its
    `(calendar_id, recurring_event_id)` goes into
    `journal_series_recurrence_aliases` against D. Later syncs of that
    recurrence add their instances to D instead of re-creating S. Aliases that S

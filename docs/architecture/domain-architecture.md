@@ -1415,13 +1415,21 @@ A merge ends in `SeriesAbsorber.absorb`, shared by `JournalSeriesMergeService` a
 the absorbed series' recurrences, moves its journals, calls
 `TaskSeriesRecurrenceService.follow_survivor` and deletes the row. The tasks follow the journals, so
 the survivor already holds the next journal when a waiting completion looks for it. Each task
-publishes `recurrence: (old series, survivor)`.
+publishes `recurrence: (old series, survivor)`. `follow_survivor` then
+[settles](#when-a-recurring-tasks-event-is-cancelled) the survivor, because the journals it gained may
+hold the next live event of a task that was waiting.
 
-**Identical tasks become one.** `follow_survivor` first deletes each open task that matches an open
-one in the survivor on list, text, dates, journals, flag, icon and contacts
-(`delete_tasks_identical_in`), with a `TaskDeleted` each. It runs after the confirmed journal pairs
-have merged, so two tasks due the same day by then share a due journal. Where a day's journals were
-left unmerged the due journals differ, and both tasks stay, as both journals do.
+**Identical tasks become one.** Last, `follow_survivor` deletes each open task it moved that matches
+one of the survivor's own on list, text, dates, journals, flag, icon and contacts
+(`remove_duplicate_routines`), with a `TaskDeleted` each. It runs after the confirmed journal pairs
+have merged, so two tasks due the same day by then share a due journal, and after settling, which can
+itself bring two together. Where a day's journals were left unmerged the due journals differ, and both
+tasks stay, as both journals do. A cancelled event on one side adds two cases:
+
+- A task the merge reopened as a one-off matches too, and its untouched copy goes with it: the
+  survivor's own task carries that routine on.
+- A waiting task stops recurring when it matches a waiting one, or when its copy is deleted here.
+  Otherwise the next settle would make the copy again.
 
 The sync's processor is built by hand and gets its absorber from `series_absorber_on`.
 
@@ -1475,6 +1483,10 @@ around a cancellation, around a whole series' (every journal marked, then settle
 update of a cancelled event. It also settles when `add_member` reports a journal new to the series,
 which is how a waiting task finds a live event added later. `JournalSeriesService` does the same when
 the user adds a journal to a series.
+
+`JournalMergeService` watches both journals before it moves anything and calls `settle_merge` once the
+survivor has its final state. A task that lands in the journal its copy is already in stays cancelled
+and gives the routine to the copy.
 
 A join settles while holding the recurrence key and the new journal, so it can deadlock with a merge
 of the same series. PostgreSQL aborts one side whole; the stream redelivers, or the user retries.

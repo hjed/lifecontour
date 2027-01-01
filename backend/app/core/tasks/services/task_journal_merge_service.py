@@ -14,13 +14,14 @@ do it rather than by constructing task or list events itself — the
 ports-and-adapters stance the domain architecture document takes, applied to a
 write instead of a read.
 
-It has two calls, run in step 0 of the merge one after the other: the task
-links, which lock both journals and then the tasks, and the lists associated
-with the absorbed journal, which follow the survivor and are locked last.
+It has three calls, run in step 0 of the merge one after the other: the watch on
+both events, which holds their series and the journals; the task links, which
+lock both journals and then the tasks; and the lists associated with the
+absorbed journal, which follow the survivor and are locked last.
 
 **No new ABC.** ``TaskAnchorRepository`` and ``TaskListRepository`` are
 abstract ports because adapters vary; this has one implementation and one
-consumer, and its two methods are already the whole of the capability the
+consumer, and its methods are already the whole of the capability the
 journal domain is being handed — it can move what names the absorbed journal
 and do nothing else. A second name for the same contract would be ceremony,
 and the class is small enough to read as its own interface.
@@ -33,6 +34,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.core.tasks.models.events import TaskJournalLinksRepointed
 from app.core.tasks.models.repositories import TaskAnchorRepository, TaskListRepository
 from app.core.tasks.models.task_list_events import TaskListUpdated
+from app.core.tasks.services.task_event_cancellation_service import (
+    EventWatch,
+    TaskEventCancellationService,
+)
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 from app.infrastructure.unit_of_work import transactional
 
@@ -46,11 +51,37 @@ class TaskJournalMergeService:
         self,
         task_anchor_repo: TaskAnchorRepository,
         task_list_repo: TaskListRepository,
+        task_event_cancellation: TaskEventCancellationService,
         event_publisher: OutboxEventPublisher,
     ) -> None:
         self.task_anchor_repo = task_anchor_repo
         self.task_list_repo = task_list_repo
+        self.task_event_cancellation = task_event_cancellation
         self.event_publisher = event_publisher
+
+    async def watch_events(
+        self,
+        *,
+        source_journal_id: int,
+        target_journal_id: int,
+        user_id: str,
+        transaction: AsyncConnection,
+        source: Provenance = Provenance.SYSTEM,
+        changed_by: str = "system",
+    ) -> EventWatch:
+        """Note whether either journal is a cancelled event, before anything moves.
+
+        Settled with :meth:`EventWatch.settle_merge` once the survivor has its
+        final state, so the recurring tasks on both follow it. It holds the
+        journals' series, then the journals, so it comes before the re-point.
+        """
+        return await self.task_event_cancellation.watch(
+            [source_journal_id, target_journal_id],
+            user_id=user_id,
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
+        )
 
     @transactional
     async def repoint_journal_links(

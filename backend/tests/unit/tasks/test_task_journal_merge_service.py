@@ -61,6 +61,7 @@ def service(
     return TaskJournalMergeService(
         task_anchor_repo=anchor_repo,
         task_list_repo=list_repo,
+        task_event_cancellation=AsyncMock(),
         event_publisher=event_publisher,
     )
 

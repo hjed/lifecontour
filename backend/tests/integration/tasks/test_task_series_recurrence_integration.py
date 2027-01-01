@@ -478,7 +478,11 @@ class TestIdenticalTasksInMergedSeries:
 
         assert not await task_exists(async_connection, twins.duplicate_id)
         assert await task_exists(async_connection, twins.kept_id)
-        (event,) = await task_events(async_connection)
+        moved, event = await task_events(async_connection)
+        assert (moved.event_type, moved.aggregate_id) == (
+            "TaskUpdated",
+            twins.duplicate_id,
+        )
         assert (event.event_type, event.aggregate_id) == (
             "TaskDeleted",
             twins.duplicate_id,
