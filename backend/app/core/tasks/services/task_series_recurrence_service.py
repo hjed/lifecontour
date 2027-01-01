@@ -5,6 +5,7 @@ recurring in it, and what each of them announces, belongs here — the same seam
 as :class:`TaskJournalDeletionService` is for a journal delete.
 """
 
+from collections.abc import Collection
 from uuid import UUID
 
 import structlog
@@ -67,7 +68,7 @@ class TaskSeriesRecurrenceService:
         transaction: AsyncConnection,
         source: Provenance = Provenance.SYSTEM,
         changed_by: str = "system",
-    ) -> None:
+    ) -> list[int]:
         """Make every task of a series about to be absorbed recur in the survivor.
 
         The survivor's waiting tasks are then settled, because the journals it
@@ -75,13 +76,17 @@ class TaskSeriesRecurrenceService:
         in both series made one: settling can itself bring two tasks together.
         The caller holds both series and has merged and moved the journals,
         which is what makes two tasks due on one day share a due journal. One
-        about to restore an event in the survivor passes ``settle_waiting=False``
-        and settles afterwards.
+        about to restore an event in the survivor passes ``settle_waiting=False``,
+        settles afterwards, and then calls :meth:`remove_duplicate_routines`.
+
+        Returns:
+            The ids of the tasks that moved.
         """
         survivor = SeriesRecurrence(series_id=survivor_series_id)
         moved = await self._replace(
             absorbed_series_id, survivor, transaction, source, changed_by
         )
+        moved_task_ids = [task.task_id for task in moved]
         if settle_waiting:
             await self.task_event_cancellation.settle(
                 [survivor_series_id],
@@ -90,10 +95,30 @@ class TaskSeriesRecurrenceService:
                 source=source,
                 changed_by=changed_by,
             )
-        if not moved:
+            await self.remove_duplicate_routines(
+                moved_task_ids=moved_task_ids,
+                survivor_series_id=survivor_series_id,
+                transaction=transaction,
+                source=source,
+                changed_by=changed_by,
+            )
+        return moved_task_ids
+
+    @transactional
+    async def remove_duplicate_routines(
+        self,
+        *,
+        moved_task_ids: Collection[int],
+        survivor_series_id: UUID,
+        transaction: AsyncConnection,
+        source: Provenance = Provenance.SYSTEM,
+        changed_by: str = "system",
+    ) -> None:
+        """Make one of each routine that the moved tasks and the survivor both hold."""
+        if not moved_task_ids:
             return
         duplicates = await self.task_recurrence_repo.remove_duplicate_routines(
-            moved_task_ids=[task.task_id for task in moved],
+            moved_task_ids=moved_task_ids,
             survivor_series_id=survivor_series_id,
         )
         for duplicate in duplicates.deleted:
@@ -108,7 +133,7 @@ class TaskSeriesRecurrenceService:
             )
         await self._announce(
             duplicates.no_longer_recurring,
-            survivor,
+            SeriesRecurrence(series_id=survivor_series_id),
             None,
             transaction,
             source,

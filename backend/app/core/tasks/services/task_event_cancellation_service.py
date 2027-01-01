@@ -381,14 +381,17 @@ class EventWatch:
     source: Provenance
     changed_by: str
 
-    async def settle(self) -> None:
-        """Settle the series if the write cancelled or restored any of the events."""
+    async def settle(self, *, journals_joined: bool = False) -> None:
+        """Settle the series if the write cancelled or restored any of the events.
+
+        ``journals_joined`` settles it anyway, for journals it gained meanwhile.
+        """
         if not self.series_ids:
             return
         live = await self.cancellation.waiting_repo.find_live_journals(
             self.journal_ids, self.user_id
         )
-        if live != self.live_before:
+        if journals_joined or live != self.live_before:
             await self._settle(self.live_before - live)
 
     async def settle_merge(self, survivor_id: int) -> None:

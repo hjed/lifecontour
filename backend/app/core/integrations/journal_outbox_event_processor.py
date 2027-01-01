@@ -100,6 +100,7 @@ from app.core.integrations.models.unmatched_participant import (
 )
 from app.core.integrations.split_adoption import (
     SplitAdopter,
+    SplitAdoption,
     adopted_journal_data,
     find_split_predecessor,
 )
@@ -860,6 +861,7 @@ class JournalOutboxEventProcessor:
                 changed_by=payload.integration_source or "system",
             )
             journal_data = adopted_journal_data(journal_data, existing_journal)
+        adopting = split_adoption is not None
 
         # ETag idempotency check — only skip when etag is non-null
         existing_link = await self._find_external_event_link(
@@ -928,6 +930,8 @@ class JournalOutboxEventProcessor:
                     "Backfilled external identity on unchanged event",
                     journal_id=existing_journal_id,
                 )
+            if split_adoption is not None:
+                await self._settle_adoption(split_adoption, existing_journal, payload)
             logger.info(
                 "Journal update skipped - ETag unchanged",
                 journal_id=existing_journal_id,
@@ -952,6 +956,10 @@ class JournalOutboxEventProcessor:
                 payload.rekeyed_from is not None
                 and merged_alias.journal_id == existing_journal_id
             ):
+                if split_adoption is not None:
+                    await self._settle_adoption(
+                        split_adoption, existing_journal, payload
+                    )
                 return _skipped_as_merged(
                     EVENT_TYPE_JOURNAL_EVENT_UPDATED, merged_alias, external_event_id
                 )
@@ -1020,7 +1028,6 @@ class JournalOutboxEventProcessor:
         link_updated_at = rekeyed_link_synced_at or (
             existing_link.updated_at if existing_link else None
         )
-        adopting = split_adoption is not None
         reference_data = existing_link.reference_data if existing_link else None
         base = recorded_calendar_base(reference_data)
         # Keys are only read where there is a base to compare or record.
@@ -1049,7 +1056,7 @@ class JournalOutboxEventProcessor:
         # which would otherwise be taken ahead of the series locks below - the
         # opposite order to a split adoption.
         watch = None
-        if (
+        if adopting or (
             existing_calendar_info is not None
             and existing_calendar_info.event_state == EventState.CANCELLED.value
         ):
@@ -1116,7 +1123,7 @@ class JournalOutboxEventProcessor:
                 saved_journal.id, calendar_info_data
             )
         if watch is not None:
-            await watch.settle()
+            await watch.settle(journals_joined=adopting)
         elif restored:
             await self._settle_restored(
                 saved_journal, integration_source=payload.integration_source
@@ -1158,6 +1165,8 @@ class JournalOutboxEventProcessor:
             series_name=saved_journal.title,
             integration_source=payload.integration_source,
         )
+        if split_adoption is not None:
+            await self._remove_duplicate_routines(split_adoption, payload)
 
         # Sync contact relationships (e.g. invitees)
         await self._sync_contact_relationships(
@@ -2019,6 +2028,32 @@ class JournalOutboxEventProcessor:
             transaction=self.connection,
             source=_provenance_for_source(integration_source),
             changed_by=integration_source or "system",
+        )
+
+    async def _settle_adoption(
+        self,
+        adoption: SplitAdoption,
+        journal: Journal,
+        payload: JournalSyncEventData,
+    ) -> None:
+        """Settle after an adoption that brought journals in but updates none."""
+        assert journal.id is not None
+        watch = await self._watch_events(
+            [journal.id],
+            user_id=journal.user_id,
+            integration_source=payload.integration_source,
+        )
+        await watch.settle(journals_joined=True)
+        await self._remove_duplicate_routines(adoption, payload)
+
+    async def _remove_duplicate_routines(
+        self, adoption: SplitAdoption, payload: JournalSyncEventData
+    ) -> None:
+        await self.split_adopter.remove_duplicate_routines(
+            adoption,
+            transaction=self.connection,
+            source=_provenance_for_source(payload.integration_source),
+            changed_by=payload.integration_source or "system",
         )
 
     async def _has_live_links(self, journal_id: int) -> bool:

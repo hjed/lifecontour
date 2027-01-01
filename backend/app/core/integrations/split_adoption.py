@@ -45,17 +45,18 @@ from app.core.journal.services.journal_date_resolver import (
     local_date,
     local_day_window,
 )
-from app.core.journal.services.series_absorber import SeriesAbsorber
+from app.core.journal.services.series_absorber import AbsorbedTasks, SeriesAbsorber
 
 
 @dataclass(frozen=True)
 class SplitAdoption:
-    """Where the adopted journal sat in the old recurrence."""
+    """Where the adopted journal sat in the old recurrence, and what was folded in."""
 
     journal_id: int
     calendar_id: UUID
     old_recurring_event_id: str | None
     old_start: datetime | None
+    absorbed: AbsorbedTasks | None
 
 
 @dataclass(frozen=True)
@@ -176,8 +177,12 @@ class SplitAdopter:
         """Fold the new recurrence into the old series; note where the journal was.
 
         Call it before the update re-points the link, which is what moves the
-        journal out of the old recurrence. The old recurrence is locked first,
-        before anything is written, in the order the cancel handlers take it.
+        journal out of the old recurrence. The caller settles the series' waiting
+        tasks once the journal is live again, then calls
+        :meth:`remove_duplicate_routines`: settled here, a task cancelled in
+        this journal would have its copy sent past it. The old recurrence is
+        locked first, before anything is written, in the order the cancel
+        handlers take it.
         """
         assert journal.id is not None
         old_link = await self.link_repo.find_by_journal(journal.id, calendar_id)
@@ -187,8 +192,9 @@ class SplitAdopter:
             )
         new_key = payload.series_recurring_event_id or payload.recurring_event_id
         into_key = payload.split_adopted_from
+        absorbed = None
         if new_key and into_key and new_key != into_key:
-            await self.series_absorber.adopt_recurrence(
+            absorbed = await self.series_absorber.adopt_recurrence(
                 user_id=journal.user_id,
                 calendar_id=calendar_id,
                 recurring_event_id=new_key,
@@ -206,7 +212,25 @@ class SplitAdopter:
             calendar_id=calendar_id,
             old_recurring_event_id=old_link.recurring_event_id if old_link else None,
             old_start=old_link.event_date_range_start if old_link else None,
+            absorbed=absorbed,
         )
+
+    async def remove_duplicate_routines(
+        self,
+        adoption: SplitAdoption,
+        *,
+        transaction: AsyncConnection,
+        source: Provenance,
+        changed_by: str,
+    ) -> None:
+        """Make one of each routine both recurrences held, now they are settled."""
+        if adoption.absorbed is not None:
+            await self.series_absorber.remove_duplicate_routines(
+                adoption.absorbed,
+                transaction=transaction,
+                source=source,
+                changed_by=changed_by,
+            )
 
     async def finish(
         self, adoption: SplitAdoption, *, source: Provenance, changed_by: str
