@@ -667,7 +667,7 @@ class TypeDataConverter:
     def gear_maintenance_data_to_schema(data: GearMaintenanceData) -> dict[str, Any]:
         """Convert GearMaintenanceData domain entity to API schema."""
         return GearMaintenanceDataSchema(
-            gear_item_id=str(data.gear_item_id),
+            gear_item_id=str(data.gear_item_id) if data.gear_item_id else None,
             maintenance_type=data.maintenance_type,
             activity_types=data.activity_types,
             retirement_reason=data.retirement_reason,

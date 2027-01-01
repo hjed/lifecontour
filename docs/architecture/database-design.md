@@ -517,6 +517,16 @@ pitches, so the gear used on a trip lives on the trip's own journal:
   events, so nothing was pushed to Snipe-IT); the entry kept them as a mirror of its first item while
   readers moved to the items table, and `0120` dropped them.
 
+A `GEAR_MAINTENANCE` entry lists many gear items the same way:
+
+- `journal_gear_maintenance_data` — the **entry**, `journal_id` pk, with what applies to all its gear:
+  `maintenance_type`, `activity_types`, `retirement_reason`.
+- `journal_gear_maintenance_items` — one row per item: pk `(journal_id, gear_item_id)`, `position`, timestamps,
+  with the same foreign keys as `journal_gear_usage_items`. Deleting a gear item keeps the entry and
+  its other items.
+- **Migration** `0156` copied every existing entry's gear item into one item, writing no events. The
+  entry's own `gear_item_id` mirrors its first item until every reader uses the items table.
+
 #### Gear checkout state — the "checked out" definition (ITER16-003)
 
 The outdoor dashboard's "gear currently checked out" widget derives checkout state from existing

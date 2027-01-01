@@ -1,11 +1,14 @@
 """Integration tests for SqlLogbookExportRepository."""
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 import pytest
 from core_shared.models.journals import (
     ActivityTemplate,
     EventDateRange,
+    GearItem,
+    GearMaintenanceData,
     Journal,
 )
 from sqlalchemy import text
@@ -13,6 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.journal.adapters.sql.activity_template_repository import (
     SqlActivityTemplateRepository,
+)
+from app.core.journal.adapters.sql.gear_item_repository import SqlGearItemRepository
+from app.core.journal.adapters.sql.gear_maintenance_data_repository import (
+    SqlGearMaintenanceDataRepository,
 )
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
 from app.core.journal.adapters.sql.logbook_export_repository import (
@@ -628,3 +635,43 @@ async def test_get_logbook_entries_skips_routes_without_gpx(
 
     assert len(entries) == 1
     assert entries[0].route_gpx_data == []
+
+
+@pytest.mark.asyncio
+async def test_get_logbook_entries_carries_maintenance_details(
+    repo: SqlLogbookExportRepository,
+    journal_repo: JournalRepository,
+    async_connection: AsyncConnection,
+) -> None:
+    """A maintenance entry exports its gear list and the first item's name."""
+    user_id = "user_logbook_maintenance"
+    now = datetime.now(UTC)
+    gear = []
+    for name in ("Rope", "Harness"):
+        saved = await SqlGearItemRepository(async_connection).save(
+            GearItem(user_id=user_id, name=name)
+        )
+        assert saved.id is not None
+        gear.append(UUID(saved.id))
+    journal = await journal_repo.save(
+        Journal(
+            user_id=user_id,
+            title="Season check",
+            content="",
+            event_date_range=EventDateRange(start=now, end=now),
+        )
+    )
+    await SqlGearMaintenanceDataRepository(async_connection).save(
+        GearMaintenanceData(
+            journal_id=journal.id,
+            gear_item_ids=tuple(gear),
+            maintenance_type="routine inspection",
+        )
+    )
+
+    [entry] = await repo.get_logbook_entries(user_id=user_id)
+
+    assert entry.gear_maintenance_data is not None
+    assert entry.gear_maintenance_data.maintenance_type == "routine inspection"
+    assert entry.gear_maintenance_data.gear_item_ids == tuple(gear)
+    assert entry.gear_item_name == "Rope"

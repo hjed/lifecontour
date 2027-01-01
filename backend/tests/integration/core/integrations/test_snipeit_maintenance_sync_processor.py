@@ -6,6 +6,7 @@ maintenance calendar. Without that link the worker would push the import back to
 Snipe-IT as a new record, so these tests pin the link as a contract.
 """
 
+import dataclasses
 import json
 import uuid
 from datetime import UTC, datetime
@@ -20,6 +21,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.core.integrations.journal_outbox_event_processor import (
     JournalOutboxEventProcessingError,
     JournalOutboxEventProcessor,
+)
+from app.core.journal.adapters.sql.gear_maintenance_data_repository import (
+    SqlGearMaintenanceDataRepository,
 )
 from tests.integration.core.integrations.journal_sync_seeding import (
     USER_ID,
@@ -56,6 +60,7 @@ def _maintenance_event(
     title: str = "Split Canyoneroo 50 -> 34 + 15",
     version_hash: str | None = None,
     user_id: str = USER_ID,
+    previous_gear_item_id: str | None = None,
 ) -> OutboxEvent:
     """A ``journal_event.created``/``.updated`` shaped like the Snipe-IT worker's payload.
 
@@ -91,6 +96,10 @@ def _maintenance_event(
         "sync_action": sync_action,
         "existing_journal_id": existing_journal_id,
     }
+    if previous_gear_item_id is not None:
+        event_data["journal_data"]["gear_maintenance_data"]["previous_gear_item_id"] = (
+            previous_gear_item_id
+        )
     return OutboxEvent(
         id=uuid.uuid4(),
         event_type=f"journal_event.{sync_action}",
@@ -387,6 +396,116 @@ class TestSnipeItMaintenanceResyncKeepsLocalFields:
             {"journal_id": result["journal_id"]},
         )
         assert rows.fetchall() == []
+
+
+async def _import_with_gear(
+    connection: AsyncConnection, gear_count: int
+) -> tuple[JournalOutboxEventProcessor, list[str], int]:
+    """Import Snipe-IT maintenance 17, then list ``gear_count`` items on its journal.
+
+    Returns the processor, the gear item ids in order and the journal's id. The
+    record is on the first item.
+    """
+    gear = [await _create_gear_item(connection) for _ in range(gear_count)]
+    processor = build_processor(connection)
+    created = await _send(
+        processor, connection, _maintenance_event(gear[0], maintenance_id=17)
+    )
+    journal_id = int(created["journal_id"])
+    repo = SqlGearMaintenanceDataRepository(connection)
+    stored = await repo.find_by_journal_id(journal_id)
+    assert stored is not None
+    await repo.save(
+        dataclasses.replace(stored, gear_item_ids=tuple(uuid.UUID(g) for g in gear))
+    )
+    return processor, gear, journal_id
+
+
+async def _listed_gear(connection: AsyncConnection, journal_id: int) -> list[str]:
+    stored = await SqlGearMaintenanceDataRepository(connection).find_by_journal_id(
+        journal_id
+    )
+    assert stored is not None
+    return [str(gear_item_id) for gear_item_id in stored.gear_item_ids]
+
+
+@pytest.mark.integration
+class TestUpdatesKeepTheGearList:
+    """A record is one item of its journal's list, so its update never replaces it."""
+
+    async def test_an_update_on_the_same_item_keeps_the_others(
+        self, async_connection: AsyncConnection
+    ) -> None:
+        processor, gear, journal_id = await _import_with_gear(async_connection, 3)
+
+        await _send(
+            processor,
+            async_connection,
+            _maintenance_event(
+                gear[0],
+                maintenance_id=17,
+                maintenance_type="upgrading gear",
+                existing_journal_id=journal_id,
+            ),
+        )
+
+        assert await _listed_gear(async_connection, journal_id) == gear
+        row = await _maintenance_row(async_connection, journal_id)
+        assert row.maintenance_type == "upgrading gear"
+
+    async def test_a_record_moved_to_another_asset_swaps_its_item(
+        self, async_connection: AsyncConnection
+    ) -> None:
+        processor, gear, journal_id = await _import_with_gear(async_connection, 2)
+        moved_to = await _create_gear_item(async_connection)
+
+        await _send(
+            processor,
+            async_connection,
+            _maintenance_event(
+                moved_to,
+                maintenance_id=17,
+                existing_journal_id=journal_id,
+                previous_gear_item_id=gear[0],
+            ),
+        )
+
+        assert await _listed_gear(async_connection, journal_id) == [moved_to, gear[1]]
+
+    async def test_an_update_restores_a_removed_entry_with_the_records_item(
+        self, async_connection: AsyncConnection
+    ) -> None:
+        processor, gear, journal_id = await _import_with_gear(async_connection, 1)
+        await SqlGearMaintenanceDataRepository(async_connection).delete(journal_id)
+
+        await _send(
+            processor,
+            async_connection,
+            _maintenance_event(
+                gear[0],
+                maintenance_id=17,
+                existing_journal_id=journal_id,
+                previous_gear_item_id=gear[0],
+            ),
+        )
+
+        assert await _listed_gear(async_connection, journal_id) == gear
+
+    async def test_an_older_workers_move_still_reaches_a_single_item_journal(
+        self, async_connection: AsyncConnection
+    ) -> None:
+        processor, _, journal_id = await _import_with_gear(async_connection, 1)
+        moved_to = await _create_gear_item(async_connection)
+
+        await _send(
+            processor,
+            async_connection,
+            _maintenance_event(
+                moved_to, maintenance_id=17, existing_journal_id=journal_id
+            ),
+        )
+
+        assert await _listed_gear(async_connection, journal_id) == [moved_to]
 
 
 async def _journal_titles(connection: AsyncConnection) -> list[str]:

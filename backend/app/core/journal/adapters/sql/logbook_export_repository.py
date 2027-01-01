@@ -1,9 +1,11 @@
 """SQL-based repository for logbook export operations."""
 
+import dataclasses
 import json
 from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 from core_shared.models.journals import (
     AbseilingData,
@@ -284,6 +286,7 @@ class SqlLogbookExportRepository(LogbookExportRepository):
         outdoor_plan_data = await fetch_type_data("journal_outdoor_planning_data")
         outdoor_train_data = await fetch_type_data("journal_outdoor_training_data")
         gear_maint_data = await fetch_type_data("journal_gear_maintenance_data")
+        maintained_gear = await self._maintained_gear(final_journal_ids)
 
         # Resolve names for activity templates and gear items.
         # The template reference is consolidated onto ``journal_abseiling_data``
@@ -303,7 +306,9 @@ class SqlLogbookExportRepository(LogbookExportRepository):
             template_names = {row.id: row.name for row in result.fetchall()}
 
         gear_item_ids = [
-            d["gear_item_id"] for d in gear_maint_data.values() if d.get("gear_item_id")
+            gear_item_id
+            for listed in maintained_gear.values()
+            for gear_item_id in listed
         ]
         gear_item_names = {}
         if gear_item_ids:
@@ -405,7 +410,7 @@ class SqlLogbookExportRepository(LogbookExportRepository):
                         else v
                     )
                     for k, v in data_dict.items()
-                    if hasattr(domain_cls, k) or k in domain_cls.__annotations__
+                    if k in {field.name for field in dataclasses.fields(domain_cls)}
                 }
                 kwargs.update(extra)
                 try:
@@ -486,7 +491,9 @@ class SqlLogbookExportRepository(LogbookExportRepository):
                     OutdoorTrainingData, outdoor_train_data.get(row.id)
                 ),
                 gear_maintenance_data=create_if_exists(
-                    GearMaintenanceData, gear_maint_data.get(row.id)
+                    GearMaintenanceData,
+                    gear_maint_data.get(row.id),
+                    gear_item_ids=maintained_gear.get(row.id, ()),
                 ),
             )
 
@@ -497,9 +504,8 @@ class SqlLogbookExportRepository(LogbookExportRepository):
             if abseiling and abseiling.get("template_id"):
                 entry.template_name = template_names.get(abseiling["template_id"])
 
-            gear = gear_maint_data.get(row.id)
-            if gear and gear.get("gear_item_id"):
-                entry.gear_item_name = gear_item_names.get(gear["gear_item_id"])
+            if maintained := maintained_gear.get(row.id):
+                entry.gear_item_name = gear_item_names.get(maintained[0])
 
             entry.album_shared_links = album_shared_links.get(row.id, [])
             entry.route_gpx_data = route_gpx_data.get(row.id, [])
@@ -507,3 +513,22 @@ class SqlLogbookExportRepository(LogbookExportRepository):
             entries.append(entry)
 
         return entries
+
+    async def _maintained_gear(
+        self, journal_ids: list[int]
+    ) -> dict[int, tuple[UUID, ...]]:
+        """The gear items each GEAR_MAINTENANCE entry lists, in their order."""
+        result = await self.connection.execute(
+            text(
+                """
+                SELECT journal_id,
+                       array_agg(gear_item_id ORDER BY position, gear_item_id)
+                           AS gear_item_ids
+                FROM journal_gear_maintenance_items
+                WHERE journal_id = ANY(:journal_ids)
+                GROUP BY journal_id
+                """
+            ),
+            {"journal_ids": journal_ids},
+        )
+        return {row.journal_id: tuple(row.gear_item_ids) for row in result}
