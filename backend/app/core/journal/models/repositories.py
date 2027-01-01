@@ -303,6 +303,19 @@ class JournalRepository(ABC):
         pass
 
     @abstractmethod
+    async def lock_for_event_change(
+        self, journal_ids: Collection[int], user_id: str
+    ) -> None:
+        """Hold journals whose events are about to be cancelled or restored.
+
+        ``FOR UPDATE``, in ascending id. The ``FOR NO KEY UPDATE`` an ordinary
+        edit takes does not conflict with the ``FOR KEY SHARE`` a completed
+        task holds on the journal its copy is due in, so the copy could land in
+        a journal as it was being cancelled.
+        """
+        pass
+
+    @abstractmethod
     async def get_by_ids_for_user(
         self,
         user_id: str,

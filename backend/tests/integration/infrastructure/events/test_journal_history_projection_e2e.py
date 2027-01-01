@@ -125,6 +125,7 @@ def _mock_write_service(
         "gear_maintenance_data_repo",
         "gear_usage_data_repo",
         "tag_repo",
+        "task_event_cancellation",
     )
     kwargs: dict[str, object] = {name: AsyncMock() for name in repo_names}
     kwargs.update(real_repos)

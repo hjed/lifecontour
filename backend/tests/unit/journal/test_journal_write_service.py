@@ -69,6 +69,7 @@ def write_service(mock_journal_service, mock_journal_contact_service, mock_tag_s
         journal_contact_service=mock_journal_contact_service,
         tag_service=mock_tag_service,
         event_publisher=AsyncMock(),
+        task_event_cancellation=AsyncMock(),
         **repos,
     )
 
@@ -1002,6 +1003,20 @@ class TestUpdateJournalComposite:
 
 
 class TestRemoveTypeEvent:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("journal_type", "watched"),
+        [(JournalType.EVENT, 1), (JournalType.MOOD_RATING, 0)],
+    )
+    async def test_only_a_write_to_the_event_watches_its_tasks(
+        self, write_service, mock_transaction, journal_type: JournalType, watched: int
+    ):
+        await write_service.remove_type(1, journal_type, mock_transaction)
+
+        watch = write_service.task_event_cancellation.watch
+        assert watch.await_count == watched
+        assert watch.return_value.settle.await_count == watched
+
     @pytest.mark.asyncio
     async def test_remove_event_type_deletes_calendar_info(
         self, write_service, mock_journal_service, mock_transaction

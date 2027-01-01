@@ -57,6 +57,7 @@ class TaskEventCancellationService:
     **Call order.** :meth:`hold_series`, then the caller's own write to the
     journals — each cancelled one held ``FOR UPDATE`` — then :meth:`settle`. That
     is the order a completion locks in: series, journals, tasks, list.
+    :meth:`watch` does it around a write that may or may not change an event.
     """
 
     def __init__(
@@ -94,6 +95,36 @@ class TaskEventCancellationService:
                 return sorted(found)
             await self.series_repo.lock_for_settling(found - held, user_id)
             held |= found
+
+    async def watch(
+        self,
+        journal_ids: Collection[int],
+        *,
+        user_id: str,
+        transaction: AsyncConnection,
+        source: Provenance,
+        changed_by: str,
+    ) -> EventWatch:
+        """Note which of these events are live, before a write that may change that.
+
+        Call it before the write's first lock on the journals, and
+        :meth:`EventWatch.settle` after the write.
+        """
+        series_ids = await self.hold_series(journal_ids, user_id)
+        live: set[int] = set()
+        if series_ids:
+            await self.journal_repo.lock_for_event_change(journal_ids, user_id)
+            live = await self.waiting_repo.find_live_journals(journal_ids, user_id)
+        return EventWatch(
+            cancellation=self,
+            series_ids=series_ids,
+            journal_ids=journal_ids,
+            live_before=live,
+            user_id=user_id,
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
+        )
 
     @transactional
     async def settle(
@@ -174,8 +205,9 @@ class TaskEventCancellationService:
         return None if task_list is None or task_list.is_archived else task
 
     async def _settle_waiting(self, waiting: Task, settling: _Settling) -> None:
-        if waiting.due_journal_id is not None and await self.waiting_repo.is_live(
-            waiting.due_journal_id, settling.user_id
+        due_id = waiting.due_journal_id
+        if due_id is not None and await self.waiting_repo.find_live_journals(
+            [due_id], settling.user_id
         ):
             await self._reopen(waiting, settling)
         else:
@@ -295,3 +327,34 @@ class TaskEventCancellationService:
                 transaction=settling.transaction,
             )
         )
+
+
+@dataclass(frozen=True)
+class EventWatch:
+    """Events as they were before a write, to settle the tasks there after it."""
+
+    cancellation: TaskEventCancellationService
+    series_ids: Collection[UUID]
+    journal_ids: Collection[int]
+    live_before: set[int]
+    user_id: str
+    transaction: AsyncConnection
+    source: Provenance
+    changed_by: str
+
+    async def settle(self) -> None:
+        """Settle the series if the write cancelled or restored any of the events."""
+        if not self.series_ids:
+            return
+        live = await self.cancellation.waiting_repo.find_live_journals(
+            self.journal_ids, self.user_id
+        )
+        if live != self.live_before:
+            await self.cancellation.settle(
+                self.series_ids,
+                user_id=self.user_id,
+                cancelled_journal_ids=self.live_before - live,
+                transaction=self.transaction,
+                source=self.source,
+                changed_by=self.changed_by,
+            )

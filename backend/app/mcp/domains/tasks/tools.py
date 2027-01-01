@@ -334,12 +334,18 @@ async def set_task_status(
     place on its list. One that recurs in a journal series is copied into the
     series' next journal; if there is none, no copy is made and
     stopped_series_name in the answer names the series, so tell the user the task
-    will not come back. Cancelling a recurring task ends its recurrence.
+    will not come back. Cancelling a recurring task ends its recurrence. To skip
+    one occurrence, cancel its event instead: that cancels the task due in it and
+    leaves the next copy in the following journal. Setting a task that its event
+    cancelled back to not done or done leaves the routine with that copy, or
+    with the task itself when there is no copy or the copy's event was cancelled
+    too.
     Moving a done recurring task back to not done leaves the next copy as it is,
     and the task itself stops recurring: the routine carries on from the copy,
-    so tell the user the next one is still there. If the copy was cancelled, the
-    routine had already ended and neither recurs. If the copy was deleted, the
-    task keeps recurring.
+    so tell the user the next one is still there. If the copy was cancelled by
+    hand, the routine had already ended and neither recurs. If its event was
+    cancelled, the routine still carries on from it. If the copy was deleted,
+    the task keeps recurring.
 
     A task on an archived list is read-only, as the list is: this is refused,
     even when it would change nothing, until the list is unarchived.

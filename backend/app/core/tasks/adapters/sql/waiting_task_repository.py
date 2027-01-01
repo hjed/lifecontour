@@ -132,17 +132,16 @@ _FIND_COPY = text(
     """
 )
 
-_IS_LIVE = text(
+_FIND_LIVE_JOURNALS = text(
     """
-    SELECT EXISTS (
-        SELECT 1 FROM journals j
-        WHERE j.id = :journal_id
-          AND j.user_id = :user_id
-          AND NOT EXISTS (
-              SELECT 1 FROM journal_calendar_info info
-              WHERE info.journal_id = j.id AND info.event_state = :cancelled
-          )
-    )
+    SELECT j.id
+    FROM journals j
+    WHERE j.id = ANY(:journal_ids)
+      AND j.user_id = :user_id
+      AND NOT EXISTS (
+          SELECT 1 FROM journal_calendar_info info
+          WHERE info.journal_id = j.id AND info.event_state = :cancelled
+      )
     """
 ).bindparams(cancelled=EventState.CANCELLED.value)
 
@@ -249,11 +248,14 @@ class SqlWaitingTaskRepository(WaitingTaskRepository):
             else RoutineCopy(row.id, row.placed_by_hand, row.has_copy)
         )
 
-    async def is_live(self, journal_id: int, user_id: str) -> bool:
-        live = await self.conn.scalar(
-            _IS_LIVE, {"journal_id": journal_id, "user_id": user_id}
+    async def find_live_journals(
+        self, journal_ids: Collection[int], user_id: str
+    ) -> set[int]:
+        rows = await self.conn.scalars(
+            _FIND_LIVE_JOURNALS,
+            {"journal_ids": list(journal_ids), "user_id": user_id},
         )
-        return bool(live)
+        return set(rows)
 
     async def is_member(self, place: RoutinePlace, user_id: str) -> bool:
         member = await self.conn.scalar(
