@@ -208,7 +208,7 @@ class TaskCreated(DomainEvent):
     anywhere before it.
 
     The value is the ids a link row was actually **written** for, in the order
-    the caller named them — ``TaskService._link_contacts``' return, not the
+    the caller named them — ``TaskCreationRecorder.link_contacts``' return, not the
     request's list. On a create the two coincide, since a new task has no links
     to collide with; taking the written set anyway keeps this event saying what
     happened rather than what was asked for, which is what every other payload

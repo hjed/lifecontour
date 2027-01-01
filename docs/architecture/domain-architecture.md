@@ -1093,7 +1093,7 @@ Three things about the service half are load-bearing:
 the rule lands: it resolves the contacts with the owner-scoped `find_names_by_ids`, so a create or a
 link naming another user's contact raises `ContactNotFoundError`, exactly as a missing one does. This
 resolves the divergence recorded in [iteration 18](../tasks/iteration-18-home-dashboard-and-tasks.md).
-The batched insert (`_link_contacts` → `TaskRepository.add_contacts`) is only reached after that
+The batched insert (`TaskCreationRecorder.link_contacts` → `TaskRepository.add_contacts`) is only reached after that
 check; its foreign-key re-read covers a contact deleted in between, not ownership
 ([iteration 20](../tasks/iteration-20-entity-ownership.md) Phase 11).
 
@@ -1342,6 +1342,10 @@ task's own due journal, whenever the task is completed. So a task ticked off lat
 due today or already overdue; the copy is exempt from the rule that a due journal must be
 future-dated. A cancelled due journal still marks the task's place. A task with no due journal in the
 series has no place to count from and takes the first journal after today.
+
+`RecurringTaskCopier` owns the lookup, its locks and the copy, so that a completion is not the only
+write that can carry a routine on. Like every create it finishes through `TaskCreationRecorder`, which
+links the contacts and publishes `TaskCreated`.
 
 With no next journal there is no copy, and nothing is made later when one appears. The completed task
 keeps its recurrence and records the series' name as it was then, `stopped_series_name`, in the same

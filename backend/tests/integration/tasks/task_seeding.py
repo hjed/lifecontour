@@ -58,6 +58,7 @@ from app.core.tasks.adapters.sql.task_repository import (
     recurrence_columns,
 )
 from app.core.tasks.models.task_list_events import TASK_LIST_EVENT_TYPES
+from app.core.tasks.services.recurring_task_copier import RecurringTaskCopier
 from app.core.tasks.services.task_service import TaskService
 from app.infrastructure.di.contacts import ContactProvider
 from app.infrastructure.di.infrastructure import InfrastructureProvider
@@ -680,6 +681,23 @@ async def intermediate_journal_ids(conn: AsyncConnection, task_id: int) -> list[
     return [int(row.journal_id) for row in rows]
 
 
+def recurring_copier_on(
+    connection: AsyncConnection,
+    *,
+    task_repo: type[SqlTaskRepository] = SqlTaskRepository,
+    journal_repo: type[SqlJournalRepository] = SqlJournalRepository,
+) -> RecurringTaskCopier:
+    """A ``RecurringTaskCopier`` over real adapters on ``connection``."""
+    return RecurringTaskCopier(
+        task_repo=task_repo(connection),
+        journal_repo=journal_repo(connection),
+        series_repo=SqlJournalSeriesRepository(connection),
+        contact_repo=SqlContactRepository(connection),
+        date_resolver=JournalDateResolver(SqlUserSettingsRepository(connection)),
+        event_publisher=OutboxEventPublisher(connection),
+    )
+
+
 def service_on(
     connection: AsyncConnection,
     user_settings_repository: SqlUserSettingsRepository,
@@ -701,7 +719,9 @@ def service_on(
         task_repo=repo(connection),
         task_list_repo=task_list_repo(connection),
         journal_repo=journal_repo(connection),
-        series_repo=SqlJournalSeriesRepository(connection),
+        recurring_copier=recurring_copier_on(
+            connection, task_repo=repo, journal_repo=journal_repo
+        ),
         contact_repo=SqlContactRepository(connection),
         date_resolver=JournalDateResolver(user_settings_repo=user_settings_repository),
         event_publisher=OutboxEventPublisher(connection),

@@ -18,6 +18,7 @@ from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
 from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from app.core.tasks.models.repositories import TaskListRepository, TaskRepository
+from app.core.tasks.services.recurring_task_copier import RecurringTaskCopier
 from app.core.tasks.services.task_list_read_service import TaskListReadService
 from app.core.tasks.services.task_list_service import TaskListService
 from app.core.tasks.services.task_read_service import TaskReadService
@@ -106,12 +107,32 @@ class TaskProvider(Provider):
         )
 
     @provide(scope=Scope.REQUEST)
+    def recurring_task_copier(
+        self,
+        task_repo: TaskRepository,
+        journal_repo: JournalRepository,
+        series_repo: JournalSeriesRepository,
+        contact_repo: ContactRepository,
+        date_resolver: JournalDateResolver,
+        event_publisher: OutboxEventPublisher,
+    ) -> RecurringTaskCopier:
+        """Provide the copier that carries a recurring task on."""
+        return RecurringTaskCopier(
+            task_repo=task_repo,
+            journal_repo=journal_repo,
+            series_repo=series_repo,
+            contact_repo=contact_repo,
+            date_resolver=date_resolver,
+            event_publisher=event_publisher,
+        )
+
+    @provide(scope=Scope.REQUEST)
     def task_service(
         self,
         task_repo: TaskRepository,
         task_list_repo: TaskListRepository,
         journal_repo: JournalRepository,
-        series_repo: JournalSeriesRepository,
+        recurring_copier: RecurringTaskCopier,
         contact_repo: ContactRepository,
         date_resolver: JournalDateResolver,
         event_publisher: OutboxEventPublisher,
@@ -126,7 +147,7 @@ class TaskProvider(Provider):
             task_repo=task_repo,
             task_list_repo=task_list_repo,
             journal_repo=journal_repo,
-            series_repo=series_repo,
+            recurring_copier=recurring_copier,
             contact_repo=contact_repo,
             date_resolver=date_resolver,
             event_publisher=event_publisher,

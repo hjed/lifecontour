@@ -18,9 +18,6 @@ from app.core.journal.adapters.sql.calendar_info_repository import (
     SqlCalendarInfoRepository,
 )
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
-from app.core.journal.adapters.sql.journal_series_repository import (
-    SqlJournalSeriesRepository,
-)
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.settings.adapters.sql.user_settings_repository import (
     SqlUserSettingsRepository,
@@ -30,6 +27,7 @@ from app.core.tasks.adapters.sql.task_repository import SqlTaskRepository
 from app.core.tasks.services.task_read_service import TaskReadService
 from app.core.tasks.services.task_service import TaskService
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
+from tests.integration.tasks.task_seeding import recurring_copier_on
 
 
 @pytest_asyncio.fixture
@@ -50,7 +48,7 @@ async def service(
         task_repo=task_repository,
         task_list_repo=SqlTaskListRepository(async_connection),
         journal_repo=journal_repository,
-        series_repo=SqlJournalSeriesRepository(async_connection),
+        recurring_copier=recurring_copier_on(async_connection),
         contact_repo=SqlContactRepository(async_connection),
         date_resolver=JournalDateResolver(user_settings_repo=user_settings_repository),
         event_publisher=OutboxEventPublisher(async_connection),
