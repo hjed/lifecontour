@@ -1454,7 +1454,8 @@ recur once the list was restored otherwise.
 
 `TaskService` keeps one routine when the user acts on these tasks. Reopening or completing a waiting
 task asks `take_back_routine` too. Re-dating one ends its recurrence, and so does deleting its copy
-(`RecurringTaskCopier.forget_copy`), or the next change to the series would make the copy again.
+(`RecurringTaskCopier.forget_copy`), even from an archived
+list, or the next change to the series would make the copy again.
 
 **Lock order** is a completion's. The caller takes `hold_series` first, which queues it behind any
 other write settling those series (`JournalSeriesRepository.lock_for_settling`): two at once would

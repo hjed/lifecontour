@@ -580,6 +580,29 @@ class TestTheUserChangesTheCopy:
             "recurrence": [f"series:{weekly.weekly.series_id}", None]
         }
 
+    async def test_deleting_it_ends_the_routine_of_a_task_on_an_archived_list(
+        self, weekly: Routine
+    ) -> None:
+        """Otherwise the copy would come back once that list was restored."""
+        await weekly.cancel(0)
+        copy = await weekly.task(1)
+        assert copy.id is not None
+        elsewhere = await seed_task_list(weekly.conn, "Elsewhere")
+        await weekly.conn.execute(
+            text("UPDATE tasks SET task_list_id = :list WHERE id = :id"),
+            {"list": elsewhere.id, "id": copy.id},
+        )
+        await weekly.conn.execute(
+            text("UPDATE task_lists SET archived_at = now() WHERE id = :id"),
+            {"id": weekly.weekly.list_id},
+        )
+
+        await weekly.service.delete_task(
+            user_id=USER_ID, task_id=copy.id, transaction=weekly.conn
+        )
+
+        assert await weekly.rows() == [Row(CANCELLED, 0, False)]
+
     async def test_losing_its_journal_leaves_it_undated(self, weekly: Routine) -> None:
         await weekly.cancel(0)
         await weekly.lose_journal(1)
@@ -651,6 +674,27 @@ class TestTheUserChangesTheWaitingTask:
         await last_week.join(WEEKS[3] + timedelta(weeks=1))
 
         assert await last_week.rows() == [Row(CANCELLED, None, False)]
+
+    @pytest.mark.parametrize("status", [OPEN, DONE])
+    async def test_redating_it_while_changing_its_status_ends_the_routine(
+        self, weekly: Routine, status: TaskStatus
+    ) -> None:
+        await weekly.cancel(0)
+        await weekly.cancel(1, 2, 3)
+
+        await weekly.service.update_task(
+            user_id=USER_ID,
+            task_id=weekly.weekly.task_id,
+            status=status,
+            due_date=date(2026, 9, 30),
+            transaction=weekly.conn,
+            now=NOW,
+        )
+
+        assert await weekly.rows() == [
+            Row(status, None, False),
+            Row(CANCELLED, 0, True),
+        ]
 
 
 class TestAJournalJoinsTheSeries:

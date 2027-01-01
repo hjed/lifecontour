@@ -853,13 +853,19 @@ class TaskService:
             # ``TaskStatus`` is a ``StrEnum`` and serialises to the same
             # ``"done"``, so the comment that used to stand here was wrong.
             changed_fields["status"] = (task.status.value, status.value)
-            if updated.recurrence is not None and await self._ends_recurrence(
-                task,
-                status,
-                user_id,
-                source=source,
-                changed_by=changed_by,
-                transaction=transaction,
+            redates_waiting_task = task.is_waiting and self._moved_due_anchor(
+                task, due_date=due_date, due_journal_id=due_journal_id
+            ) != (task.due_journal_id, task.due_date)
+            if updated.recurrence is not None and (
+                redates_waiting_task
+                or await self._ends_recurrence(
+                    task,
+                    status,
+                    user_id,
+                    source=source,
+                    changed_by=changed_by,
+                    transaction=transaction,
+                )
             ):
                 changed_fields["recurrence"] = (
                     recurrence_event_value(updated.recurrence),
@@ -2708,6 +2714,24 @@ class TaskService:
             if journal.id is not None
         }
 
+    @staticmethod
+    def _moved_due_anchor(
+        task: Task,
+        *,
+        due_date: datetime.date | None | Unset,
+        due_journal_id: int | None | Unset,
+    ) -> tuple[int | None, datetime.date | None]:
+        """A list task's due journal and date once whichever is being set clears the other."""
+        new_journal = (
+            task.due_journal_id if isinstance(due_journal_id, Unset) else due_journal_id
+        )
+        new_date = task.due_date if isinstance(due_date, Unset) else due_date
+        if new_journal is not None and new_journal != task.due_journal_id:
+            new_date = None
+        if new_date is not None and new_date != task.due_date:
+            new_journal = None
+        return new_journal, new_date
+
     async def _apply_list_due_anchor(
         self,
         *,
@@ -2737,15 +2761,9 @@ class TaskService:
         retained by the caller as an intermediate journal — or ``None`` when it
         left none.
         """
-        new_journal = (
-            task.due_journal_id if isinstance(due_journal_id, Unset) else due_journal_id
+        new_journal, new_date = self._moved_due_anchor(
+            task, due_date=due_date, due_journal_id=due_journal_id
         )
-        new_date = task.due_date if isinstance(due_date, Unset) else due_date
-        # The replacement: whichever anchor is being *set* clears the other.
-        if new_journal is not None and new_journal != task.due_journal_id:
-            new_date = None
-        if new_date is not None and new_date != task.due_date:
-            new_journal = None
         if (new_journal, new_date) == (task.due_journal_id, task.due_date):
             return updated, None
 
