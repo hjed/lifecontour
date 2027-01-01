@@ -254,6 +254,10 @@ class TaskRepository(ABC):
         **Deleted** is every other task, open or closed, with its contact and
         intermediate-journal links.
 
+        A task on another list that was cancelled with its event stops recurring
+        if its copy was on this one, as when that copy is deleted on its own. It
+        is locked with the rest, in the same id order.
+
         The caller must hold the list ``FOR SHARE`` already, inside its unit of
         work, so no task can join the list between this and the list's own
         delete. Publishes nothing: announcing the change is the service's.

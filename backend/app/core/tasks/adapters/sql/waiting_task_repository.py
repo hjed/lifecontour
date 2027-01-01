@@ -159,9 +159,17 @@ _IS_MEMBER = text(
     """
 )
 
+# The copy's list is locked before its original, as a move of the original onto
+# that list locks them. The count makes the second read wait for the first.
 _END_WAIT_OF_ORIGINAL = text(
     """
-    WITH waiting AS (
+    WITH held_list AS MATERIALIZED (
+        SELECT l.id
+        FROM task_lists l
+        JOIN tasks copy ON copy.task_list_id = l.id
+        WHERE copy.id = :copy_id AND copy.user_id = :user_id
+        FOR SHARE OF l
+    ), waiting AS (
         SELECT original.id, original.recurrence_series_id AS series_id
         FROM tasks copy
         JOIN tasks original ON original.id = copy.recurrence_of_task_id
@@ -171,6 +179,7 @@ _END_WAIT_OF_ORIGINAL = text(
           AND original.status = :cancelled
           AND original.recurrence_series_id IS NOT NULL
           AND copy.created_at >= original.closed_at
+          AND (SELECT count(*) FROM held_list) >= 0
         FOR NO KEY UPDATE OF original
     )
     UPDATE tasks

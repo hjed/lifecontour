@@ -14,7 +14,7 @@ first, the ``bool`` the link methods return only ever means "was there a change"
 and never "was that your task".
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import date
 from typing import Any, assert_never
 
@@ -327,17 +327,37 @@ _REMOVE_FROM_LIST = text(
 # (the port's lock order). ``FOR NO KEY UPDATE`` like every other task lock here,
 # so a link insert's ``KEY SHARE`` is not refused; the ``DELETE`` that follows
 # takes the full row lock itself. Whether a task is kept is decided under the
-# lock, from the anchors it then holds.
+# lock, from the anchors it then holds. A task elsewhere that waits for its event
+# is locked with the copy it left here, whose loss ends its recurrence.
 _LOCK_LIST_TASKS_FOR_RELEASE = text(
     """
     SELECT id,
+           task_list_id IS DISTINCT FROM :task_list_id AS is_elsewhere,
            (creating_journal_id IS NOT NULL AND due_journal_id IS NOT NULL) AS kept,
            recurrence_mode, recurrence_interval_count, recurrence_interval_unit,
            recurrence_series_id
     FROM tasks
-    WHERE task_list_id = :task_list_id AND user_id = :user_id
+    WHERE user_id = :user_id
+      AND (task_list_id = :task_list_id
+           OR (status = :cancelled
+               AND recurrence_series_id IS NOT NULL
+               AND EXISTS (
+                   SELECT 1 FROM tasks copy
+                   WHERE copy.recurrence_of_task_id = tasks.id
+                     AND copy.task_list_id = :task_list_id
+                     AND copy.user_id = :user_id
+                     AND copy.created_at >= tasks.closed_at
+               )))
     ORDER BY id
     FOR NO KEY UPDATE
+    """
+).bindparams(cancelled=TaskStatus.CANCELLED.value)
+
+_END_WAITS = text(
+    """
+    UPDATE tasks
+    SET recurrence_mode = NULL, recurrence_series_id = NULL, updated_at = now()
+    WHERE id = ANY(CAST(:ids AS integer[])) AND user_id = :user_id
     """
 )
 
@@ -471,6 +491,15 @@ def _row_to_task(row: Any) -> Task:
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
+
+
+def _recurrences(rows: Iterable[Any]) -> dict[int, TaskRecurrence]:
+    """The setting of each row that recurs, by task id."""
+    return {
+        int(row.id): recurrence
+        for row in rows
+        if (recurrence := _row_to_recurrence(row)) is not None
+    }
 
 
 def _row_to_recurrence(row: Any) -> TaskRecurrence | None:
@@ -1172,7 +1201,9 @@ class SqlTaskRepository(TaskRepository):
         with it.
         """
         params: dict[str, Any] = {"task_list_id": task_list_id, "user_id": user_id}
-        rows = (await self.conn.execute(_LOCK_LIST_TASKS_FOR_RELEASE, params)).all()
+        locked = (await self.conn.execute(_LOCK_LIST_TASKS_FOR_RELEASE, params)).all()
+        rows = [row for row in locked if not row.is_elsewhere]
+        waiting = [row for row in locked if row.is_elsewhere]
         deleted = tuple(int(row.id) for row in rows if not row.kept)
         kept = tuple(int(row.id) for row in rows if row.kept)
         if deleted:
@@ -1183,15 +1214,16 @@ class SqlTaskRepository(TaskRepository):
             await self.conn.execute(
                 _KEEP_RELEASED, {"ids": list(kept), "user_id": user_id}
             )
+        if waiting:
+            await self.conn.execute(
+                _END_WAITS, {"ids": [row.id for row in waiting], "user_id": user_id}
+            )
         return TaskListDeletion(
             task_list_id=task_list_id,
             deleted_task_ids=deleted,
             kept_task_ids=kept,
-            cleared_recurrences={
-                int(row.id): recurrence
-                for row in rows
-                if row.kept and (recurrence := _row_to_recurrence(row)) is not None
-            },
+            cleared_recurrences=_recurrences(row for row in rows if row.kept),
+            ended_waits=_recurrences(waiting),
         )
 
     async def remove_from_list(self, task_id: int, user_id: str) -> Task:
