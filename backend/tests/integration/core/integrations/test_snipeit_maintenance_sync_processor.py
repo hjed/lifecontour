@@ -9,11 +9,12 @@ Snipe-IT as a new record, so these tests pin the link as a contract.
 import dataclasses
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from typing import Any
 
 import pytest
 from core_shared.integration_constants import SyntheticCalendar, synthetic_calendar_id
+from core_shared.models.journals import Calendar, CalendarInfo
 from core_shared.models.outbox import OutboxEvent
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -25,6 +26,7 @@ from app.core.integrations.journal_outbox_event_processor import (
 from app.core.journal.adapters.sql.calendar_info_repository import (
     SqlCalendarInfoRepository,
 )
+from app.core.journal.adapters.sql.calendar_repository import SqlCalendarRepository
 from app.core.journal.adapters.sql.gear_maintenance_data_repository import (
     SqlGearMaintenanceDataRepository,
 )
@@ -427,6 +429,63 @@ async def test_an_update_does_not_bring_back_a_removed_event_type(
 
     assert await _journal_titles(async_connection) == ["Waxed"]
     assert await calendar_info.find_by_journal_id(journal_id) is None
+
+
+@pytest.mark.integration
+async def test_an_update_leaves_the_event_on_the_calendar_it_was_moved_to_alone(
+    async_connection: AsyncConnection,
+) -> None:
+    gear_item_id = await _create_gear_item(async_connection)
+    processor = build_processor(async_connection)
+    created = await _send(
+        processor, async_connection, _maintenance_event(gear_item_id, maintenance_id=17)
+    )
+    journal_id = int(created["journal_id"])
+    trips = await SqlCalendarRepository(async_connection).save(
+        Calendar(user_id=USER_ID, name="Trips", color="#336699")
+    )
+    assert trips.id is not None
+    calendar_info = SqlCalendarInfoRepository(async_connection)
+    moved = CalendarInfo(
+        journal_id=journal_id,
+        calendar_id=trips.id,
+        is_all_day=False,
+        location="Workshop",
+        start_time=time(9, 0),
+        end_time=time(10, 30),
+        timezone="Australia/Sydney",
+    )
+    await calendar_info.save(moved)
+
+    await _send(
+        processor,
+        async_connection,
+        _maintenance_event(
+            gear_item_id,
+            maintenance_id=17,
+            title="Waxed",
+            existing_journal_id=journal_id,
+        ),
+    )
+
+    assert await _journal_titles(async_connection) == ["Waxed"]
+    kept = await calendar_info.find_by_journal_id(journal_id)
+    assert kept is not None
+    assert (
+        kept.calendar_id,
+        kept.is_all_day,
+        kept.location,
+        kept.start_time,
+        kept.end_time,
+        kept.timezone,
+    ) == (
+        trips.id,
+        False,
+        "Workshop",
+        time(9, 0),
+        time(10, 30),
+        "Australia/Sydney",
+    )
 
 
 async def _import_with_gear(

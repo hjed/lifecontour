@@ -68,9 +68,9 @@ Snipe-IT allows logging maintenance on assets. These map to the `GEAR_MAINTENANC
   - Creating a maintenance record in Snipe-IT creates a journal.
   - Creating a `GEAR_MAINTENANCE` journal in the personal management system creates a maintenance record in Snipe-IT, on the asset of the first gear item it lists.
   - Edits to a journal are pushed to every record it holds, field by field. An edit to a journal that holds none creates one.
-  - Merging two journals does not rewrite the absorbed journal's record. From then on it is sent the fields edited on the merged journal.
+  - Merging an imported journal into another does not rewrite the absorbed journal's record. From then on it is sent the fields edited on the merged journal. A record the absorbed journal created is deleted with that journal.
   - A record Snipe-IT rejects holds back none of the journal's others; the push is retried for it.
-  - Removing the Event type from an imported journal, or moving it to another calendar, keeps its link to the record. A later import does not bring the type back.
+  - Removing the Event type from an imported journal, or moving it to another calendar, keeps its link to the record. A later import does not bring the type back, nor change the event on the other calendar.
   - Edits to a journal imported from Snipe-IT are pushed to the record it was imported from (`snipeit_maint:{id}` on its external event link), even when an earlier echo left a copy of that record in Snipe-IT.
 - **Maintenance Types**: Every Snipe-IT maintenance kind has its own `GEAR_MAINTENANCE` type, so a record's kind survives import and push unchanged. Snipe-IT (up to 8.4) stores the kind as the free-text `asset_maintenance_type`.
 

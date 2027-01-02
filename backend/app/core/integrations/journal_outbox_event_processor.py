@@ -1080,14 +1080,17 @@ class JournalOutboxEventProcessor:
             fields_changed = written is not None
             saved_journal = written if written is not None else locked_journal
 
-        # Update calendar info. A maintenance outlives its journal's Event type,
-        # so one without any had the type removed: writing it would bring it back.
+        # Update calendar info. A maintenance stays linked when its journal's Event
+        # type is removed or moved to another calendar: writing it would bring the
+        # type back, or put the maintenance's details on an event of its own.
         if saved_journal.id is not None and (
             payload.integration_source != "snipeit_maintenance"
-            or await SqlCalendarInfoRepository(self.connection).find_by_journal_id(
-                saved_journal.id
+            or self._is_displayed_calendar(
+                await SqlCalendarInfoRepository(self.connection).find_by_journal_id(
+                    saved_journal.id
+                ),
+                calendar_id,
             )
-            is not None
         ):
             await self._save_calendar_info(saved_journal.id, calendar_info_data)
 
