@@ -249,10 +249,9 @@ export function CreateListTaskForm({
     .map(({ id, name }) => ({ id, name }));
   // A listing that failed offers New list… alone, beside a retry, rather
   // than loading forever.
-  const listed = listing.data
-    ? taskListOptions(listing.data.data)
-    : listing.isError
-      ? []
+  const listed =
+    listing.data || listing.isError
+      ? taskListOptions(listing.data?.data ?? [])
       : undefined;
   // A listing with no data yet still offers the lists this form created: a
   // query that never succeeded goes back to pending when it refetches.
