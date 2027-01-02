@@ -155,20 +155,32 @@ class TestGearMaintenanceItemsMigration:
         run_alembic(url, "upgrade", "0155")
         rope_journal, harness_journal = await _seed(url)
         run_alembic(url, "upgrade", "0156")
-        # Lose the mirrors, so the downgrade must refill them.
-        await _run(url, "UPDATE journal_gear_maintenance_data SET gear_item_id = NULL")
-        await _run(url, "DELETE FROM gear_items WHERE id = :id", {"id": _HARNESS})
+        # The harness stays first, though the rope's id sorts before it.
+        await _run(
+            url,
+            f"INSERT INTO {_ITEMS} (journal_id, gear_item_id, position) "
+            "VALUES (:journal_id, :gear_item_id, 1)",
+            {"journal_id": harness_journal, "gear_item_id": _ROPE},
+        )
+        await _run(
+            url,
+            f"DELETE FROM {_ITEMS} WHERE journal_id = :journal_id",
+            {"journal_id": rope_journal},
+        )
 
         run_alembic(url, "upgrade", "0157")
 
         assert "gear_item_id" not in await _columns(
             url, "journal_gear_maintenance_data"
         )
-        assert await _gear(url, _ITEMS) == [(rope_journal, _ROPE)]
+        assert await _gear(url, _ITEMS) == [
+            (harness_journal, _ROPE),
+            (harness_journal, _HARNESS),
+        ]
 
         run_alembic(url, "downgrade", "0156")
 
         assert await _gear(url, "journal_gear_maintenance_data") == [
-            (rope_journal, _ROPE),
-            (harness_journal, None),
+            (rope_journal, None),
+            (harness_journal, _HARNESS),
         ]
