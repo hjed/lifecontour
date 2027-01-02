@@ -310,6 +310,21 @@ class MaintenanceRecordRepository:
         """
         if not asset_by_maintenance:
             return 0
+        # A merge holds its journals while it drops gear, so it is waited for
+        # before their gear is read.
+        await self._conn.execute(
+            text("""
+                SELECT j.id FROM journals j
+                WHERE j.user_id = :user_id
+                  AND EXISTS (
+                      SELECT 1 FROM journal_gear_maintenance_items item
+                      WHERE item.journal_id = j.id
+                  )
+                ORDER BY j.id
+                FOR SHARE OF j
+            """),
+            {"user_id": user_id},
+        )
         result = await self._conn.execute(
             text("""
                 WITH record AS (

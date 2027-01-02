@@ -8,7 +8,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from snipeit_sync_window import ListedRecord
@@ -228,3 +228,42 @@ class TestGearAMergeDropsDuringThePushIsNotNoted:
         )
 
         assert await _listing(async_connection, 9) == (None, None)
+
+    async def test_by_a_sync_that_reads_the_gear_after_any_merge(
+        self,
+        snipeit_sync_service: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """It holds the journals first, as a merge does while it drops gear."""
+        journal_id = await _journal(async_connection, gear[52])
+        await _seed_pushed(async_connection, journal_id, 9, gear[52])
+        statements: list[str] = []
+
+        def record(_connection: Any, _cursor: Any, statement: str, *_: Any) -> None:
+            statements.append(statement)
+
+        event.listen(async_connection.sync_connection, "before_cursor_execute", record)
+        await snipeit_sync_service.remember_record_gear(
+            [ListedRecord(9, None, asset_id=52)],
+            _joined_session_factory(async_connection),
+        )
+
+        writes = [s for s in statements if "UPDATE sync_metadata" in s]
+        locks = [s for s in statements if "FOR SHARE" in s]
+        assert len(writes) == len(locks) == 1
+        assert statements.index(locks[0]) < statements.index(writes[0])
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_record_snipeit_no_longer_has_counts_as_done(
+    snipeit_sync_service: Any, mock_transport: Any
+) -> None:
+    """Snipe-IT answers for a missing record with HTTP 200."""
+    mock_transport.add_response(
+        "/maintenances/9",
+        json_data={"status": "error", "messages": "Maintenance not found"},
+        method="DELETE",
+    )
+
+    assert await snipeit_sync_service._api_client.delete_maintenance(9) is False
