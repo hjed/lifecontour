@@ -13,7 +13,7 @@ store's names the merge recorded under.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -217,6 +217,24 @@ class MergedAliasRepository:
                 "user_id": alias.user_id,
                 "integration_source": alias.integration_source,
                 "external_id": alias.external_id,
+            },
+        )
+
+    async def drop_aliases(
+        self, *, user_id: str, integration_source: str, external_ids: Collection[str]
+    ) -> None:
+        """Stop any journal answering for these records."""
+        await self._conn.execute(
+            text("""
+                DELETE FROM journal_merged_aliases
+                WHERE user_id = :user_id
+                  AND integration_source = :integration_source
+                  AND external_id = ANY(CAST(:external_ids AS text[]))
+            """),
+            {
+                "user_id": user_id,
+                "integration_source": integration_source,
+                "external_ids": list(external_ids),
             },
         )
 

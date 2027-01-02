@@ -28,12 +28,15 @@ from core_shared.repositories.integration_link_repository import (
     IntegrationLinkRepository,
 )
 from core_shared.repositories.maintenance_record_repository import (
+    RECORD_CREATED_KEY,
     RECORD_FOLLOWED_JOURNAL_KEY,
     RECORD_GEAR_ITEM_KEY,
     RECORD_LISTED_BY_KEY,
     RECORD_PULLED_GEAR_ITEM_KEY,
     RECORD_REMOVAL_STARTED_KEY,
     MaintenanceRecordRepository,
+    followed_gear_item,
+    record_gear_item,
 )
 from core_shared.repositories.merged_alias_repository import (
     ExternalRecord,
@@ -577,28 +580,6 @@ def _synced_since(row: Any, read_before: tuple[str, str | None] | None) -> bool:
 _SYNCED_ZONE = "synced_zone"
 
 
-def _record_gear_item(reference_data: str | None) -> str | None:
-    """The gear item a maintenance's sync row says its record is for."""
-    gear_item_id = parse_reference_data(reference_data).get(RECORD_GEAR_ITEM_KEY)
-    return gear_item_id if isinstance(gear_item_id, str) else None
-
-
-def _followed_gear_item(
-    reference_data: str | None, listed: Collection[str]
-) -> str | None:
-    """The gear item a journal listing ``listed`` last took its record to be for.
-
-    A pull that moved the journal to another item could only send the move, not
-    see it applied. Once the journal lists that item and not the one before, it
-    was.
-    """
-    remembered = _record_gear_item(reference_data)
-    pulled = parse_reference_data(reference_data).get(RECORD_PULLED_GEAR_ITEM_KEY)
-    if isinstance(pulled, str) and pulled in listed and remembered not in listed:
-        return pulled
-    return remembered
-
-
 def _zone_name(zone: str | None) -> str:
     return zone or "UTC"
 
@@ -890,12 +871,14 @@ async def _insert_push_row(
     *,
     gear_item_id: str,
     user_id: str,
+    created: bool,
 ) -> Literal["inserted", "taken", "journal_gone"]:
     """Record ``external_id`` as the journal's Snipe-IT maintenance of the gear item.
 
     ``payload`` is what the record holds, in the shape a push sends it: the row
     records its hash as the version, and its fields as the base a later push
-    merges against (#1898).
+    merges against (#1898). ``created`` is false for a record found in Snipe-IT,
+    which a merge must not delete as a copy of its own.
 
     A journal imported from Snipe-IT holds the record as an alias instead: a push
     row on one reads as a stray copy of its import.
@@ -950,6 +933,7 @@ async def _insert_push_row(
                     RECORD_GEAR_ITEM_KEY: gear_item_id,
                     RECORD_LISTED_BY_KEY: journal_id,
                     RECORD_FOLLOWED_JOURNAL_KEY: journal_id,
+                    RECORD_CREATED_KEY: created,
                 }
             ),
         },
@@ -2212,7 +2196,7 @@ class SnipeItSyncService:
                             existing_type=type_result.scalar_one_or_none(),
                         )
                     )
-                    followed = _followed_gear_item(
+                    followed = followed_gear_item(
                         reference_data,
                         await MaintenanceRecordRepository(session).list_journal_gear(
                             existing_journal_id, user_id=self._user_id
@@ -2442,8 +2426,8 @@ class SnipeItSyncService:
                     )
                 ),
                 held_as=held.held_as,
-                gear_item_id=_followed_gear_item(held.reference_data, listed),
-                named_gear_item_id=_record_gear_item(held.reference_data),
+                gear_item_id=followed_gear_item(held.reference_data, listed),
+                named_gear_item_id=record_gear_item(held.reference_data),
                 version_hash=held.version_hash,
                 was_listed=parse_reference_data(held.reference_data).get(
                     RECORD_LISTED_BY_KEY
@@ -2770,7 +2754,7 @@ class SnipeItSyncService:
         ):
             return None
         for copy in held:
-            if copy.held_as == "pushed" and _record_gear_item(copy.reference_data) in (
+            if copy.held_as == "pushed" and record_gear_item(copy.reference_data) in (
                 None,
                 record.gear_item_id,
             ):
@@ -3118,6 +3102,7 @@ class SnipeItSyncService:
                         _snipeit_record_payload(maintenance),
                         gear_item_id=gear_item_id,
                         user_id=self._user_id,
+                        created=False,
                     )
                     != "inserted"
                 ):
@@ -3202,9 +3187,12 @@ class SnipeItSyncService:
         async with session_factory() as session:
             async with session.begin():
                 await _lock_asset_maintenances(session, claim.asset_id)
+                # Locked before its records are read: a merge holding the lock
+                # may be bringing one.
+                exists = await _journal_exists(session, journal_id, lock=True)
                 if await self._is_recorded(session, journal_id, gear_item_id):
                     return "recorded"
-                if not await _journal_exists(session, journal_id, lock=True):
+                if not exists:
                     # Deleted since this push read it. Neither claiming nor
                     # linking is right: a record posted now belongs to nothing,
                     # and one whose response is lost leaves nothing to clean up.
@@ -3233,6 +3221,7 @@ class SnipeItSyncService:
                         _snipeit_record_payload(free),
                         gear_item_id=gear_item_id,
                         user_id=self._user_id,
+                        created=False,
                     )
                     == "inserted"
                 ):
@@ -3325,6 +3314,7 @@ class SnipeItSyncService:
                     payload,
                     gear_item_id=gear_item_id,
                     user_id=self._user_id,
+                    created=True,
                 )
                 if outcome == "journal_gone":
                     logger.info(
@@ -3629,7 +3619,7 @@ class SnipeItSyncService:
         row does not say so."""
         if (
             record.gear_item_id is None
-            or _record_gear_item(recorded) == record.gear_item_id
+            or record_gear_item(recorded) == record.gear_item_id
             or await self._gear_of(remote, session_factory) != record.gear_item_id
         ):
             return

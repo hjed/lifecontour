@@ -50,6 +50,7 @@ from app.core.journal.models.events import (
 )
 from app.core.journal.models.repositories import JournalRepository
 from app.core.journal.services.journal_type_data_helpers import refuse_unknown_gear
+from app.core.journal.services.maintenance_record_merge import MaintenanceRecordMerge
 from app.core.journal.services.type_data_coercion import coerce_type_data_override
 from app.core.tasks.services.task_journal_merge_service import (
     TaskJournalMergeService,
@@ -185,17 +186,14 @@ def surviving_maintained_gear(
     source_wins: bool,
     chosen: UUID | None,
 ) -> tuple[UUID, ...]:
-    """The gear a merged GEAR_MAINTENANCE entry lists.
+    """The gear of both merged GEAR_MAINTENANCE entries, each item once.
 
-    Between two journals with one item each, ``chosen``, the caller's pick, or
-    else the survivor's item is kept. A merge asks about one item only, so once
-    either side lists several, the gear of both is kept with the pick first.
+    ``chosen``, the caller's pick if it made one, comes first, then the
+    survivor's gear.
     """
     preferred, other = (source, target) if source_wins else (target, source)
     picked = () if chosen is None else (chosen,)
-    if max(len(target), len(source)) > 1:
-        return tuple(dict.fromkeys((*picked, *preferred, *other)))
-    return picked or preferred or other
+    return tuple(dict.fromkeys((*picked, *preferred, *other)))
 
 
 class JournalMergeService:
@@ -349,6 +347,11 @@ class JournalMergeService:
             transaction
         ).external_records_for_journal(source_id)
 
+        maintenance_record_merge = MaintenanceRecordMerge(
+            transaction, user_id=target.user_id
+        )
+        record_merge = await maintenance_record_merge.plan(target_id, source_id)
+
         # Determine default base survivor based on manual journal precedence
         default_survivor, default_loser = await self._determine_precedence(
             target_id, source_id, target, source_journal, transaction
@@ -409,6 +412,7 @@ class JournalMergeService:
         await self._keep_absorbed_records_as_aliases(
             target_id, source_id, target.user_id, absorbed_records, transaction
         )
+        await maintenance_record_merge.apply(record_merge, target_id, source_id)
 
         # 10. Resolve related Review Items
         await self._resolve_review_items(
@@ -974,13 +978,7 @@ class JournalMergeService:
                 merged_gear = await maintenance_repo.list_gear_item_ids(target_id)
                 if target_row and target_gear != merged_gear:
                     changed_fields[f"{GEAR_MAINTENANCE_TABLE}_updated"] = True
-                maintenance_records = MaintenanceRecordRepository(transaction)
-                await maintenance_records.forget_listed_gear(
-                    target_id,
-                    set(target_gear) - set(merged_gear),
-                    user_id=default_survivor.user_id,
-                )
-                await maintenance_records.hand_over_listed_gear(
+                await MaintenanceRecordRepository(transaction).hand_over_listed_gear(
                     source_id,
                     target_id,
                     merged_gear,
