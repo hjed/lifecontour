@@ -2603,9 +2603,14 @@ class SnipeItSyncService:
         session_factory: Any,
     ) -> None:
         """Delete the record of an item its journal no longer lists, or else send it
-        the journal's edits."""
-        if await self._remove_maintenance_record(context, record, session_factory):
-            return
+        the journal's edits, as one Snipe-IT will not delete is."""
+        try:
+            if await self._remove_maintenance_record(context, record, session_factory):
+                return
+        except SnipeItAPIError as exc:
+            _raise_if_it_would_meet_every_record(exc)
+            await self._update_maintenance_record(context, record, session_factory)
+            raise
         if record.removal_started:
             await self._note_on_record(
                 record.external_id, {RECORD_REMOVAL_STARTED_KEY: False}, session_factory
@@ -2741,6 +2746,9 @@ class SnipeItSyncService:
         Returns:
             One still in Snipe-IT, of a listed item if it can be. None when the
             journal is linked to another record, or has no such alias.
+
+        Raises:
+            SnipeItAPIError: None was found, but one could not be looked up.
         """
         journal_id = context.journal_id
         async with session_factory() as session:
@@ -2771,6 +2779,7 @@ class SnipeItSyncService:
                     replace(record, external_id=copy.external_id, held_as="pushed"),
                     session_factory,
                 )
+        unread: list[SnipeItAPIError] = []
         for alias in sorted(
             aliases, key=lambda alias: alias.gear_item_id not in listed
         ):
@@ -2779,6 +2788,9 @@ class SnipeItSyncService:
                     return alias
             except SnipeItAPIError as exc:
                 _raise_if_it_would_meet_every_record(exc)
+                unread.append(exc)
+        if unread:
+            raise unread[0]
         return None
 
     async def _rebase_on_snipeit(

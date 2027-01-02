@@ -369,6 +369,40 @@ class TestARemovedItemsRecordIsDeleted:
         assert await _remembered(async_connection, 9) == gear[52]
         assert await _remembered(async_connection, 10) == gear[53]
 
+    async def test_the_link_waits_when_no_other_record_can_be_read(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """Linked unread, its own details would be imported as edits."""
+        journal_id = await _journal(async_connection, gear[52], imported_from=8)
+        await _held_by(async_connection, journal_id, {8: gear[51], 9: gear[52]}, link=8)
+        _queue_removal(mock_transport, 8, 51)
+        _queue_gone(mock_transport, 8)
+        client = snipeit_sync_service._api_client
+        get = client.get_maintenance
+
+        async def get_all_but_9(maintenance_id: int) -> Any:
+            if maintenance_id == 9:
+                raise SnipeItAPIError("Server Error", status_code=500)
+            return await get(maintenance_id)
+
+        with (
+            patch.object(client, "get_maintenance", side_effect=get_all_but_9),
+            pytest.raises(SnipeItAPIError, match="Server Error"),
+        ):
+            await _push(snipeit_sync_service, async_connection, journal_id)
+        assert await _linked_record(async_connection, journal_id) == "snipeit_maint:8"
+        _queue_gone(mock_transport, 8, 8)
+        mock_transport.add_response("/maintenances/8", status_code=404, method="DELETE")
+        _queue_unchanged(mock_transport, 9, 52, times=3)
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert await _linked_record(async_connection, journal_id) == "snipeit_maint:9"
+
     async def test_a_copy_of_the_imported_record_goes_with_it(
         self,
         snipeit_sync_service: Any,
@@ -528,6 +562,7 @@ class TestAnItemPutBackDuringTheRemoval:
         await _held_by(async_connection, journal_id, {8: gear[51], 9: gear[52]})
         _queue_unchanged(mock_transport, 8, 51, times=3)
         _queue_unchanged(mock_transport, 9, 52, times=2)
+        _queue_gone(mock_transport, 9)
         with (
             patch.object(
                 snipeit_sync_service._api_client,
@@ -724,7 +759,7 @@ class TestARecordIsKept:
         assert _snipeit_writes(mock_transport) == ["DELETE /api/v1/maintenances/8"]
         assert await _linked_record(async_connection, journal_id) == "snipeit_maint:8"
 
-    async def test_when_the_delete_is_rejected_and_the_event_is_retried(
+    async def test_when_the_delete_is_rejected_it_still_takes_the_edits(
         self,
         snipeit_sync_service: Any,
         mock_transport: Any,
@@ -734,16 +769,27 @@ class TestARecordIsKept:
         journal_id = await _journal(async_connection, gear[51])
         await _held_by(async_connection, journal_id, {8: gear[51], 9: gear[52]})
         _queue_unchanged(mock_transport, 8, 51)
-        _queue_unchanged(mock_transport, 9, 52, times=2)
+        _queue_unchanged(mock_transport, 9, 52)
+        for _ in range(2):
+            mock_transport.add_response(
+                "/maintenances/9",
+                json_data=_listed(9, title="Before", asset_id=52),
+                method="GET",
+            )
+        mock_transport.add_response(
+            "/maintenances/9", json_data=_write_response(9), method="PATCH"
+        )
+        _queue_unchanged(mock_transport, 9, 52)
         mock_transport.add_response(
             "/maintenances/9",
             json_data={"status": "error", "messages": "Try later."},
             method="DELETE",
         )
 
-        with pytest.raises(SnipeItAPIError):
+        with pytest.raises(SnipeItAPIError, match="Try later"):
             await _push(snipeit_sync_service, async_connection, journal_id)
 
+        assert _snipeit_writes(mock_transport)[-1] == "PATCH /api/v1/maintenances/9"
         assert len(await _maintenance_rows(async_connection)) == 2
 
 
