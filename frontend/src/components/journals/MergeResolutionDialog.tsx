@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import type {
   FitnessData,
   FitnessMergeMode,
-  GearMaintenanceData,
   JournalResource,
   MergeOverrides,
 } from '@/types/journals';
@@ -21,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { formatDistance, formatDuration } from './ActivityStats';
+import { CombinedGear, combinedGear } from './CombinedGear';
 
 interface MergeResolutionDialogProps {
   readonly targetJournal: JournalResource | null;
@@ -410,24 +410,10 @@ const TYPES_MERGED_WITHOUT_CONFLICT: ReadonlySet<string> = new Set([
   'gear_usage',
 ]);
 
-/**
- * A merge keeps one gear item when each journal maintains one, and asks by its
- * `gear_item_id`. Once either lists several it keeps them all.
- */
-const isMaintainedGearKeptWithoutAsking = (
-  typeKey: string,
-  fieldKey: string,
-  ...entries: object[]
-): boolean => {
-  if (typeKey.toLowerCase() !== 'gear_maintenance') return false;
-  if (fieldKey === 'gear_item_ids') return true;
-  return (
-    fieldKey === 'gear_item_id' &&
-    entries.some(
-      entry => ((entry as GearMaintenanceData).gear_item_ids?.length ?? 0) > 1
-    )
-  );
-};
+/** Maintained gear, which a merge combines; the entry's other fields are asked about. */
+const isMaintainedGear = (typeKey: string, fieldKey: string): boolean =>
+  typeKey.toLowerCase() === 'gear_maintenance' &&
+  ['gear_item_id', 'gear_item_ids'].includes(fieldKey);
 
 export function MergeResolutionDialog({
   targetJournal,
@@ -447,6 +433,7 @@ export function MergeResolutionDialog({
     defaultFitnessMergeMode
   );
 
+  const gearLists = combinedGear(targetJournal, sourceJournal);
   const targetFitness = getFitnessData(targetJournal);
   const sourceFitness = getFitnessData(sourceJournal);
   // Only two fitness journals can be added together, so that is the only case
@@ -530,15 +517,7 @@ export function MergeResolutionDialog({
 
         if (targetObj && sourceObj) {
           Object.keys(sourceObj).forEach(fieldKey => {
-            if (
-              isMaintainedGearKeptWithoutAsking(
-                typeKey,
-                fieldKey,
-                targetObj,
-                sourceObj
-              )
-            )
-              return;
+            if (isMaintainedGear(typeKey, fieldKey)) return;
             const sVal = (sourceObj as Record<string, unknown>)[fieldKey];
             const tVal = (targetObj as Record<string, unknown>)[fieldKey];
             if (
@@ -713,6 +692,9 @@ export function MergeResolutionDialog({
               No conflicts detected. The journals will be merged automatically.
             </DialogDescription>
           </DialogHeader>
+          {gearLists.map(gear => (
+            <CombinedGear key={gear.label} {...gear} />
+          ))}
           <DialogFooter>
             <Button
               variant='outline'
@@ -871,6 +853,10 @@ export function MergeResolutionDialog({
                 </div>
               );
             })}
+
+            {gearLists.map(gear => (
+              <CombinedGear key={gear.label} {...gear} />
+            ))}
           </div>
         </ScrollArea>
 

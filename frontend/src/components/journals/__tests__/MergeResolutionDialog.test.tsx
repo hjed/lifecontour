@@ -1,8 +1,17 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MergeResolutionDialog } from '../MergeResolutionDialog';
 import { JournalResource } from '@/types/journals';
+import { renderWithProviders } from '@/test-utils';
+
+jest.mock('@/lib/api/gearItems', () => ({
+  getGearItems: jest.fn().mockResolvedValue([
+    { id: 'g1', name: 'Rope' },
+    { id: 'g2', name: 'Harness' },
+    { id: 'g3', name: 'Helmet' },
+  ]),
+}));
 
 describe('MergeResolutionDialog', () => {
   const mockTarget = {
@@ -135,66 +144,85 @@ describe('MergeResolutionDialog', () => {
     expect(screen.getByText(/No conflicts detected/i)).toBeInTheDocument();
   });
 
-  it('keeps both journals gear without asking', () => {
-    // The merge keeps every gear item either journal lists, so differing gear
-    // is not a conflict to resolve.
-    const withGear = (gearItemId: string) => {
+  describe('gear', () => {
+    const withTypeData = (title: string, typeData: object) => {
       const journal = JSON.parse(JSON.stringify(mockTarget));
-      journal.attributes.type_data = {
-        gear_usage: { items: [{ gear_item_id: gearItemId }] },
-      };
+      journal.attributes.title = title;
+      journal.attributes.type_data = typeData;
       return journal;
     };
+    const maintaining = (...ids: string[]) => ({
+      gear_maintenance: { gear_item_id: ids[0], gear_item_ids: ids },
+    });
+    const using = (...ids: string[]) => ({
+      gear_usage: { items: ids.map(id => ({ gear_item_id: id })) },
+    });
+    const renderMerge = (target: JournalResource, source: JournalResource) =>
+      renderWithProviders(
+        <MergeResolutionDialog
+          targetJournal={target}
+          sourceJournal={source}
+          open={true}
+          isPending={false}
+          onOpenChange={mockOnOpenChange}
+          onResolve={mockOnResolve}
+          onCloseAutoFocus={jest.fn()}
+        />
+      );
 
-    render(
-      <MergeResolutionDialog
-        targetJournal={withGear('g1')}
-        sourceJournal={withGear('g2')}
-        open={true}
-        isPending={false}
-        onOpenChange={mockOnOpenChange}
-        onResolve={mockOnResolve}
-        onCloseAutoFocus={jest.fn()}
-      />
+    it.each([
+      ['Gear Maintenance', maintaining],
+      ['Gear Usage', using],
+    ])(
+      'lists the %s of both journals by name, without asking',
+      async (type, listing) => {
+        renderMerge(
+          withTypeData('Same', listing('g1', 'g2')),
+          withTypeData('Same', listing('g2', 'g3'))
+        );
+
+        expect(screen.getByText(/No conflicts detected/i)).toBeInTheDocument();
+        const gear = screen.getByRole('list', {
+          name: `${type} — Gear (combined)`,
+        });
+        await waitFor(() =>
+          expect(
+            within(gear)
+              .getAllByRole('listitem')
+              .map(item => item.textContent)
+          ).toEqual(['Rope', 'Harness', 'Helmet'])
+        );
+      }
     );
 
-    expect(screen.getByText(/No conflicts detected/i)).toBeInTheDocument();
-  });
+    it('lists the gear beside what there is to choose, and sends no gear', async () => {
+      const user = userEvent.setup();
+      renderMerge(
+        withTypeData('March check', maintaining('g1')),
+        withTypeData('April check', maintaining('g2'))
+      );
 
-  it('asks about maintained gear once, by the field the merge accepts', () => {
-    const withMaintenance = (gearItemIds: string[]) => {
-      const journal = JSON.parse(JSON.stringify(mockTarget));
-      journal.attributes.type_data = {
-        gear_maintenance: {
-          gear_item_id: gearItemIds[0],
-          gear_item_ids: gearItemIds,
-        },
-      };
-      return journal;
-    };
-    const renderMerge = (sourceGear: string[]) => (
-      <MergeResolutionDialog
-        targetJournal={withMaintenance(['g1'])}
-        sourceJournal={withMaintenance(sourceGear)}
-        open={true}
-        isPending={false}
-        onOpenChange={mockOnOpenChange}
-        onResolve={mockOnResolve}
-        onCloseAutoFocus={jest.fn()}
-      />
-    );
+      const gear = screen.getByRole('list', { name: /Gear \(combined\)/ });
+      expect(await within(gear).findByText('Rope')).toBeInTheDocument();
+      expect(within(gear).getByText('Harness')).toBeInTheDocument();
+      await user.click(
+        screen.getByRole('button', { name: 'Resolve and Merge' })
+      );
 
-    const { unmount } = render(renderMerge(['g1']));
-    expect(screen.getByText(/No conflicts detected/i)).toBeInTheDocument();
-    unmount();
+      expect(mockOnResolve).toHaveBeenCalledWith(
+        { title: 'March check' },
+        'replace'
+      );
+    });
 
-    const single = render(renderMerge(['g2']));
-    expect(screen.queryByText(/No conflicts detected/i)).toBeNull();
-    expect(screen.queryByText(/gear item ids/i)).toBeNull();
-    single.unmount();
+    it('lists no gear when only one journal has any', () => {
+      renderMerge(
+        withTypeData('Same', maintaining('g1')),
+        withTypeData('Same', {})
+      );
 
-    render(renderMerge(['g2', 'g3']));
-    expect(screen.getByText(/No conflicts detected/i)).toBeInTheDocument();
+      expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    });
   });
 
   describe('calendar conflicts', () => {
