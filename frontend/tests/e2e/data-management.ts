@@ -2296,6 +2296,26 @@ export class TestDataManager {
     });
   }
 
+  async createGearMaintenanceJournal(options: {
+    title: string;
+    gearItemIds: string[];
+    start: string;
+    end: string;
+  }): Promise<TestJournal> {
+    return this.createJournal({
+      title: options.title,
+      content: 'Gear maintenance seeded for e2e testing',
+      event_date_range: { start: options.start, end: options.end },
+      types: ['gear_maintenance'],
+      type_data: {
+        gear_maintenance: {
+          gear_item_ids: options.gearItemIds,
+          maintenance_type: 'routine maintenance',
+        },
+      },
+    });
+  }
+
   /**
    * Create an abseiling trip journal carrying a durable template reference.
    *
