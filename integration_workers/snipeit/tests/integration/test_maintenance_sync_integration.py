@@ -387,12 +387,12 @@ class TestOutboundMaintenanceSyncIntegration:
             text("""
                 WITH entry AS (
                     INSERT INTO journal_gear_maintenance_data
-                        (journal_id, gear_item_id, maintenance_type)
-                    VALUES (:journal_id, :gear_item_id, 'routine inspection')
-                    RETURNING journal_id, gear_item_id
+                        (journal_id, maintenance_type)
+                    VALUES (:journal_id, 'routine inspection')
+                    RETURNING journal_id
                 )
                 INSERT INTO journal_gear_maintenance_items (journal_id, gear_item_id)
-                SELECT journal_id, gear_item_id FROM entry
+                SELECT journal_id, :gear_item_id FROM entry
             """),
             {"journal_id": journal_id, "gear_item_id": gear_item_id},
         )
@@ -518,12 +518,12 @@ class TestOutboundMaintenanceSyncIntegration:
             text("""
                 WITH entry AS (
                     INSERT INTO journal_gear_maintenance_data
-                        (journal_id, gear_item_id, maintenance_type)
-                    VALUES (:journal_id, :gear_item_id, 'repairing gear')
-                    RETURNING journal_id, gear_item_id
+                        (journal_id, maintenance_type)
+                    VALUES (:journal_id, 'repairing gear')
+                    RETURNING journal_id
                 )
                 INSERT INTO journal_gear_maintenance_items (journal_id, gear_item_id)
-                SELECT journal_id, gear_item_id FROM entry
+                SELECT journal_id, :gear_item_id FROM entry
             """),
             {"journal_id": journal_id, "gear_item_id": gear_item_id},
         )
@@ -685,13 +685,13 @@ async def _seed_maintenance_journal(
         text("""
             WITH entry AS (
                 INSERT INTO journal_gear_maintenance_data
-                    (journal_id, gear_item_id, maintenance_type, retirement_reason)
-                VALUES (:journal_id, :gear_item_id, :maintenance_type,
+                    (journal_id, maintenance_type, retirement_reason)
+                VALUES (:journal_id, :maintenance_type,
                         :retirement_reason)
-                RETURNING journal_id, gear_item_id
+                RETURNING journal_id
             )
             INSERT INTO journal_gear_maintenance_items (journal_id, gear_item_id)
-            SELECT journal_id, gear_item_id FROM entry
+            SELECT journal_id, :gear_item_id FROM entry
         """),
         {
             "journal_id": journal_id,
@@ -1854,12 +1854,12 @@ class TestInboundSyncHonoursMaintenanceClaims:
             text("""
                 WITH entry AS (
                     INSERT INTO journal_gear_maintenance_data
-                        (journal_id, gear_item_id, maintenance_type)
-                    VALUES (:journal_id, :gear_item_id, 'routine maintenance')
-                    RETURNING journal_id, gear_item_id
+                        (journal_id, maintenance_type)
+                    VALUES (:journal_id, 'routine maintenance')
+                    RETURNING journal_id
                 )
                 INSERT INTO journal_gear_maintenance_items (journal_id, gear_item_id)
-                SELECT journal_id, gear_item_id FROM entry
+                SELECT journal_id, :gear_item_id FROM entry
             """),
             {"journal_id": other_journal_id, "gear_item_id": gear_item_id},
         )

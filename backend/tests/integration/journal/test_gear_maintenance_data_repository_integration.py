@@ -13,7 +13,6 @@ from core_shared.models.journals import (
     Journal,
     OutdoorActivitySubtype,
 )
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.journal.adapters.sql.gear_item_repository import SqlGearItemRepository
@@ -251,7 +250,6 @@ class TestSqlGearMaintenanceDataRepository:
         gear_maintenance_repository: SqlGearMaintenanceDataRepository,
         test_journal: Journal,
         gear: list[UUID],
-        async_connection: AsyncConnection,
     ) -> None:
         rope, harness, helmet = gear
         data = GearMaintenanceData(
@@ -270,7 +268,6 @@ class TestSqlGearMaintenanceDataRepository:
         found = await gear_maintenance_repository.find_by_journal_id(test_journal.id)
         assert found is not None
         assert found.gear_item_ids == (rope, harness)
-        assert await _mirrored_gear_item(async_connection, test_journal.id) == rope
 
     @pytest.mark.parametrize("deleted", [0, 1])
     async def test_deleting_a_gear_item_keeps_the_entry_and_its_other_items(
@@ -319,18 +316,3 @@ class TestSqlGearMaintenanceDataRepository:
         assert found is not None
         assert found.gear_item_ids == ()
         assert found.maintenance_type == "routine inspection"
-
-
-async def _mirrored_gear_item(
-    connection: AsyncConnection, journal_id: int
-) -> UUID | None:
-    """The entry's own ``gear_item_id``, which a worker not yet upgraded reads."""
-    result = await connection.execute(
-        text(
-            "SELECT gear_item_id FROM journal_gear_maintenance_data "
-            "WHERE journal_id = :journal_id"
-        ),
-        {"journal_id": journal_id},
-    )
-    gear_item_id: UUID | None = result.scalar_one()
-    return gear_item_id

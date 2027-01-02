@@ -170,9 +170,8 @@ class TestGearUsageBesideMaintenance:
         await async_connection.execute(
             text("""
                 INSERT INTO journal_gear_maintenance_data
-                    (journal_id, gear_item_id, maintenance_type,
-                     created_at, updated_at)
-                VALUES (:id, NULL, 'routine inspection', now(), now())
+                    (journal_id, maintenance_type, created_at, updated_at)
+                VALUES (:id, 'routine inspection', now(), now())
             """),
             {"id": journal_id},
         )

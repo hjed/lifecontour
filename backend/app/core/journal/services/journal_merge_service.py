@@ -911,6 +911,10 @@ class JournalMergeService:
         maintenance_repo = SqlGearMaintenanceDataRepository(transaction)
         target_gear = await maintenance_repo.list_gear_item_ids(target_id)
         source_gear = await maintenance_repo.list_gear_item_ids(source_id)
+        if "gear_item_id" in maintenance_overrides:
+            maintenance_overrides["gear_item_id"] = coerce_type_data_override(
+                "gear_item_id", maintenance_overrides["gear_item_id"], "uuid"
+            )
         chosen = maintenance_overrides.get("gear_item_id")
         if chosen is not None and chosen not in target_gear + source_gear:
             await refuse_unknown_gear(target_id, (chosen,), maintenance_repo)
