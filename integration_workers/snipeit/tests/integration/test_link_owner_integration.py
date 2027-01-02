@@ -428,7 +428,7 @@ class TestMaintenanceImportLinksAreTheOwners:
             "/maintenances", json_data=_write_response(9), method="POST"
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )

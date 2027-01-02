@@ -325,19 +325,19 @@ class TestOutboundMaintenanceSyncIntegration:
     """Integration tests for outbound maintenance sync (app → Snipe-IT)."""
 
     @pytest.mark.asyncio
-    async def test_push_maintenance_create_posts_to_snipeit(
+    async def test_reconcile_gear_maintenance_posts_to_snipeit(
         self,
         snipeit_sync_service: Any,
         mock_transport: Any,
         async_connection: AsyncConnection,
     ) -> None:
-        """Verify push_maintenance_create POSTs a new maintenance record to Snipe-IT.
+        """Verify reconcile_gear_maintenance POSTs a new maintenance record to Snipe-IT.
 
         Steps:
         1. Create prerequisite gear item, journal, maintenance data, and
            asset sync_metadata.
         2. Mock the Snipe-IT POST /maintenances API response.
-        3. Run push_maintenance_create.
+        3. Run reconcile_gear_maintenance.
         4. Assert POST was made (mock consumed).
         5. Assert sync_metadata was created for the maintenance record.
         """
@@ -426,7 +426,7 @@ class TestOutboundMaintenanceSyncIntegration:
             ) as session:
                 yield session
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=mock_session_factory,
         )
@@ -457,19 +457,19 @@ class TestOutboundMaintenanceSyncIntegration:
         ] == serialise_synced_entries(maintenance_merge.base_of(posted))
 
     @pytest.mark.asyncio
-    async def test_push_maintenance_update_patches_snipeit(
+    async def test_reconcile_gear_maintenance_patches_snipeit(
         self,
         snipeit_sync_service: Any,
         mock_transport: Any,
         async_connection: AsyncConnection,
     ) -> None:
-        """Verify push_maintenance_update PATCHes an existing Snipe-IT maintenance record.
+        """Verify reconcile_gear_maintenance PATCHes an existing Snipe-IT maintenance record.
 
         Steps:
         1. Create gear item, journal, maintenance data, asset + maintenance
            sync_metadata.
         2. Mock the Snipe-IT PATCH /maintenances/501 response.
-        3. Run push_maintenance_update.
+        3. Run reconcile_gear_maintenance.
         4. Assert PATCH was made (mock consumed).
         """
         # Step 1: Insert gear item
@@ -570,7 +570,7 @@ class TestOutboundMaintenanceSyncIntegration:
             ) as session:
                 yield session
 
-        await snipeit_sync_service.push_maintenance_update(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=mock_session_factory,
         )
@@ -806,10 +806,14 @@ class TestMaintenanceEchoPrevention:
             gear_item_id=gear_item_id,
             title=imported_title,
             imported_from=17,
+            maintenance_type="configuration change",
+        )
+        mock_transport.add_response(
+            "/maintenances/17", json_data=_SNIPEIT_MAINTENANCE_17
         )
         mock_transport.add_response("/maintenances", json_data=_write_response(20))
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id, session_factory=session_factory
         )
 
@@ -852,7 +856,7 @@ class TestMaintenanceEchoPrevention:
         )
         mock_transport.add_response("/maintenances/20", json_data=_write_response(20))
 
-        await snipeit_sync_service.push_maintenance_update(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -911,14 +915,16 @@ class TestMaintenanceEchoPrevention:
             gear_item_id=gear_item_id,
             title="Split Canyoneroo 50 -> 34 + 15",
             imported_from=17,
+            maintenance_type="configuration change",
         )
-        # Responses match by URL substring, so the re-sync's GET is queued ahead
-        # of the write response a regressed push would consume.
-        mock_transport.add_response(
-            "/maintenances/17", json_data=_SNIPEIT_MAINTENANCE_17
-        )
+        # Responses match by URL substring, so the push's and the re-sync's GETs are
+        # queued ahead of the write response a regressed push would consume.
+        for _ in range(2):
+            mock_transport.add_response(
+                "/maintenances/17", json_data=_SNIPEIT_MAINTENANCE_17
+            )
         mock_transport.add_response("/maintenances", json_data=_write_response(20))
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id, session_factory=session_factory
         )
 
@@ -1109,7 +1115,7 @@ class TestImportedMaintenanceEditsArePushed:
         )
         _queue_checked_title_push(mock_transport)
 
-        await snipeit_sync_service.push_maintenance_update(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -1171,7 +1177,7 @@ class TestImportedMaintenanceEditsArePushed:
         )
         _queue_checked_title_push(mock_transport)
 
-        await snipeit_sync_service.push_maintenance_update(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id, session_factory=session_factory
         )
 
@@ -1283,7 +1289,7 @@ class TestMaintenanceCreateClaim:
         )
 
         with pytest.raises(SnipeItAPIError):
-            await snipeit_sync_service.push_maintenance_create(
+            await snipeit_sync_service.reconcile_gear_maintenance(
                 journal_id=journal_id,
                 session_factory=_joined_session_factory(async_connection),
             )
@@ -1312,7 +1318,7 @@ class TestMaintenanceCreateClaim:
             "/maintenances", json_data=_write_response(8), method="POST"
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -1336,7 +1342,7 @@ class TestMaintenanceCreateClaim:
 
         await cancel_during(
             "/maintenances",
-            lambda: snipeit_sync_service.push_maintenance_create(
+            lambda: snipeit_sync_service.reconcile_gear_maintenance(
                 journal_id=journal_id,
                 session_factory=_joined_session_factory(async_connection),
             ),
@@ -1362,7 +1368,7 @@ class TestMaintenanceCreateClaim:
             "/maintenances", status_code=404, json_data={}, method="POST"
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -1388,7 +1394,7 @@ class TestMaintenanceCreateClaim:
         )
 
         with pytest.raises(SnipeItSyncInProgress):
-            await snipeit_sync_service.push_maintenance_create(
+            await snipeit_sync_service.reconcile_gear_maintenance(
                 journal_id=journal_id,
                 session_factory=_joined_session_factory(async_connection),
             )
@@ -1425,7 +1431,7 @@ class TestMaintenanceCreateClaim:
             "/maintenances", json_data=_write_response(8), method="POST"
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -1492,7 +1498,7 @@ class TestMaintenanceCreateLinksAClaimedRecord:
             "/maintenances", json_data={"status": "success"}, method="POST"
         )
         with pytest.raises(SnipeItAPIError):
-            await snipeit_sync_service.push_maintenance_create(
+            await snipeit_sync_service.reconcile_gear_maintenance(
                 journal_id=journal_id, session_factory=session_factory
             )
         _queue_maintenance_page(
@@ -1502,7 +1508,7 @@ class TestMaintenanceCreateLinksAClaimedRecord:
             "/maintenances", json_data=_write_response(10), method="POST"
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id, session_factory=session_factory
         )
 
@@ -1533,7 +1539,7 @@ class TestMaintenanceCreateLinksAClaimedRecord:
             "/maintenances", json_data=_write_response(10), method="POST"
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -1563,7 +1569,7 @@ class TestMaintenanceCreateLinksAClaimedRecord:
             "/maintenances", json_data=_write_response(10), method="POST"
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -1597,7 +1603,7 @@ class TestMaintenanceCreateLinksAClaimedRecord:
             after=_listed(9, title="Retire Frayed Harness"),
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -1633,10 +1639,10 @@ class TestMaintenanceCreateLinksAClaimedRecord:
             after=_listed(9, title="Retire Frayed Harness"),
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id, session_factory=session_factory
         )
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id, session_factory=session_factory
         )
 
@@ -1668,7 +1674,7 @@ class TestMaintenanceCreateLinksAClaimedRecord:
             "/maintenances/9", json_data=_listed(9), method="GET"
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -1699,7 +1705,7 @@ class TestMaintenanceCreateLinksAClaimedRecord:
             "/maintenances", json_data=_write_response(10), method="POST"
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -1725,7 +1731,7 @@ class TestMaintenanceCreateLinksAClaimedRecord:
             "/maintenances", json_data=_write_response(10), method="POST"
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -1767,7 +1773,7 @@ class TestInboundSyncHonoursMaintenanceClaims:
             "/maintenances", json_data={"status": "success"}, method="POST"
         )
         with pytest.raises(SnipeItAPIError):
-            await snipeit_sync_service.push_maintenance_create(
+            await snipeit_sync_service.reconcile_gear_maintenance(
                 journal_id=journal_id, session_factory=session_factory
             )
         mock_transport.add_response(
@@ -1788,7 +1794,7 @@ class TestInboundSyncHonoursMaintenanceClaims:
         mock_transport.add_response(
             "/maintenances", json_data=_write_response(10), method="POST"
         )
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id, session_factory=session_factory
         )
         assert _snipeit_writes(mock_transport) == ["POST /api/v1/maintenances"]
@@ -1900,7 +1906,7 @@ class TestInboundSyncHonoursMaintenanceClaims:
             "/maintenances", json_data=_write_response(10), method="POST"
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id, session_factory=session_factory
         )
 
@@ -2169,7 +2175,7 @@ async def _push_losing_its_journal(
         "/maintenances/8", json_data={"status": "success"}, method="DELETE"
     )
 
-    await snipeit_sync_service.push_maintenance_create(
+    await snipeit_sync_service.reconcile_gear_maintenance(
         journal_id=journal_id,
         session_factory=_joined_session_factory(async_connection),
     )
@@ -3390,7 +3396,7 @@ class TestMaintenancePushMergesPerField:
             mock_transport, 17, before=case.before, after=case.after
         )
 
-        await snipeit_sync_service.push_maintenance_update(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -3451,7 +3457,7 @@ class TestMaintenancePushMergesPerField:
             after={**edited, "title": "Retire Frayed Harness"},
         )
 
-        await snipeit_sync_service.push_maintenance_update(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -3492,7 +3498,7 @@ class TestMaintenancePushRecordsTheBase:
             after=_record_17(title="Waxed again"),
         )
 
-        await snipeit_sync_service.push_maintenance_update(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id, session_factory=session_factory
         )
 
@@ -3739,7 +3745,7 @@ class TestMaintenancePullKeepsUnpushedEdits:
 
 
 async def _push_17(service: Any, async_connection: AsyncConnection) -> None:
-    await service.push_maintenance_update(
+    await service.reconcile_gear_maintenance(
         journal_id=await _journal_titled(async_connection, "Waxed"),
         session_factory=_joined_session_factory(async_connection),
     )

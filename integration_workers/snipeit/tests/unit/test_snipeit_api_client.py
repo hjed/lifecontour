@@ -666,6 +666,19 @@ class TestSnipeItAPIClientGetMaintenance:
         path = mock_get.call_args.args[0]
         assert path == "maintenances/101"
 
+    @pytest.mark.asyncio
+    async def test_a_not_found_body_is_raised_as_a_404(
+        self, client_no_refresh: SnipeItAPIClient
+    ) -> None:
+        resp = _ok_response(
+            {"status": "error", "messages": "Maintenance not found", "payload": None}
+        )
+        with patch.object(client_no_refresh._client, "get", return_value=resp):
+            with pytest.raises(SnipeItAPIError) as caught:
+                await client_no_refresh.get_maintenance(20)
+
+        assert caught.value.status_code == 404
+
 
 class TestSnipeItAPIClientMaintenanceExists:
     """Tests for maintenance_exists method."""

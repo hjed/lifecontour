@@ -1,5 +1,6 @@
 """Integration tests for SqlCalendarInfoRepository."""
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
@@ -396,6 +397,67 @@ class TestCalendarInfoRepositoryDelete:
         )
 
         assert result.scalar_one() == 0
+
+    @pytest.mark.parametrize("change", ["event type removed", "calendar changed"])
+    async def test_the_link_to_a_snipeit_maintenance_stays(
+        self,
+        calendar_info_repository: SqlCalendarInfoRepository,
+        async_connection: AsyncConnection,
+        test_journal: Journal,
+        test_calendar: Calendar,
+        calendar_repository: SqlCalendarRepository,
+        change: str,
+    ) -> None:
+        await async_connection.execute(
+            text("""
+                UPDATE calendars SET integration_source = 'snipeit_maintenance'
+                WHERE id = :id
+            """),
+            {"id": test_calendar.id},
+        )
+        await calendar_info_repository.save(
+            create_test_calendar_info(
+                journal_id=test_journal.id,  # type: ignore[arg-type]
+                calendar_id=test_calendar.id,
+            )
+        )
+        await async_connection.execute(
+            text("""
+                INSERT INTO journal_external_event_links
+                    (journal_id, calendar_id, external_event_id,
+                     sync_capability, sync_status)
+                VALUES (:journal_id, :calendar_id, 'snipeit_maint:8',
+                        'bidirectional', 'synced')
+                ON CONFLICT (journal_id, calendar_id)
+                DO UPDATE SET external_event_id = EXCLUDED.external_event_id
+            """),
+            {"journal_id": test_journal.id, "calendar_id": test_calendar.id},
+        )
+
+        other_calendar = await calendar_repository.save(
+            Calendar(user_id="test-user-123", name="Trips", color="#336699")
+        )
+        changes: dict[str, Callable[[], Awaitable[object]]] = {
+            "event type removed": lambda: calendar_info_repository.delete(
+                test_journal.id  # type: ignore[arg-type]
+            ),
+            "calendar changed": lambda: calendar_info_repository.save(
+                create_test_calendar_info(
+                    journal_id=test_journal.id,  # type: ignore[arg-type]
+                    calendar_id=other_calendar.id,
+                )
+            ),
+        }
+        await changes[change]()
+
+        links = await async_connection.execute(
+            text("""
+                SELECT external_event_id FROM journal_external_event_links
+                WHERE journal_id = :journal_id AND calendar_id = :calendar_id
+            """),
+            {"journal_id": test_journal.id, "calendar_id": test_calendar.id},
+        )
+        assert links.scalars().all() == ["snipeit_maint:8"]
 
     async def test_delete_nonexistent_does_not_raise(
         self,
