@@ -12,6 +12,7 @@ from core_shared.models.tasks import (
     AttachedSeries,
     Task,
     TaskList,
+    TaskListArchiveFilter,
     TaskListKind,
     TaskTemplateNotFoundError,
     TemplateTask,
@@ -57,6 +58,20 @@ class TaskTemplateReadService:
         return TemplateWithTasks(
             view=view, tasks=await self._template_tasks(user_id, tasks)
         )
+
+    async def list_templates(
+        self, user_id: str, archived: TaskListArchiveFilter
+    ) -> tuple[TemplateView, ...]:
+        """The user's templates for one archived filter, without their tasks.
+
+        Oldest first for ``ACTIVE`` and ``ALL``, most recently archived first
+        for ``ARCHIVED``.
+        """
+        templates = await self.task_list_repo.list_templates(user_id, archived)
+        task_counts = await self.task_repo.count_open_tasks_by_list(
+            [template.id for template in templates if template.id], user_id
+        )
+        return await self._views(user_id, templates, task_counts)
 
     async def _views(
         self,

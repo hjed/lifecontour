@@ -12,12 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from tests.integration.tasks.task_seeding import (
     ARCHIVED_AT,
+    OTHER_USER_ID,
     create_contact,
     create_list_task,
     link_contact,
     seed_series,
     seed_task_list,
     seed_task_list_id,
+    seed_template,
     seed_template_list,
 )
 
@@ -104,3 +106,53 @@ class TestReadingOneTemplate:
         response = await authenticated_client.get(f"{TEMPLATES}/{template_id}")
 
         assert response.status_code == 400
+
+
+class TestListingTemplates:
+    async def test_it_answers_your_active_templates_without_their_tasks(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        template = await seed_template(async_connection)
+        await seed_template_list(async_connection, archived_at=ARCHIVED_AT)
+        await seed_template_list(async_connection, user_id=OTHER_USER_ID)
+        await seed_task_list_id(async_connection)
+
+        response = await authenticated_client.get(TEMPLATES)
+
+        assert response.status_code == 200
+        (listed,) = response.json()["data"]
+        assert listed["type"] == "task-templates"
+        assert listed["id"] == str(template.task_list_id)
+        assert listed["links"]["self"].endswith(f"{TEMPLATES}/{listed['id']}")
+        assert set(listed["attributes"]) == {
+            "name",
+            "icon",
+            "archived",
+            "archived_at",
+            "task_count",
+            "copy_count",
+            "attached_series",
+            "created_at",
+            "updated_at",
+        }
+        assert listed["attributes"]["task_count"] == 1
+
+    async def test_archived_ones_are_listed_on_request(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        await seed_template_list(async_connection, "Trip")
+        await seed_template_list(async_connection, "Retired", archived_at=ARCHIVED_AT)
+
+        response = await authenticated_client.get(f"{TEMPLATES}?archived=archived")
+
+        assert [each["attributes"]["name"] for each in response.json()["data"]] == [
+            "Retired"
+        ]
+
+    async def test_an_unknown_filter_is_refused(
+        self, authenticated_client: AsyncClient
+    ) -> None:
+        response = await authenticated_client.get(f"{TEMPLATES}?archived=sometimes")
+
+        assert response.status_code == 400
+        assert response.json()["errors"][0]["code"] == "VALIDATION_ERROR"

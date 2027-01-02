@@ -54,6 +54,8 @@ from tests.integration.tasks.task_seeding import (
     make_task_container,
     mark_journal_as_event,
     seed_series,
+    seed_task_list,
+    seed_template_list,
 )
 
 pytestmark = pytest.mark.integration
@@ -1529,6 +1531,52 @@ class TestReassociateJournal:
         assert await stored_association(async_connection, agenda) == meeting
         assert await stored_association(async_connection, already) == survivor
         assert await stored_association(async_connection, theirs) == absorbed
+
+
+class TestListTemplates:
+    async def test_active_and_all_come_in_order_and_archived_latest_first(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        async def saved(name: str, archived_at: datetime | None = None) -> TaskList:
+            return await seed_template_list(
+                async_connection, name, archived_at=archived_at
+            )
+
+        await saved("Weekend")
+        await saved("Retired last", ARCHIVED_LATER)
+        await saved("Retired first", ARCHIVED_EARLIER)
+        trip = await saved("Trip")
+        await set_position(async_connection, trip, 0)
+
+        listed = {
+            archived: [
+                each.name for each in await repository.list_templates(USER_ID, archived)
+            ]
+            for archived in TaskListArchiveFilter
+        }
+
+        assert listed == {
+            TaskListArchiveFilter.ACTIVE: ["Weekend", "Trip"],
+            TaskListArchiveFilter.ARCHIVED: ["Retired last", "Retired first"],
+            TaskListArchiveFilter.ALL: [
+                "Weekend",
+                "Trip",
+                "Retired last",
+                "Retired first",
+            ],
+        }
+
+    async def test_only_the_users_templates_are_listed(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        mine = await seed_template_list(async_connection)
+        await seed_template_list(async_connection, user_id=OTHER_USER_ID)
+        await seed_task_list(async_connection)
+        await seed_task_list(async_connection, kind=TaskListKind.INSTANCE)
+
+        listed = await repository.list_templates(USER_ID, TaskListArchiveFilter.ALL)
+
+        assert ids(listed) == [mine.id]
 
 
 class TestDependencyInjection:

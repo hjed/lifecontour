@@ -141,3 +141,35 @@ class TestGetTaskTemplate:
             response = await _call(client, "get_task_template", template_id=value)
 
         assert "must be a JSON integer" in response
+
+
+class TestListTaskTemplates:
+    async def test_it_answers_the_users_templates_for_the_filter(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        trip = await seed_template(clean_database)
+        retired = await seed_template_list(
+            clean_database, "Retired", archived_at=ARCHIVED_AT
+        )
+        await seed_template_list(clean_database, user_id=OTHER_USER_ID)
+        await seed_task_list_id(clean_database)
+
+        async with authenticated_lifespan_client() as client:
+            active = await _answered(client, "list_task_templates")
+            archived = await _answered(
+                client, "list_task_templates", archived="archived"
+            )
+
+        assert [(each["id"], each["task_count"]) for each in active["templates"]] == [
+            (trip.task_list_id, 1)
+        ]
+        assert "tasks" not in active["templates"][0]
+        assert [each["id"] for each in archived["templates"]] == [retired.id]
+
+    async def test_an_unknown_filter_is_refused(
+        self, authenticated_lifespan_client: Any
+    ) -> None:
+        async with authenticated_lifespan_client() as client:
+            response = await _call(client, "list_task_templates", archived="sometimes")
+
+        assert '"isError":true' in response.replace(" ", "")

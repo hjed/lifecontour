@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from core_shared.models.tasks import RegenerationMode
+from core_shared.models.tasks import RegenerationMode, TaskListArchiveFilter
 from fastmcp import Client, FastMCP
 
 from app.api.common.identifiers import INT32_MAX
@@ -44,3 +44,12 @@ class TestGetTaskTemplate:
         assert series["properties"]["regeneration_mode"]["enum"] == [
             mode.value for mode in RegenerationMode
         ]
+
+
+class TestListTaskTemplates:
+    async def test_it_offers_exactly_the_archived_filters(self) -> None:
+        schema = (await _tool("list_task_templates")).input_schema
+
+        (archived,) = schema["properties"].values()
+        assert archived["enum"] == [each.value for each in TaskListArchiveFilter]
+        assert archived["default"] == "active"

@@ -11,6 +11,7 @@ from core_shared.models.tasks import (
     SeriesAttachment,
     TaskContactRef,
     TaskIcon,
+    TaskListArchiveFilter,
     TaskListKind,
     TaskTemplateNotFoundError,
     TemplateTask,
@@ -192,3 +193,34 @@ class TestWhatIsNotATemplateOfYours:
         assert str(foreign.value) == str(missing.value).replace(
             str(theirs.task_list_id + 1000), str(theirs.task_list_id)
         )
+
+
+class TestListingTemplates:
+    async def test_each_template_carries_its_own_counts_and_series(
+        self, templates: TaskTemplateReadService, async_connection: AsyncConnection
+    ) -> None:
+        series_id = await seed_series(async_connection, "Club meetings")
+        attached = await _template_id(
+            async_connection,
+            series_attachment=SeriesAttachment(
+                series_id=series_id, mode=RegenerationMode.EACH_JOURNAL
+            ),
+        )
+        for position in range(2):
+            await create_list_task(
+                async_connection, task_list_id=attached, position=position
+            )
+        copied = await _template_id(async_connection)
+        await seed_task_list(async_connection, copied_from_template_id=copied)
+
+        listed = await templates.list_templates(USER_ID, TaskListArchiveFilter.ACTIVE)
+
+        assert [
+            (
+                view.template.id,
+                view.task_count,
+                view.copy_count,
+                view.attached_series.name if view.attached_series else None,
+            )
+            for view in listed
+        ] == [(attached, 2, 0, "Club meetings"), (copied, 0, 1, None)]

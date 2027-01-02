@@ -84,7 +84,10 @@ from app.mcp.domains.tasks.task_list_tools import (
     unarchive_task_list,
     update_task_list,
 )
-from app.mcp.domains.tasks.task_template_tools import get_task_template
+from app.mcp.domains.tasks.task_template_tools import (
+    get_task_template,
+    list_task_templates,
+)
 from app.mcp.shared.annotations import (
     ADDITIVE_WRITE,
     DESTRUCTIVE_WRITE,
@@ -1328,4 +1331,5 @@ def register_task_tools(mcp: FastMCP[None]) -> None:
     mcp.add_tool(get_task_list_history)
     mcp.add_tool(list_task_list_tasks)
     mcp.add_tool(list_journal_task_lists)
+    mcp.add_tool(list_task_templates)
     mcp.add_tool(get_task_template)
