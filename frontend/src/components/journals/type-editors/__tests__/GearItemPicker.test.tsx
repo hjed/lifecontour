@@ -2,15 +2,18 @@
  * @jest-environment jsdom
  */
 
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { GearUsageTypeEditor } from '../GearUsageTypeEditor';
+import { createGearItem } from '@/lib/api/gearItems';
 import { renderWithProviders } from '@/test-utils';
 
 jest.mock('@/lib/api/gearItems', () => ({
   getGearItems: jest.fn().mockResolvedValue([
     { id: 'g1', name: 'Rope' },
     { id: 'g2', name: 'Rope' },
+    { id: 'g3', name: 'Harness' },
+    { id: 'g4', name: 'Helmet' },
   ]),
   createGearItem: jest.fn(),
 }));
@@ -35,6 +38,54 @@ describe.each([['GearUsageTypeEditor', GearUsageTypeEditor]])(
       );
 
       expect(selector).toHaveFocus();
+    });
+
+    it('moves focus to the next row when one is left', async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<Editor createMode />);
+      for (const name of ['Harness', 'Helmet']) {
+        await user.click(screen.getByTestId('gear-item-selector'));
+        await user.click(await screen.findByRole('option', { name }));
+      }
+
+      await user.click(screen.getByRole('button', { name: 'Remove Harness' }));
+
+      expect(
+        screen.getByRole('button', { name: 'Remove Helmet' })
+      ).toHaveFocus();
+    });
+
+    it('keeps the create dialog open until the item is created', async () => {
+      const user = userEvent.setup();
+      let finish = (_item: { id: string; name: string }) => {};
+      jest.mocked(createGearItem).mockReturnValue(
+        new Promise(resolve => {
+          finish = resolve as typeof finish;
+        })
+      );
+      renderWithProviders(<Editor createMode />);
+      await user.click(screen.getByTestId('gear-item-selector'));
+      await user.type(
+        screen.getByPlaceholderText('Search gear items...'),
+        'Tent'
+      );
+      await user.click(
+        await screen.findByRole('button', { name: /Create Gear Item/ })
+      );
+      const dialog = await screen.findByRole('dialog', {
+        name: 'Create Gear Item',
+      });
+      await user.type(within(dialog).getByLabelText('Name'), 'Tent');
+      await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+      await user.keyboard('{Escape}');
+      expect(dialog).toBeInTheDocument();
+      expect(
+        within(dialog).getByRole('button', { name: 'Cancel' })
+      ).toBeDisabled();
+
+      await act(async () => finish({ id: 'g5', name: 'Tent' }));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
     });
 
     it('adds a second item of the same name with the keyboard', async () => {

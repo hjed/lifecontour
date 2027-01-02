@@ -166,7 +166,12 @@ export function GearItemPicker({
         </Popover>
       </div>
 
-      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+      <Dialog
+        open={createDialogOpen}
+        onOpenChange={open => {
+          if (!isCreatingGearItem) setCreateDialogOpen(open);
+        }}
+      >
         <DialogContent onCloseAutoFocus={returnFocusFromCreate}>
           <DialogHeader>
             <DialogTitle>Create Gear Item</DialogTitle>
@@ -189,6 +194,7 @@ export function GearItemPicker({
             <Button
               variant='outline'
               onClick={() => setCreateDialogOpen(false)}
+              disabled={isCreatingGearItem}
             >
               Cancel
             </Button>

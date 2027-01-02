@@ -12,7 +12,7 @@ import {
 } from './GenericTypeEditorLayout';
 import { gearUsageItems, gearUsageItemsError } from './gearUsageItems';
 import { GearItemPicker } from './GearItemPicker';
-import { GearItemRow } from './GearItemRow';
+import { GearItemList, GearItemRow } from './GearItemRow';
 import { useGearItems } from './useGearItems';
 import { useTypeEditorState } from './useTypeEditorState';
 import { toast } from 'sonner';
@@ -84,6 +84,7 @@ export function GearUsageTypeEditor({
   });
 
   const items = editData.items ?? [];
+  const gearItemIds = items.map(item => item.gear_item_id);
   const editable = isEditing || createMode;
 
   const addItem = (gearItemId: string) =>
@@ -91,12 +92,10 @@ export function GearUsageTypeEditor({
       items: [...(prev.items ?? []), { gear_item_id: gearItemId }],
     }));
 
-  const removeItem = (gearItemId: string) => {
+  const removeItem = (gearItemId: string) =>
     setEditData(prev => ({
       items: (prev.items ?? []).filter(i => i.gear_item_id !== gearItemId),
     }));
-    selectorRef.current?.focus();
-  };
 
   const setItemDate = (
     gearItemId: string,
@@ -163,12 +162,17 @@ export function GearUsageTypeEditor({
       }}
       onCancel={handleCancel}
     >
-      <ul className='space-y-3' aria-label='Gear used'>
+      <GearItemList
+        label='Gear used'
+        gearItemIds={gearItemIds}
+        fallbackFocus={selectorRef}
+      >
         {items.map(item => {
           const rowId = `${baseId}-${item.gear_item_id}`;
           return (
             <GearItemRow
               key={item.gear_item_id}
+              gearItemId={item.gear_item_id}
               name={gearName(item.gear_item_id)}
               disabled={!editable}
               onRemove={() => removeItem(item.gear_item_id)}
@@ -219,10 +223,10 @@ export function GearUsageTypeEditor({
             </GearItemRow>
           );
         })}
-      </ul>
+      </GearItemList>
 
       <GearItemPicker
-        listedIds={items.map(item => item.gear_item_id)}
+        listedIds={gearItemIds}
         disabled={!editable}
         onPick={addItem}
         selectorRef={selectorRef}
