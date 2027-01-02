@@ -16,13 +16,14 @@ from core_shared.models.journals import EventDateRange
 from core_shared.models.tasks import OVERDUE_DASHBOARD_DAYS, upcoming_window
 
 from app.core.tasks.models.upcoming_bounds import UpcomingTaskBounds
-from app.core.tasks.services.upcoming_bounds import upcoming_task_bounds
+from app.core.tasks.services.upcoming_bounds import timely_window, upcoming_task_bounds
 
 pytestmark = pytest.mark.unit
 
 TODAY = datetime.date(2026, 8, 11)
 UTC_ZONE = ZoneInfo("UTC")
 KIRITIMATI = ZoneInfo("Pacific/Kiritimati")
+MIDWAY = ZoneInfo("Pacific/Midway")
 
 
 def midnight(day: datetime.date, zone: ZoneInfo) -> datetime.datetime:
@@ -68,6 +69,26 @@ class TestUpcomingTaskBounds:
         assert bounds.overdue_window.start.astimezone(
             datetime.UTC
         ) == datetime.datetime(2026, 8, 3, 10, tzinfo=datetime.UTC)
+
+
+class TestTimelyWindow:
+    """One instant that is 11 August in Midway and 12 August in Kiritimati."""
+
+    NOW = datetime.datetime(2026, 8, 11, 12, tzinfo=datetime.UTC)
+
+    @pytest.mark.parametrize(
+        ("zone", "today"),
+        [(KIRITIMATI, datetime.date(2026, 8, 12)), (MIDWAY, TODAY)],
+    )
+    def test_it_runs_from_the_users_today_to_the_end_of_day_seven(
+        self, zone: ZoneInfo, today: datetime.date
+    ) -> None:
+        window = timely_window(zone, self.NOW)
+
+        assert window.start == midnight(today, zone)
+        assert window.end == midnight(
+            today + datetime.timedelta(days=8), zone
+        ) - datetime.timedelta(microseconds=1)
 
 
 class TestBoundsThatDisagreeAreRefused:
