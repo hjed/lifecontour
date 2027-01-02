@@ -17,6 +17,9 @@ from core_shared.sync_base import parse_reference_data
 # an item removed from the journal from a record moved to another asset.
 RECORD_GEAR_ITEM_KEY: Final = "gear_item_id"
 
+# ``external_identity`` of a followed record that left its bulk and is in none now.
+_NO_BATCH: Final = ""
+
 # ``reference_data`` key of the gear item the last pull found the record on. Its
 # journal follows a move only once the pull's event is applied.
 RECORD_PULLED_GEAR_ITEM_KEY: Final = "pulled_gear_item_id"
@@ -409,7 +412,8 @@ class MaintenanceRecordRepository:
                     UPDATE journal_external_event_links link
                     SET external_event_id = heir.external_id,
                         external_identity = COALESCE(
-                            heir.external_identity, link.external_identity
+                            NULLIF(heir.external_identity, :no_batch),
+                            link.external_identity
                         ),
                         external_version = NULL,
                         reference_data = NULL,
@@ -424,7 +428,12 @@ class MaintenanceRecordRepository:
                 WHERE alias.id = relinked.id
                 RETURNING alias.external_id
             """),
-            {**scope, "calendar_id": UUID(calendar_id), "heir": heir},
+            {
+                **scope,
+                "calendar_id": UUID(calendar_id),
+                "heir": heir,
+                "no_batch": _NO_BATCH,
+            },
         )
         await self._conn.execute(
             text("""
@@ -530,8 +539,9 @@ class MaintenanceRecordRepository:
     ) -> None:
         """Note the bulk the followed record is alike with since it was edited.
 
-        A link of no bulk is left so: it is a second, identical maintenance, or
-        older than bulks.
+        A link imported with no bulk is left so: it is a second, identical
+        maintenance, or older than bulks. One whose record is alike with none for
+        now is marked instead, so a later edit can give it one.
         """
         await self._conn.execute(
             text("""
@@ -545,7 +555,7 @@ class MaintenanceRecordRepository:
                   AND link.external_identity IS NOT NULL
             """),
             {
-                "batch_key": batch_key,
+                "batch_key": batch_key or _NO_BATCH,
                 "journal_id": journal_id,
                 "calendar_id": UUID(calendar_id),
                 "user_id": user_id,

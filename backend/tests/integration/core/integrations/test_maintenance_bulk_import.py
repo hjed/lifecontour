@@ -333,6 +333,22 @@ class TestABulkMaintenanceIsOneJournal:
         assert like_before["journal_id"] != first["journal_id"]
         assert like_now["journal_id"] == first["journal_id"]
 
+    async def test_a_record_dated_again_takes_in_its_bulk(
+        self, async_connection: AsyncConnection
+    ) -> None:
+        gear = [await _create_gear_item(async_connection) for _ in range(2)]
+        first = await _import(async_connection, _record(gear[0], 74))
+        for batch_key in (None, "b"):
+            changed = _record(gear[0], 74, batch_key=batch_key)
+            maintenance = changed.event_data["journal_data"]["gear_maintenance_data"]
+            maintenance["batch_key"] = batch_key
+            changed.event_data["existing_journal_id"] = first["journal_id"]
+            await _import(async_connection, changed)
+
+        later = await _import(async_connection, _record(gear[1], 75, batch_key="b"))
+
+        assert later["journal_id"] == first["journal_id"]
+
     async def test_an_update_gives_no_key_to_a_journal_without_one(
         self, async_connection: AsyncConnection
     ) -> None:
