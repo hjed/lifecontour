@@ -6,9 +6,15 @@ The MCP half of ``tests/integration/api/test_task_template_endpoints.py``.
 from typing import Any
 
 import pytest
-from core_shared.models.tasks import RegenerationMode, SeriesAttachment, TaskIcon
+from core_shared.models.tasks import (
+    RegenerationMode,
+    SeriesAttachment,
+    TaskIcon,
+    TaskListArchiveFilter,
+)
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
 from tests.integration.mcp.http_helpers import (
     extract_mcp_json_payload,
     extract_mcp_tool_error,
@@ -202,6 +208,10 @@ class TestCreateTaskTemplate:
         assert working["lists"] == []
         (event,) = await task_list_events(clean_database)
         assert event.payload["source"] == "mcp"
+        others = await SqlTaskListRepository(clean_database).list_templates(
+            OTHER_USER_ID, TaskListArchiveFilter.ALL
+        )
+        assert others == []
 
     async def test_a_blank_name_is_refused_and_creates_nothing(
         self, authenticated_lifespan_client: Any

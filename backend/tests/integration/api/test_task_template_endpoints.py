@@ -8,10 +8,16 @@ the shape of each answer and refusal.
 from typing import Any
 
 import pytest
-from core_shared.models.tasks import RegenerationMode, SeriesAttachment, TaskIcon
+from core_shared.models.tasks import (
+    RegenerationMode,
+    SeriesAttachment,
+    TaskIcon,
+    TaskListArchiveFilter,
+)
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
 from tests.integration.tasks.task_seeding import (
     ARCHIVED_AT,
     OTHER_USER_ID,
@@ -194,6 +200,10 @@ class TestCreatingATemplate:
         assert working.json()["data"] == []
         (event,) = await task_list_events(async_connection)
         assert event.payload["source"] == "ui"
+        others = await SqlTaskListRepository(async_connection).list_templates(
+            OTHER_USER_ID, TaskListArchiveFilter.ALL
+        )
+        assert others == []
 
     @pytest.mark.parametrize(
         ("attributes", "code"),
