@@ -951,3 +951,28 @@ class TestAdoptRecurrenceFromASplit:
 
         assert adoption == RecurrenceAdoption(_sid(elsewhere))
         assert elsewhere.id != root.id
+
+
+class TestFindNamesByIds:
+    async def test_names_only_the_users_own_series_among_those_asked_for(
+        self, series_repository: SqlJournalSeriesRepository
+    ) -> None:
+        async def saved(name: str, user_id: str = USER_ID) -> uuid.UUID:
+            return _sid(
+                await series_repository.save(JournalSeries(user_id=user_id, name=name))
+            )
+
+        club, yoga = await saved("Club meetings"), await saved("Yoga")
+        await saved("Not asked for")
+        theirs = await saved("Theirs", OTHER_USER_ID)
+
+        names = await series_repository.find_names_by_ids(
+            [club, yoga, theirs, uuid.uuid4()], USER_ID
+        )
+
+        assert names == {club: "Club meetings", yoga: "Yoga"}
+
+    async def test_asking_for_none_answers_none(
+        self, series_repository: SqlJournalSeriesRepository
+    ) -> None:
+        assert await series_repository.find_names_by_ids([], USER_ID) == {}

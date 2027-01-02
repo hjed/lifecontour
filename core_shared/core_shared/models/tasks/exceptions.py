@@ -84,6 +84,18 @@ class TaskListNotFoundError(TaskDomainError):
         self.task_list_id = task_list_id
 
 
+class TaskTemplateNotFoundError(TaskDomainError):
+    """Exception raised when a template is not found.
+
+    Another user's template and a list that is not a template are reported
+    exactly as a missing one.
+    """
+
+    def __init__(self, template_id: int):
+        super().__init__(f"Task template with ID {template_id} not found", 404)
+        self.template_id = template_id
+
+
 class TaskListJournalNotFoundError(TaskDomainError):
     """Exception raised when a list is associated with an unreachable journal.
 

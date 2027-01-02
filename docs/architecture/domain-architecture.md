@@ -168,6 +168,12 @@ the *creating* journal where it arose and the *due* journal where it matters.
   (`core_shared/core_shared/models/tasks/series_attachment.py`) holds the series and its
   `RegenerationMode` as one value, so neither exists without the other. That a copy's source is a
   template, and that the series is the owner's, are service rules
+- **Reading templates.** `TaskTemplateReadService` is the only read that returns a template. It answers
+  with `TemplateView` (`core_shared/core_shared/models/tasks/template.py`): the list, its task count,
+  how many of the owner's lists were copied from it (ordinary and instance, archived included) and
+  the series it is attached to. `TemplateWithTasks` adds its tasks as `TemplateTask`, which has no
+  status, date, journal or recurrence field. A missing template, another user's, and a list that is
+  not a template are all `TaskTemplateNotFoundError` (404)
 - **A template holds no work.** `TaskList.is_working_list` is true of every kind but a template, and
   `TaskList.ensure_tasks_writable()` refuses a template with `TaskListIsTemplateError` (409) before it
   applies the archived rule. Every task write asks it: the ones that reach a list through

@@ -1308,6 +1308,16 @@ class TaskListRepository(ABC):
         """
 
     @abstractmethod
+    async def count_copies_by_template(
+        self, template_ids: Sequence[int], user_id: str
+    ) -> dict[int, int]:
+        """How many of the user's lists were copied from each template.
+
+        Ordinary and instance copies count alike, archived ones included. A
+        template with no copy is absent.
+        """
+
+    @abstractmethod
     async def find_by_id(self, task_list_id: int, user_id: str) -> TaskList | None:
         """Find one of the user's lists by id.
 

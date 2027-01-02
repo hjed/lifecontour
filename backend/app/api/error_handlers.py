@@ -54,6 +54,7 @@ from core_shared.models.tasks import (
     TaskNotFoundError,
     TaskReopenNotAcknowledgedError,
     TaskStatusTransitionError,
+    TaskTemplateNotFoundError,
     TaskValidationError,
 )
 from fastapi import HTTPException, Request, status
@@ -175,6 +176,7 @@ def create_domain_error_response(domain_error: DomainError) -> JsonApiErrorRespo
         # exact type, so the subclass needs its own entry to share the code.
         TaskListValidationError: "TASK_VALIDATION_ERROR",
         TaskListNotFoundError: "TASK_LIST_NOT_FOUND",
+        TaskTemplateNotFoundError: "TASK_TEMPLATE_NOT_FOUND",
         TaskListJournalNotFoundError: "TASK_LIST_JOURNAL_NOT_FOUND",
         TaskListArchivedError: "TASK_LIST_ARCHIVED",
         TaskListIsTemplateError: "TASK_LIST_IS_TEMPLATE",
