@@ -70,7 +70,9 @@ Snipe-IT allows logging maintenance on assets. These map to the `GEAR_MAINTENANC
   - Edits to a journal are pushed to every record it holds, field by field. An edit also creates the record of any listed item without one, such as an item just added.
   - Merging an imported journal into another does not rewrite the absorbed journal's record. From then on it is sent the fields edited on the merged journal. A record the absorbed journal created is deleted with that journal.
   - A record Snipe-IT rejects holds back none of the journal's others; the push is retried for it.
-  - Removing a gear item from a journal leaves its record in Snipe-IT.
+  - Removing a gear item from a journal deletes its record in Snipe-IT. The record is kept, and still takes the journal's edits, when a merge or a move in Snipe-IT took the item off the journal rather than the user, when the gear itself was deleted here, when Snipe-IT shows the record on another asset or refuses the delete, or when it is the journal's last record and the item replacing it could not be given one.
+  - An item put back while its record is being deleted keeps the record if Snipe-IT still has it, and otherwise gets a new one.
+  - When the removed item's record is the one the journal was imported from, any copy an earlier echo left of it is deleted too, and the oldest of the journal's other records still in Snipe-IT takes its place, one of a listed item first. That record is sent the journal's details: the next import would otherwise read its own, kept from before a merge, as edits made in Snipe-IT.
   - Removing the Event type from an imported journal, or moving it to another calendar, keeps its link to the record. A later import does not bring the type back, nor change the event on the other calendar.
   - A record whose gear item is not known is looked up in Snipe-IT. When it is on gear the journal does not list, or is gone from Snipe-IT while the journal lists several items, no record is created for that journal: the record could be any item's.
   - A record moved in Snipe-IT to the asset of another item the journal lists becomes that item's, and the item it left gets a record of its own.

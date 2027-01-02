@@ -24,6 +24,10 @@ RECORD_PULLED_GEAR_ITEM_KEY: Final = "pulled_gear_item_id"
 # had the item.
 RECORD_LISTED_BY_KEY: Final = "listed_by_journal_id"
 
+# ``reference_data`` key set while a record is being deleted from Snipe-IT because
+# its item was removed. Left set, the delete may have happened without an answer.
+RECORD_REMOVAL_STARTED_KEY: Final = "removal_started"
+
 # ``reference_data`` key naming the journal whose edits a record held as an alias
 # takes. One a merge absorbed has details from before the merge: until this names
 # the journal now holding it, its row's base is not one that journal has agreed to.
@@ -104,6 +108,31 @@ class MaintenanceRecordRepository:
             {"user_id": user_id, "asset_id": str(asset_id)},
         )
         return gear_item_id
+
+    async def is_gear_removed(
+        self, gear_item_id: str, journal_id: int, *, user_id: str
+    ) -> bool:
+        """Whether a live journal does not list an item the user still has."""
+        found = await self._conn.scalar(
+            text("""
+                SELECT 1
+                FROM journals j
+                JOIN gear_items g ON g.user_id = j.user_id
+                WHERE j.id = :journal_id
+                  AND j.user_id = :user_id
+                  AND CAST(g.id AS text) = :gear_item_id
+                  AND NOT EXISTS (
+                      SELECT 1 FROM journal_gear_maintenance_items item
+                      WHERE item.journal_id = j.id AND item.gear_item_id = g.id
+                  )
+            """),
+            {
+                "gear_item_id": gear_item_id,
+                "journal_id": journal_id,
+                "user_id": user_id,
+            },
+        )
+        return found is not None
 
     async def note_listed_gear(
         self, external_id: str, gear_item_id: str, journal_id: int, *, user_id: str
@@ -206,6 +235,88 @@ class MaintenanceRecordRepository:
                 "listed_by_key": RECORD_LISTED_BY_KEY,
             },
         )
+
+    async def release_record(
+        self,
+        external_id: str,
+        *,
+        user_id: str,
+        calendar_id: str,
+        heir: str | None = None,
+    ) -> str | None:
+        """Forget a record Snipe-IT no longer has, whichever journal holds it.
+
+        When it is the one a journal was imported from, one of that journal's
+        aliases becomes its link, keeping what identifies the import: ``heir``,
+        or the oldest when ``heir`` is not one of them.
+
+        Returns:
+            The external id of the alias that became the link, if one did.
+        """
+        scope = {
+            "external_id": external_id,
+            "user_id": user_id,
+        }
+        await self._conn.execute(
+            text("""
+                DELETE FROM journal_merged_aliases
+                WHERE user_id = :user_id
+                  AND integration_source = 'snipeit_maintenance'
+                  AND external_id = :external_id
+            """),
+            scope,
+        )
+        promoted: str | None = await self._conn.scalar(
+            text("""
+                WITH heir AS (
+                    SELECT alias.id, alias.external_id, alias.journal_id
+                    FROM journal_merged_aliases alias
+                    JOIN journal_external_event_links link
+                      ON link.journal_id = alias.journal_id
+                     AND link.calendar_id = :calendar_id
+                     AND link.external_event_id = :external_id
+                    WHERE alias.user_id = :user_id
+                      AND alias.integration_source = 'snipeit_maintenance'
+                    ORDER BY alias.external_id = CAST(:heir AS text) DESC NULLS LAST,
+                             alias.id
+                    LIMIT 1
+                ),
+                relinked AS (
+                    UPDATE journal_external_event_links link
+                    SET external_event_id = heir.external_id,
+                        external_version = NULL,
+                        reference_data = NULL,
+                        updated_at = now()
+                    FROM heir
+                    WHERE link.journal_id = heir.journal_id
+                      AND link.calendar_id = :calendar_id
+                    RETURNING heir.id
+                )
+                DELETE FROM journal_merged_aliases alias
+                USING relinked
+                WHERE alias.id = relinked.id
+                RETURNING alias.external_id
+            """),
+            {**scope, "calendar_id": UUID(calendar_id), "heir": heir},
+        )
+        await self._conn.execute(
+            text("""
+                DELETE FROM journal_external_event_links
+                WHERE calendar_id = :calendar_id
+                  AND external_event_id = :external_id
+            """),
+            {"calendar_id": UUID(calendar_id), "external_id": external_id},
+        )
+        await self._conn.execute(
+            text("""
+                DELETE FROM sync_metadata
+                WHERE user_id = :user_id
+                  AND integration_source = 'snipeit_maintenance'
+                  AND external_id = :external_id
+            """),
+            scope,
+        )
+        return promoted
 
     async def find_link(
         self, journal_id: int, *, user_id: str, calendar_id: str

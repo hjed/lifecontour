@@ -32,6 +32,7 @@ from core_shared.repositories.maintenance_record_repository import (
     RECORD_GEAR_ITEM_KEY,
     RECORD_LISTED_BY_KEY,
     RECORD_PULLED_GEAR_ITEM_KEY,
+    RECORD_REMOVAL_STARTED_KEY,
     MaintenanceRecordRepository,
 )
 from core_shared.repositories.merged_alias_repository import (
@@ -2435,6 +2436,11 @@ class SnipeItSyncService:
         records = [
             MaintenanceRecord(
                 external_id=held.external_id,
+                removal_started=bool(
+                    parse_reference_data(held.reference_data).get(
+                        RECORD_REMOVAL_STARTED_KEY
+                    )
+                ),
                 held_as=held.held_as,
                 gear_item_id=_followed_gear_item(held.reference_data, listed),
                 named_gear_item_id=_record_gear_item(held.reference_data),
@@ -2473,8 +2479,8 @@ class SnipeItSyncService:
         """Bring Snipe-IT in line with a maintenance journal, one record per item.
 
         Every record the journal holds is sent what the journal changed, and each
-        gear item without one gets its own. A record whose item was removed from
-        the journal stays in Snipe-IT. Redelivery is safe: a record already up to
+        gear item without one gets its own. The record of an item removed from the
+        journal is deleted. Redelivery is safe: a record already up to
         date is sent nothing, so a retry continues where the last attempt stopped.
         A record Snipe-IT rejects holds back none of the others.
 
@@ -2520,6 +2526,12 @@ class SnipeItSyncService:
             *(
                 partial(self._create_maintenance_record, context, item)
                 for item in plan.create_on
+            ),
+            # Last, so an import's only record is replaced before it goes and the
+            # journal still has one to be linked to.
+            *(
+                partial(self._settle_unlisted_record, context, record)
+                for record in plan.remove
             ),
         ]
         for step in steps:
@@ -2583,6 +2595,231 @@ class SnipeItSyncService:
             asset_id=remote.asset_id,
         )
         return record
+
+    async def _settle_unlisted_record(
+        self,
+        context: MaintenancePushContext,
+        record: MaintenanceRecord,
+        session_factory: Any,
+    ) -> None:
+        """Delete the record of an item its journal no longer lists, or else send it
+        the journal's edits."""
+        if await self._remove_maintenance_record(context, record, session_factory):
+            return
+        if record.removal_started:
+            await self._note_on_record(
+                record.external_id, {RECORD_REMOVAL_STARTED_KEY: False}, session_factory
+            )
+        await self._update_maintenance_record(context, record, session_factory)
+
+    async def _remove_maintenance_record(
+        self,
+        context: MaintenancePushContext,
+        record: MaintenanceRecord,
+        session_factory: Any,
+    ) -> bool:
+        """Delete a record the journal holds of an item removed from it.
+
+        The record a journal was imported from takes its copies with it, and
+        another takes its place as the journal's link. An item put back during
+        the delete gets a new record.
+
+        Returns:
+            Whether the record is gone, rather than kept.
+        """
+        journal_id, external_id = context.journal_id, record.external_id
+        maintenance_id = _snipeit_maintenance_id(external_id)
+        if maintenance_id is None or not await self._may_remove(
+            journal_id, record, maintenance_id, session_factory
+        ):
+            return False
+        await self._note_on_record(
+            external_id, {RECORD_REMOVAL_STARTED_KEY: True}, session_factory
+        )
+        try:
+            await self._api_client.delete_maintenance(maintenance_id)
+        except SnipeItAPIError as exc:
+            if exc.status_code != 403:
+                raise
+            logger.warning(
+                "Snipe-IT maintenance delete forbidden; keeping it",
+                journal_id=journal_id,
+                external_id=external_id,
+            )
+            await self._note_on_record(
+                external_id, {RECORD_REMOVAL_STARTED_KEY: False}, session_factory
+            )
+            return False
+        heir = await self._prepare_to_unlink(context, record, session_factory)
+        async with session_factory() as session:
+            async with session.begin():
+                # A merge holds the journal while it gives its records to another.
+                await _journal_exists(session, journal_id, lock=True)
+                holder = (
+                    await _journal_holding_maintenance(
+                        session, external_id, user_id=self._user_id
+                    )
+                    or journal_id
+                )
+                repository = MaintenanceRecordRepository(session)
+                promoted = await repository.release_record(
+                    external_id,
+                    user_id=self._user_id,
+                    calendar_id=self._calendar_id,
+                    heir=heir.external_id if heir else None,
+                )
+                put_back = record.gear_item_id in await repository.list_journal_gear(
+                    holder, user_id=self._user_id
+                )
+        logger.info(
+            "Deleted the Snipe-IT maintenance of gear removed from its journal",
+            journal_id=holder,
+            external_id=external_id,
+        )
+        if promoted is not None:
+            logger.info(
+                "Linked the journal to another of its Snipe-IT maintenances",
+                journal_id=holder,
+                external_id=promoted,
+            )
+        if heir is not None and heir.external_id == promoted:
+            await self._update_maintenance_record(
+                context, replace(heir, held_as="link"), session_factory
+            )
+        took_over_unnamed = heir is not None and heir.named_gear_item_id is None
+        if put_back or took_over_unnamed:
+            await self.reconcile_gear_maintenance(holder, session_factory)
+        return True
+
+    async def _may_remove(
+        self,
+        journal_id: int,
+        record: MaintenanceRecord,
+        maintenance_id: int,
+        session_factory: Any,
+    ) -> bool:
+        """Whether the record is of gear the user removed, and can be spared.
+
+        It is not when the gear itself was deleted here or put back, when
+        Snipe-IT shows the record on another asset, or when it is the journal's
+        last and a listed item that should have one has none.
+        """
+        try:
+            remote = await self._api_client.get_maintenance(maintenance_id)
+        except SnipeItAPIError as exc:
+            if exc.status_code in (403, 404):
+                return exc.status_code == 404
+            raise
+        if await self._gear_of(remote, session_factory) != record.gear_item_id:
+            return False
+        async with session_factory() as session:
+            repository = MaintenanceRecordRepository(session)
+            if record.gear_item_id is None or not await repository.is_gear_removed(
+                record.gear_item_id, journal_id, user_id=self._user_id
+            ):
+                return False
+            has_another = any(
+                other.external_id != record.external_id
+                for other in await self._read_maintenance_records(session, journal_id)
+            )
+            return has_another or not any(
+                _asset_id(asset_id)
+                for _, asset_id in await repository.list_gear_assets(
+                    journal_id, user_id=self._user_id
+                )
+            )
+
+    async def _prepare_to_unlink(
+        self,
+        context: MaintenancePushContext,
+        record: MaintenanceRecord,
+        session_factory: Any,
+    ) -> MaintenanceRecord | None:
+        """Delete the copies of a deleted record its journal is linked to, and
+        choose the alias to link instead.
+
+        Returns:
+            One still in Snipe-IT, of a listed item if it can be. None when the
+            journal is linked to another record, or has no such alias.
+        """
+        journal_id = context.journal_id
+        async with session_factory() as session:
+            repository = MaintenanceRecordRepository(session)
+            held = await repository.list_journal_records(
+                journal_id, user_id=self._user_id, calendar_id=self._calendar_id
+            )
+            listed = await repository.list_journal_gear(
+                journal_id, user_id=self._user_id
+            )
+            aliases = [
+                alias
+                for alias in await self._read_maintenance_records(session, journal_id)
+                if alias.held_as == "alias"
+            ]
+        if not any(
+            other.held_as == "link" and other.external_id == record.external_id
+            for other in held
+        ):
+            return None
+        for copy in held:
+            if copy.held_as == "pushed" and _record_gear_item(copy.reference_data) in (
+                None,
+                record.gear_item_id,
+            ):
+                await self._remove_maintenance_record(
+                    context,
+                    replace(record, external_id=copy.external_id, held_as="pushed"),
+                    session_factory,
+                )
+        for alias in sorted(
+            aliases, key=lambda alias: alias.gear_item_id not in listed
+        ):
+            try:
+                if await self._rebase_on_snipeit(context, alias, session_factory):
+                    return alias
+            except SnipeItAPIError as exc:
+                _raise_if_it_would_meet_every_record(exc)
+        return None
+
+    async def _rebase_on_snipeit(
+        self,
+        context: MaintenancePushContext,
+        record: MaintenanceRecord,
+        session_factory: Any,
+    ) -> bool:
+        """Make what Snipe-IT holds the base of a record about to be linked.
+
+        What differs is then the journal's to send. One a merge absorbed still has
+        its own details, which the next pull would otherwise import as edits. An
+        unnamed one is named for the gear it is on, or that pull would put it on
+        the journal.
+
+        Returns:
+            Whether Snipe-IT still has the record.
+        """
+        journal_id = context.journal_id
+        maintenance_id = _snipeit_maintenance_id(record.external_id)
+        if maintenance_id is None:
+            return False
+        remote = await self._fetch_maintenance_for_push(journal_id, maintenance_id)
+        if remote is None:
+            return False
+        on_gear = await self._gear_of(remote, session_factory)
+        unnamed = record.named_gear_item_id is None and on_gear is not None
+        await self._note_on_record(
+            record.external_id,
+            {
+                **({RECORD_GEAR_ITEM_KEY: on_gear} if unnamed else {}),
+                _SYNCED_ZONE: _zone_name(_snipeit_zone(context.journal)),
+                SYNCED_ENTRIES_KEY: serialise_synced_entries(
+                    maintenance_merge.base_of(_snipeit_record_payload(remote))
+                ),
+                maintenance_merge.QUEUED_ENTRIES_KEY: {},
+                RECORD_FOLLOWED_JOURNAL_KEY: journal_id,
+            },
+            session_factory,
+        )
+        return True
 
     async def _gear_of(
         self, maintenance: SnipeItMaintenance, session_factory: Any
