@@ -75,6 +75,7 @@ async def _remember(
     gear_item_id: str,
     *,
     pulled: str | None = None,
+    **reference: object,
 ) -> None:
     await connection.execute(
         text("""
@@ -84,7 +85,11 @@ async def _remember(
         """),
         {
             "reference_data": json.dumps(
-                {"gear_item_id": gear_item_id, "pulled_gear_item_id": pulled}
+                {
+                    "gear_item_id": gear_item_id,
+                    "pulled_gear_item_id": pulled,
+                    **reference,
+                }
             ),
             "external_id": f"snipeit_maint:{maintenance_id}",
         },
@@ -123,7 +128,7 @@ class TestClaimsPerAsset:
             "/maintenances", json_data=_write_response(8), method="POST"
         )
 
-        await snipeit_sync_service.push_maintenance_create(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )
@@ -145,7 +150,7 @@ class TestClaimsPerAsset:
         await _seed_claim(async_connection, journal_id=journal_id, status="pending")
 
         with pytest.raises(SnipeItSyncInProgress):
-            await snipeit_sync_service.push_maintenance_create(
+            await snipeit_sync_service.reconcile_gear_maintenance(
                 journal_id=journal_id,
                 session_factory=_joined_session_factory(async_connection),
             )
@@ -292,7 +297,7 @@ class TestRecordsNameTheirGear:
             mock_transport, 9, before=before, after=_listed(9, asset_id=52)
         )
 
-        await snipeit_sync_service.push_maintenance_update(
+        await snipeit_sync_service.reconcile_gear_maintenance(
             journal_id=journal_id,
             session_factory=_joined_session_factory(async_connection),
         )

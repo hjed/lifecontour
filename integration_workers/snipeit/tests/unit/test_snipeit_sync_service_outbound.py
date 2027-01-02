@@ -370,10 +370,7 @@ def _mock_session_factory(
 ) -> MagicMock:
     """Build a mock session factory that returns different rows for sequential queries.
 
-    The push_maintenance_create method executes these queries in order:
-      1. SELECT from journals (title, content, dates)
-      2. SELECT from journal_gear_maintenance_data
-      3. SELECT from sync_metadata (asset → Snipe-IT ID)
+    The queries run in the order of the parameters.
     """
     mock_session = AsyncMock()
     mock_session_ctx = MagicMock()
@@ -421,6 +418,7 @@ class TestMaintenancePushPayload:
 
     def test_maps_the_type_and_sends_local_dates(self) -> None:
         context = MaintenancePushContext(
+            journal_id=5,
             journal=MagicMock(
                 title="Rope Inspection",
                 content="All good",
@@ -429,8 +427,6 @@ class TestMaintenancePushPayload:
                 user_timezone=None,
             ),
             maintenance=MagicMock(maintenance_type="routine inspection"),
-            asset_meta=MagicMock(external_id="42"),
-            imported_external_id=None,
         )
 
         assert context.snipeit_payload() == {
@@ -521,280 +517,6 @@ class TestMaintenanceClaim:
         assert MaintenanceClaim.from_reference(reference_data) is None
 
 
-class TestPushMaintenanceCreate:
-    """Tests for push_maintenance_create method."""
-
-    @pytest.mark.asyncio
-    async def test_skips_when_no_journal_found(self) -> None:
-        """No journal row means we skip silently."""
-        api_client = _mock_api_client()
-
-        session_factory = _mock_session_factory(
-            journal_row=None,
-            maintenance_data_row=None,
-            asset_sync_meta_row=None,
-        )
-
-        service = SnipeItSyncService(
-            api_client=api_client,
-            user_id="user-1",
-        )
-
-        await service.push_maintenance_create(
-            journal_id=100,
-            session_factory=session_factory,
-        )
-
-        api_client.create_maintenance.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_skips_when_no_maintenance_data(self) -> None:
-        """Journal exists but no gear maintenance data means skip."""
-        api_client = _mock_api_client()
-
-        journal_row = MagicMock(
-            title="Some Journal",
-            content="",
-            event_date_range_start=None,
-            event_date_range_end=None,
-        )
-
-        session_factory = _mock_session_factory(
-            journal_row=journal_row,
-            maintenance_data_row=None,
-            asset_sync_meta_row=None,
-        )
-
-        service = SnipeItSyncService(
-            api_client=api_client,
-            user_id="user-1",
-        )
-
-        await service.push_maintenance_create(
-            journal_id=100,
-            session_factory=session_factory,
-        )
-
-        api_client.create_maintenance.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_skips_when_no_asset_sync_metadata(self) -> None:
-        """Gear item not synced to Snipe-IT yet means skip."""
-        api_client = _mock_api_client()
-
-        journal_row = MagicMock(
-            title="Test",
-            content="",
-            event_date_range_start="2024-06-01",
-            event_date_range_end="2024-06-01",
-        )
-        maintenance_data_row = MagicMock(
-            gear_item_id="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-            maintenance_type="routine maintenance",
-        )
-
-        session_factory = _mock_session_factory(
-            journal_row=journal_row,
-            maintenance_data_row=maintenance_data_row,
-            asset_sync_meta_row=None,
-        )
-
-        service = SnipeItSyncService(
-            api_client=api_client,
-            user_id="user-1",
-        )
-
-        await service.push_maintenance_create(
-            journal_id=100,
-            session_factory=session_factory,
-        )
-
-        api_client.create_maintenance.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_skips_when_invalid_asset_external_id(self) -> None:
-        """Non-numeric asset external_id is handled gracefully."""
-        api_client = _mock_api_client()
-
-        journal_row = MagicMock(
-            title="Test",
-            content="",
-            event_date_range_start=datetime(2024, 6, 1, tzinfo=UTC),
-            event_date_range_end=datetime(2024, 6, 1, tzinfo=UTC),
-        )
-        maintenance_data_row = MagicMock(
-            gear_item_id="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-            maintenance_type="routine maintenance",
-        )
-        asset_sync_meta_row = MagicMock(external_id="not-a-number")
-
-        # First session: fetch data (3 queries)
-        first_session = AsyncMock()
-        first_session_ctx = MagicMock()
-        first_session_ctx.__aenter__ = AsyncMock(return_value=first_session)
-        first_session_ctx.__aexit__ = AsyncMock(return_value=False)
-        first_session.execute = AsyncMock(
-            side_effect=[
-                MagicMock(fetchone=MagicMock(return_value=journal_row)),
-                MagicMock(fetchone=MagicMock(return_value=maintenance_data_row)),
-                MagicMock(fetchone=MagicMock(return_value=asset_sync_meta_row)),
-                MagicMock(fetchone=MagicMock(return_value=None)),  # not imported
-            ]
-        )
-
-        # Second session: dedup check
-        second_session = AsyncMock()
-        second_session_ctx = MagicMock()
-        second_session_ctx.__aenter__ = AsyncMock(return_value=second_session)
-        second_session_ctx.__aexit__ = AsyncMock(return_value=False)
-        mock_begin_2 = MagicMock()
-        mock_begin_2.__aenter__ = AsyncMock(return_value=None)
-        mock_begin_2.__aexit__ = AsyncMock(return_value=False)
-        second_session.begin = MagicMock(return_value=mock_begin_2)
-        second_session.execute = AsyncMock(
-            side_effect=[
-                MagicMock(fetchone=MagicMock(return_value=None)),
-                MagicMock(fetchone=MagicMock(return_value=(1,))),
-            ]
-        )
-
-        third_session = MagicMock()
-        third_session_ctx = MagicMock()
-        third_session_ctx.__aenter__ = AsyncMock(return_value=third_session)
-        third_session_ctx.__aexit__ = AsyncMock(return_value=False)
-        mock_begin_3 = MagicMock()
-        mock_begin_3.__aenter__ = AsyncMock(return_value=None)
-        mock_begin_3.__aexit__ = AsyncMock(return_value=False)
-        third_session.begin = MagicMock(return_value=mock_begin_3)
-        third_session.execute = AsyncMock()
-        session_factory = MagicMock(
-            side_effect=[first_session_ctx, second_session_ctx, third_session_ctx]
-        )
-
-        service = SnipeItSyncService(
-            api_client=api_client,
-            user_id="user-1",
-        )
-
-        await service.push_maintenance_create(
-            journal_id=100,
-            session_factory=session_factory,
-        )
-
-        api_client.create_maintenance.assert_not_called()
-
-
-class TestPushMaintenanceUpdate:
-    """Tests for push_maintenance_update method."""
-
-    @pytest.mark.asyncio
-    async def test_skips_when_no_maintenance_sync_metadata(self) -> None:
-        """No existing maintenance sync metadata means skip (was never synced to Snipe-IT)."""
-        api_client = _mock_api_client()
-
-        journal_row = MagicMock(
-            title="Test",
-            content="",
-            event_date_range_start="2024-06-01",
-            event_date_range_end="2024-06-01",
-        )
-        maintenance_data_row = MagicMock(
-            gear_item_id="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-            maintenance_type="routine maintenance",
-        )
-        asset_sync_meta_row = MagicMock(external_id="42")
-
-        # No maintenance sync row
-        mock_session = AsyncMock()
-        mock_session_ctx = MagicMock()
-        mock_session_ctx.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_session_ctx.__aexit__ = AsyncMock(return_value=False)
-
-        results = [
-            MagicMock(fetchone=MagicMock(return_value=journal_row)),
-            MagicMock(fetchone=MagicMock(return_value=maintenance_data_row)),
-            MagicMock(fetchone=MagicMock(return_value=asset_sync_meta_row)),
-            MagicMock(fetchone=MagicMock(return_value=None)),  # not imported
-            MagicMock(fetchone=MagicMock(return_value=None)),  # no maint sync
-        ]
-        mock_session.execute = AsyncMock(side_effect=results)
-
-        mock_begin = MagicMock()
-        mock_begin.__aenter__ = AsyncMock(return_value=None)
-        mock_begin.__aexit__ = AsyncMock(return_value=False)
-        mock_session.begin.return_value = mock_begin
-
-        session_factory = MagicMock(return_value=mock_session_ctx)
-
-        service = SnipeItSyncService(
-            api_client=api_client,
-            user_id="user-1",
-        )
-
-        await service.push_maintenance_update(
-            journal_id=100,
-            session_factory=session_factory,
-        )
-
-        api_client.update_maintenance.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_handles_api_404(self) -> None:
-        """A record Snipe-IT no longer has is logged and left (doesn't raise)."""
-        api_client = _mock_api_client()
-        api_client.get_maintenance.side_effect = SnipeItAPIError(
-            "Not found", status_code=404
-        )
-
-        journal_row = MagicMock(
-            title="Test",
-            content="",
-            event_date_range_start="2024-06-01",
-            event_date_range_end="2024-06-01",
-        )
-        maintenance_data_row = MagicMock(
-            gear_item_id="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-            maintenance_type="routine maintenance",
-        )
-        asset_sync_meta_row = MagicMock(external_id="42")
-
-        mock_session = AsyncMock()
-        mock_session_ctx = MagicMock()
-        mock_session_ctx.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_session_ctx.__aexit__ = AsyncMock(return_value=False)
-
-        maint_sync_row = MagicMock(external_id="snipeit_maint:201")
-
-        results = [
-            MagicMock(fetchone=MagicMock(return_value=journal_row)),
-            MagicMock(fetchone=MagicMock(return_value=maintenance_data_row)),
-            MagicMock(fetchone=MagicMock(return_value=asset_sync_meta_row)),
-            MagicMock(fetchone=MagicMock(return_value=None)),  # not imported
-            MagicMock(fetchone=MagicMock(return_value=maint_sync_row)),
-        ]
-        mock_session.execute = AsyncMock(side_effect=results)
-
-        mock_begin = MagicMock()
-        mock_begin.__aenter__ = AsyncMock(return_value=None)
-        mock_begin.__aexit__ = AsyncMock(return_value=False)
-        mock_session.begin.return_value = mock_begin
-
-        session_factory = MagicMock(return_value=mock_session_ctx)
-
-        service = SnipeItSyncService(
-            api_client=api_client,
-            user_id="user-1",
-        )
-
-        # Should not raise
-        await service.push_maintenance_update(
-            journal_id=100,
-            session_factory=session_factory,
-        )
-
-        api_client.update_maintenance.assert_not_called()
-
-
 def _sql_routed_session_factory(rows: dict[str, object]) -> MagicMock:
     """A session factory whose queries return the row mapped to a SQL fragment.
 
@@ -812,6 +534,7 @@ def _sql_routed_session_factory(rows: dict[str, object]) -> MagicMock:
 
     session = MagicMock()
     session.execute = AsyncMock(side_effect=execute)
+    session.scalar = AsyncMock(return_value=None)
     session.connection = AsyncMock(return_value=MagicMock(execute=AsyncMock()))
     begin = MagicMock()
     begin.__aenter__ = AsyncMock(return_value=None)
@@ -821,65 +544,6 @@ def _sql_routed_session_factory(rows: dict[str, object]) -> MagicMock:
     session_ctx.__aenter__ = AsyncMock(return_value=session)
     session_ctx.__aexit__ = AsyncMock(return_value=False)
     return MagicMock(return_value=session_ctx)
-
-
-class TestPushMaintenanceOfImportedJournals:
-    """A journal imported from Snipe-IT is never created there again; its edits
-    update the record it was imported from."""
-
-    @staticmethod
-    def _imported_journal_rows(**extra: object) -> dict[str, object]:
-        return {
-            "FROM journals j": MagicMock(
-                title="Split Canyoneroo 50 -> 34 + 15",
-                content="",
-                event_date_range_start=datetime(2026, 9, 11, tzinfo=UTC),
-                event_date_range_end=datetime(2026, 9, 11, tzinfo=UTC),
-            ),
-            "FROM journal_gear_maintenance_data": MagicMock(
-                gear_item_id="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-                maintenance_type="routine maintenance",
-            ),
-            "integration_source = 'snipeit'\n": MagicMock(external_id="51"),
-            "journal_external_event_links": MagicMock(
-                external_event_id="snipeit_maint:17"
-            ),
-            **extra,
-        }
-
-    @pytest.mark.asyncio
-    async def test_create_does_not_post(self) -> None:
-        api_client = _mock_api_client()
-        api_client.create_maintenance.return_value = MagicMock(id=20)
-        service = SnipeItSyncService(api_client=api_client, user_id="user-1")
-
-        await service.push_maintenance_create(
-            journal_id=215032,
-            session_factory=_sql_routed_session_factory(self._imported_journal_rows()),
-        )
-
-        api_client.create_maintenance.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_update_patches_the_imported_record_not_an_echo(self) -> None:
-        """An already-echoed journal carries a push row naming the echo; its
-        edits still go to the record it was imported from."""
-        api_client = _mock_api_client()
-        api_client.get_maintenance.return_value = SnipeItMaintenance(
-            id=17, asset_id=51, title="Before the edit"
-        )
-        service = SnipeItSyncService(api_client=api_client, user_id="user-1")
-        rows = self._imported_journal_rows(
-            **{"'snipeit_maintenance'": MagicMock(external_id="snipeit_maint:20")}
-        )
-
-        await service.push_maintenance_update(
-            journal_id=215032,
-            session_factory=_sql_routed_session_factory(rows),
-        )
-
-        api_client.update_maintenance.assert_called_once()
-        assert api_client.update_maintenance.call_args.args[0] == 17
 
 
 def _items_result(*usages: MagicMock, asset_id: str | None = "42") -> MagicMock:

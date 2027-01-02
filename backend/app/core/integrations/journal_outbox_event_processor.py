@@ -104,6 +104,9 @@ from app.core.integrations.split_adoption import (
     find_split_predecessor,
 )
 from app.core.journal.adapters.sql import SqlFitnessDataRepository
+from app.core.journal.adapters.sql.calendar_info_repository import (
+    SqlCalendarInfoRepository,
+)
 from app.core.journal.adapters.sql.gear_maintenance_data_repository import (
     SqlGearMaintenanceDataRepository,
 )
@@ -1077,8 +1080,15 @@ class JournalOutboxEventProcessor:
             fields_changed = written is not None
             saved_journal = written if written is not None else locked_journal
 
-        # Update calendar info
-        if saved_journal.id is not None:
+        # Update calendar info. A maintenance outlives its journal's Event type,
+        # so one without any had the type removed: writing it would bring it back.
+        if saved_journal.id is not None and (
+            payload.integration_source != "snipeit_maintenance"
+            or await SqlCalendarInfoRepository(self.connection).find_by_journal_id(
+                saved_journal.id
+            )
+            is not None
+        ):
             await self._save_calendar_info(saved_journal.id, calendar_info_data)
 
         # Update external event link ETag (and backfill the recurring id)

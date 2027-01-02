@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Final
+from dataclasses import dataclass
+from typing import Final, Literal
 from uuid import UUID
 
 from sqlalchemy import text
@@ -18,9 +19,28 @@ RECORD_GEAR_ITEM_KEY: Final = "gear_item_id"
 # journal follows a move only once the pull's event is applied.
 RECORD_PULLED_GEAR_ITEM_KEY: Final = "pulled_gear_item_id"
 
+# ``reference_data`` key naming the journal whose edits a record held as an alias
+# takes. One a merge absorbed has details from before the merge: until this names
+# the journal now holding it, its row's base is not one that journal has agreed to.
+RECORD_FOLLOWED_JOURNAL_KEY: Final = "followed_journal_id"
+
+# How a journal holds a record: the one it was imported from, one it also answers
+# for (``journal_merged_aliases``), or one it created.
+type RecordHold = Literal["link", "alias", "pushed"]
+
+
+@dataclass(frozen=True)
+class HeldRecord:
+    """A record a journal holds, with what its sync row says, if it has one."""
+
+    external_id: str
+    held_as: RecordHold
+    version_hash: str | None
+    reference_data: str | None
+
 
 class MaintenanceRecordRepository:
-    """Keep the gear item on ``snipeit_maintenance`` sync rows current.
+    """Read a journal's maintenance records and the gear item each is for.
 
     Args:
         connection: An async connection (backend) or session (workers).
@@ -43,6 +63,106 @@ class MaintenanceRecordRepository:
             {"journal_id": journal_id, "user_id": user_id},
         )
         return list(result.scalars())
+
+    async def list_gear_assets(
+        self, journal_id: int, *, user_id: str
+    ) -> list[tuple[str, str | None]]:
+        """Each gear item a journal lists, in order, with its Snipe-IT asset id."""
+        result = await self._conn.execute(
+            text("""
+                SELECT CAST(item.gear_item_id AS text) AS gear_item_id,
+                       asset.external_id AS asset_id
+                FROM journal_gear_maintenance_items item
+                JOIN journals j ON j.id = item.journal_id
+                LEFT JOIN sync_metadata asset
+                  ON asset.user_id = j.user_id
+                 AND asset.integration_source = 'snipeit'
+                 AND asset.internal_uuid = CAST(item.gear_item_id AS text)
+                WHERE item.journal_id = :journal_id
+                  AND j.user_id = :user_id
+                ORDER BY item.position, item.gear_item_id
+            """),
+            {"journal_id": journal_id, "user_id": user_id},
+        )
+        return [(row.gear_item_id, row.asset_id) for row in result]
+
+    async def find_asset_gear(self, asset_id: int, *, user_id: str) -> str | None:
+        """The gear item synced from a Snipe-IT asset."""
+        gear_item_id: str | None = await self._conn.scalar(
+            text("""
+                SELECT internal_uuid
+                FROM sync_metadata
+                WHERE user_id = :user_id
+                  AND integration_source = 'snipeit'
+                  AND external_id = CAST(:asset_id AS text)
+            """),
+            {"user_id": user_id, "asset_id": str(asset_id)},
+        )
+        return gear_item_id
+
+    async def find_link(
+        self, journal_id: int, *, user_id: str, calendar_id: str
+    ) -> str | None:
+        """The external id of the record a journal was imported from."""
+        external_id: str | None = await self._conn.scalar(
+            text("""
+                SELECT link.external_event_id
+                FROM journal_external_event_links link
+                JOIN journals j ON j.id = link.journal_id
+                WHERE link.journal_id = :journal_id
+                  AND link.calendar_id = :calendar_id
+                  AND j.user_id = :user_id
+            """),
+            {
+                "journal_id": journal_id,
+                "calendar_id": UUID(calendar_id),
+                "user_id": user_id,
+            },
+        )
+        return external_id
+
+    async def list_journal_records(
+        self, journal_id: int, *, user_id: str, calendar_id: str
+    ) -> list[HeldRecord]:
+        """Every record a journal holds: its link, its aliases, then its pushes."""
+        link = await self.find_link(
+            journal_id, user_id=user_id, calendar_id=calendar_id
+        )
+        result = await self._conn.execute(
+            text("""
+                SELECT held.external_id, held.held_as,
+                       m.version_hash, m.reference_data
+                FROM (
+                    SELECT CAST(:link AS text) AS external_id,
+                           'link' AS held_as, 0 AS rank, 0 AS id
+                    WHERE CAST(:link AS text) IS NOT NULL
+                    UNION ALL
+                    SELECT external_id, 'alias', 1, id
+                    FROM journal_merged_aliases
+                    WHERE journal_id = :journal_id
+                      AND user_id = :user_id
+                      AND integration_source = 'snipeit_maintenance'
+                    UNION ALL
+                    SELECT external_id, 'pushed', 2, id
+                    FROM sync_metadata
+                    WHERE user_id = :user_id
+                      AND integration_source = 'snipeit_maintenance'
+                      AND internal_uuid = CAST(:journal_id AS text)
+                ) held
+                LEFT JOIN sync_metadata m
+                  ON m.user_id = :user_id
+                 AND m.integration_source = 'snipeit_maintenance'
+                 AND m.external_id = held.external_id
+                ORDER BY held.rank, held.id
+            """),
+            {"journal_id": journal_id, "user_id": user_id, "link": link},
+        )
+        return [
+            HeldRecord(
+                row.external_id, row.held_as, row.version_hash, row.reference_data
+            )
+            for row in result
+        ]
 
     async def remember_gear_items(
         self, asset_by_maintenance: Mapping[int, int], *, user_id: str, calendar_id: str

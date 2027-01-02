@@ -22,6 +22,9 @@ from app.core.integrations.journal_outbox_event_processor import (
     JournalOutboxEventProcessingError,
     JournalOutboxEventProcessor,
 )
+from app.core.journal.adapters.sql.calendar_info_repository import (
+    SqlCalendarInfoRepository,
+)
 from app.core.journal.adapters.sql.gear_maintenance_data_repository import (
     SqlGearMaintenanceDataRepository,
 )
@@ -396,6 +399,34 @@ class TestSnipeItMaintenanceResyncKeepsLocalFields:
             {"journal_id": result["journal_id"]},
         )
         assert rows.fetchall() == []
+
+
+@pytest.mark.integration
+async def test_an_update_does_not_bring_back_a_removed_event_type(
+    async_connection: AsyncConnection,
+) -> None:
+    gear_item_id = await _create_gear_item(async_connection)
+    processor = build_processor(async_connection)
+    created = await _send(
+        processor, async_connection, _maintenance_event(gear_item_id, maintenance_id=17)
+    )
+    journal_id = int(created["journal_id"])
+    calendar_info = SqlCalendarInfoRepository(async_connection)
+    await calendar_info.delete(journal_id)
+
+    await _send(
+        processor,
+        async_connection,
+        _maintenance_event(
+            gear_item_id,
+            maintenance_id=17,
+            title="Waxed",
+            existing_journal_id=journal_id,
+        ),
+    )
+
+    assert await _journal_titles(async_connection) == ["Waxed"]
+    assert await calendar_info.find_by_journal_id(journal_id) is None
 
 
 async def _import_with_gear(

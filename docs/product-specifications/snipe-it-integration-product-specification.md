@@ -66,8 +66,11 @@ Snipe-IT allows logging maintenance on assets. These map to the `GEAR_MAINTENANC
 - **Mapping**: One Snipe-IT maintenance record equals one `GEAR_MAINTENANCE` journal entry.
 - **Two-Way Sync**:
   - Creating a maintenance record in Snipe-IT creates a journal.
-  - Creating a `GEAR_MAINTENANCE` journal in the personal management system creates a maintenance record in Snipe-IT.
-  - Edits to a journal created in the personal management system are pushed to its Snipe-IT record.
+  - Creating a `GEAR_MAINTENANCE` journal in the personal management system creates a maintenance record in Snipe-IT, on the asset of the first gear item it lists.
+  - Edits to a journal are pushed to every record it holds, field by field. An edit to a journal that holds none creates one.
+  - Merging two journals does not rewrite the absorbed journal's record. From then on it is sent the fields edited on the merged journal.
+  - A record Snipe-IT rejects holds back none of the journal's others; the push is retried for it.
+  - Removing the Event type from an imported journal, or moving it to another calendar, keeps its link to the record. A later import does not bring the type back.
   - Edits to a journal imported from Snipe-IT are pushed to the record it was imported from (`snipeit_maint:{id}` on its external event link), even when an earlier echo left a copy of that record in Snipe-IT.
 - **Maintenance Types**: Every Snipe-IT maintenance kind has its own `GEAR_MAINTENANCE` type, so a record's kind survives import and push unchanged. Snipe-IT (up to 8.4) stores the kind as the free-text `asset_maintenance_type`.
 
@@ -201,5 +204,5 @@ Snipe-IT will be added to the generic integrations dashboard API (`GET /api/inte
 
 Like Google Calendar and Strava, journals linked to Snipe-IT maintenance or checkouts will display external system links on the detail page, directing the user to the specific asset or maintenance record in their Snipe-IT instance.
 
-- A journal imported from Snipe-IT links to the maintenance record it was imported from (the record its external event link names). A journal a user wrote links to the record its push created. An imported journal never shows a push row of its own: that can only be an echo created before imports stopped being pushed back.
+- A journal imported from Snipe-IT links to the maintenance record it was imported from (the record its external event link names). A journal a user wrote links to the records its pushes created. An imported journal never shows a push row of its own: that can only be an echo created before imports stopped being pushed back.
 - Maintenance links are Snipe-IT links only. The synthetic maintenance calendar is not a Google calendar, so its events are never shown as Google Calendar links. The journal page and the MCP journal tools report the same links.

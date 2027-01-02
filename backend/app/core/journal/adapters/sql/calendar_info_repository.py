@@ -60,6 +60,13 @@ def project_calendar_info_to_linked_calendar(
     )
 
 
+_NOT_A_MAINTENANCE_LINK = """
+    calendar_id NOT IN (
+        SELECT id FROM calendars WHERE integration_source = 'snipeit_maintenance'
+    )
+"""
+
+
 class SqlCalendarInfoRepository(CalendarInfoRepository):
     """SQL implementation of CalendarInfoRepository using SQLAlchemy Core."""
 
@@ -251,10 +258,17 @@ class SqlCalendarInfoRepository(CalendarInfoRepository):
         )
 
     async def delete(self, journal_id: int) -> None:
-        """Delete calendar info by journal ID."""
+        """Delete calendar info by journal ID.
+
+        The link to a Snipe-IT maintenance stays. It is no calendar event, and
+        without it the record would be imported again and another one created.
+        """
         await self.conn.execute(
             text(
-                "DELETE FROM journal_external_event_links WHERE journal_id = :journal_id"
+                f"""
+                DELETE FROM journal_external_event_links
+                WHERE journal_id = :journal_id AND {_NOT_A_MAINTENANCE_LINK}
+                """
             ),
             {"journal_id": journal_id},
         )
@@ -372,12 +386,13 @@ class SqlCalendarInfoRepository(CalendarInfoRepository):
     async def _delete_external_event_link(
         self, journal_id: int, calendar_id: UUID
     ) -> None:
-        """Delete a specific compatibility link row."""
+        """Delete a specific compatibility link row, unless to a maintenance."""
         await self.conn.execute(
             text(
-                """
+                f"""
                 DELETE FROM journal_external_event_links
                 WHERE journal_id = :journal_id AND calendar_id = :calendar_id
+                  AND {_NOT_A_MAINTENANCE_LINK}
                 """
             ),
             {"journal_id": journal_id, "calendar_id": str(calendar_id)},

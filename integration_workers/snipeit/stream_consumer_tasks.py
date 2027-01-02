@@ -436,16 +436,10 @@ class SnipeItWorkerStreamConsumer(StreamConsumer):
                     event_type=event.event_type,
                 )
             else:
-                if event.event_type == "JournalCreated":
-                    await sync_service.push_maintenance_create(
-                        journal_id=journal_id,
-                        session_factory=self._session_factory,
-                    )
-                else:
-                    await sync_service.push_maintenance_update(
-                        journal_id=journal_id,
-                        session_factory=self._session_factory,
-                    )
+                await sync_service.reconcile_gear_maintenance(
+                    journal_id=journal_id,
+                    session_factory=self._session_factory,
+                )
                 logger.info(
                     "Successfully processed journal maintenance event",
                     journal_id=journal_id,

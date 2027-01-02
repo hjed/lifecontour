@@ -317,7 +317,7 @@ async def test_handle_event_processes_journal_created_gear_maintenance(
     mock_stream_client: AsyncMock,
     mock_session_factory: MagicMock,
 ) -> None:
-    """JournalCreated event for GEAR_MAINTENANCE triggers push_maintenance_create."""
+    """JournalCreated event for GEAR_MAINTENANCE triggers reconcile_gear_maintenance."""
     consumer = SnipeItWorkerStreamConsumer(
         stream_client=mock_stream_client,
         session_factory=mock_session_factory,
@@ -351,7 +351,7 @@ async def test_handle_event_processes_journal_created_gear_maintenance(
     mock_session.execute = AsyncMock(side_effect=[settings_result, maintenance_check])
 
     mock_sync_service = AsyncMock()
-    mock_sync_service.push_maintenance_create = AsyncMock()
+    mock_sync_service.reconcile_gear_maintenance = AsyncMock()
     mock_sync_service._api_client = AsyncMock()
 
     with (
@@ -360,7 +360,7 @@ async def test_handle_event_processes_journal_created_gear_maintenance(
     ):
         await consumer._handle_event(event)
 
-        mock_sync_service.push_maintenance_create.assert_called_once_with(
+        mock_sync_service.reconcile_gear_maintenance.assert_called_once_with(
             journal_id=100,
             session_factory=mock_session_factory,
         )
@@ -425,7 +425,7 @@ async def test_handle_event_processes_journal_updated_gear_maintenance(
     mock_stream_client: AsyncMock,
     mock_session_factory: MagicMock,
 ) -> None:
-    """JournalUpdated event for GEAR_MAINTENANCE triggers push_maintenance_update."""
+    """JournalUpdated event for GEAR_MAINTENANCE triggers reconcile_gear_maintenance."""
     consumer = SnipeItWorkerStreamConsumer(
         stream_client=mock_stream_client,
         session_factory=mock_session_factory,
@@ -455,7 +455,7 @@ async def test_handle_event_processes_journal_updated_gear_maintenance(
     mock_session.execute = AsyncMock(side_effect=[settings_result, maintenance_check])
 
     mock_sync_service = AsyncMock()
-    mock_sync_service.push_maintenance_update = AsyncMock()
+    mock_sync_service.reconcile_gear_maintenance = AsyncMock()
     mock_sync_service._api_client = AsyncMock()
 
     with (
@@ -464,7 +464,7 @@ async def test_handle_event_processes_journal_updated_gear_maintenance(
     ):
         await consumer._handle_event(event)
 
-        mock_sync_service.push_maintenance_update.assert_called_once_with(
+        mock_sync_service.reconcile_gear_maintenance.assert_called_once_with(
             journal_id=100,
             session_factory=mock_session_factory,
         )

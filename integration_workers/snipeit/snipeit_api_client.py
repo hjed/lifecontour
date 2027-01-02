@@ -241,16 +241,36 @@ class SnipeItAPIClient:
 
         Returns:
             SnipeItMaintenance with full detail.
+
+        Raises:
+            SnipeItAPIError: If Snipe-IT could not answer; its ``status_code`` is
+                404 when there is no such record.
+            SnipeItRateLimitError: If Snipe-IT rate limited the request.
         """
-        data = await self._get(f"maintenances/{maintenance_id}")
-        return SnipeItMaintenance.model_validate(data)
+        return SnipeItMaintenance.model_validate(
+            await self._get_maintenance_data(maintenance_id)
+        )
+
+    async def _get_maintenance_data(self, maintenance_id: int) -> dict[str, Any]:
+        """A maintenance record's JSON.
+
+        Snipe-IT answers a missing record with a 404, or with HTTP 200 and an
+        error body saying it was not found. Both are raised as a 404.
+        """
+        data: dict[str, Any] = await self._get(f"maintenances/{maintenance_id}")
+        if data.get("status") == "error":
+            messages = str(data.get("messages", ""))
+            gone = messages.lower().endswith("not found")
+            raise SnipeItAPIError(
+                f"Snipe-IT GET /maintenances/{maintenance_id} failed: {messages}",
+                status_code=404 if gone else 200,
+            )
+        return data
 
     async def maintenance_exists(self, maintenance_id: int) -> bool:
         """Whether Snipe-IT still has this maintenance record.
 
-        Snipe-IT answers a missing record with a 404, or with HTTP 200 and an
-        error body saying it was not found. Both mean the record is gone. Any
-        other error says nothing about the record, so it raises.
+        Any error but not found says nothing about the record, so it raises.
 
         Args:
             maintenance_id: Snipe-IT maintenance numeric ID.
@@ -263,20 +283,11 @@ class SnipeItAPIClient:
             SnipeItRateLimitError: If Snipe-IT rate limited the request.
         """
         try:
-            data = await self._get(f"maintenances/{maintenance_id}")
+            await self._get_maintenance_data(maintenance_id)
         except SnipeItAPIError as exc:
             if exc.status_code == 404:
                 return False
             raise
-
-        if data.get("status") == "error":
-            messages = str(data.get("messages", ""))
-            if messages.lower().endswith("not found"):
-                return False
-            raise SnipeItAPIError(
-                f"Snipe-IT GET /maintenances/{maintenance_id} failed: {messages}",
-                status_code=200,
-            )
         return True
 
     async def update_asset(

@@ -13,8 +13,9 @@ import hashlib
 import html
 import json
 from collections.abc import AsyncIterator, Callable, Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time
+from functools import partial
 from typing import Any, Literal, NamedTuple, assert_never
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -26,6 +27,7 @@ from core_shared.repositories.integration_link_repository import (
     IntegrationLinkRepository,
 )
 from core_shared.repositories.maintenance_record_repository import (
+    RECORD_FOLLOWED_JOURNAL_KEY,
     RECORD_GEAR_ITEM_KEY,
     RECORD_PULLED_GEAR_ITEM_KEY,
     MaintenanceRecordRepository,
@@ -54,6 +56,7 @@ from asset_merge import (
     pull_base,
     push_base,
 )
+from maintenance_records import JournalGear, MaintenanceRecord
 from snipeit_api_client import SnipeItAPIClient, SnipeItAPIError
 from snipeit_data_transformer import SnipeItDataTransformer, TransformResult
 from snipeit_maintenance_transformer import SnipeItMaintenanceTransformer
@@ -599,6 +602,12 @@ def _synced_zone(reference_data: str | None) -> str | None:
     return zone if isinstance(zone, str) else None
 
 
+def _raise_if_it_would_meet_every_record(exc: SnipeItAPIError) -> None:
+    """Raise an error that would meet every record, not just the one asked about."""
+    if exc.status_code == 401 or exc.status_code >= 500:
+        raise exc
+
+
 def _zone_window(reference_data: str | None, zone: str | None) -> bool:
     """Whether a maintenance's dates were agreed in a zone other than ``zone``.
 
@@ -923,24 +932,17 @@ async def _insert_push_row(
 
 @dataclass(frozen=True)
 class MaintenancePushContext:
-    """What pushing a GEAR_MAINTENANCE journal to Snipe-IT reads.
+    """What a GEAR_MAINTENANCE journal says of each of its Snipe-IT records.
 
     Attributes:
-        journal: The journal's title, content and dates, with the zones they are
-            read in.
-        maintenance: Its maintenance type and the first gear item it lists.
-        asset_meta: The sync row of the Snipe-IT asset its gear item is.
-        imported_external_id: The ``snipeit_maint:{id}`` of the record a journal
-            was imported from, or ``None`` for a journal a user wrote. The
-            backend links every import to the synthetic maintenance calendar in
-            the transaction that publishes its ``JournalCreated``, so the link is
-            visible to any push that event triggers.
+        journal_id: The journal.
+        journal: Its title, content and dates, with the zones they are read in.
+        maintenance: Its maintenance type.
     """
 
+    journal_id: int
     journal: Any
     maintenance: Any
-    asset_meta: Any
-    imported_external_id: str | None
 
     def snipeit_payload(self) -> dict[str, Any]:
         """The Snipe-IT maintenance fields the journal holds, dates read locally."""
@@ -986,6 +988,9 @@ class SnipeItSyncService:
         self._user_id = user_id
         self._snipeit_user_id = snipeit_user_id
         self._transformer = SnipeItDataTransformer()
+        self._calendar_id = synthetic_calendar_id(
+            SyntheticCalendar.SNIPEIT_MAINTENANCE, user_id
+        )
 
     async def list_asset_batches(self) -> AsyncIterator[list[ListedRecord]]:
         """Yield pages of Snipe-IT assets, with when each last changed.
@@ -2313,42 +2318,23 @@ class SnipeItSyncService:
 
     # -- Outbound Maintenance Sync Methods ----------------------------------
 
-    async def _fetch_maintenance_push_context(
-        self,
-        journal_id: int,
-        session_factory: Any,
-    ) -> MaintenancePushContext | None:
-        """Fetch what an outbound push of a GEAR_MAINTENANCE journal needs.
-
-        Returns ``None`` when the push must be skipped (logged) because a
-        prerequisite is missing. A journal imported from Snipe-IT carries the
-        external id of the record it was imported from.
-        """
-        async with session_factory() as session:
-            return await self._read_maintenance_push_context(session, journal_id)
-
     async def _read_maintenance_push_context(
         self, session: Any, journal_id: int
     ) -> MaintenancePushContext | None:
-        """:meth:`_fetch_maintenance_push_context` on an open session."""
-        # 1. Get journal data
+        """Read what a GEAR_MAINTENANCE journal says of its Snipe-IT records.
+
+        Returns ``None`` (logged) when the journal or its maintenance entry is gone.
+        """
         journal_row = await _fetch_journal_row(session, journal_id)
         if not journal_row:
             logger.debug(
-                "Skipping outbound maintenance push: journal not found",
-                journal_id=journal_id,
+                "Skipping maintenance sync: journal not found", journal_id=journal_id
             )
             return None
 
-        # 2. Get gear maintenance data
         maint_result = await session.execute(
             text("""
-                SELECT maintenance_type,
-                       (SELECT gear_item_id
-                        FROM journal_gear_maintenance_items
-                        WHERE journal_id = :journal_id
-                        ORDER BY position, gear_item_id
-                        LIMIT 1) AS gear_item_id
+                SELECT maintenance_type
                 FROM journal_gear_maintenance_data
                 WHERE journal_id = :journal_id
             """),
@@ -2357,116 +2343,183 @@ class SnipeItSyncService:
         maintenance_data_row = maint_result.fetchone()
         if not maintenance_data_row:
             logger.debug(
-                "Skipping outbound maintenance push: no gear maintenance data",
+                "Skipping maintenance sync: no gear maintenance data",
                 journal_id=journal_id,
             )
             return None
-
-        # 3. Get asset sync metadata (gear_item → Snipe-IT asset ID)
-        gear_item_id = str(maintenance_data_row.gear_item_id)
-        asset_meta_result = await session.execute(
-            text("""
-                SELECT external_id
-                FROM sync_metadata
-                WHERE integration_source = 'snipeit'
-                  AND internal_uuid = :gear_item_id
-            """),
-            {"gear_item_id": gear_item_id},
-        )
-        asset_sync_meta_row = asset_meta_result.fetchone()
-        if not asset_sync_meta_row:
-            logger.debug(
-                "Skipping outbound maintenance push: gear item not synced to Snipe-IT",
-                journal_id=journal_id,
-                gear_item_id=gear_item_id,
-            )
-            return None
-
-        # 4. An import already is a Snipe-IT record: the one its link names
-        link_result = await session.execute(
-            text("""
-                SELECT external_event_id
-                FROM journal_external_event_links
-                WHERE journal_id = :journal_id
-                  AND calendar_id = :calendar_id
-                LIMIT 1
-            """),
-            {
-                "journal_id": journal_id,
-                "calendar_id": synthetic_calendar_id(
-                    SyntheticCalendar.SNIPEIT_MAINTENANCE, self._user_id
-                ),
-            },
-        )
-        link_row = link_result.fetchone()
-        imported_external_id = link_row.external_event_id if link_row else None
 
         return MaintenancePushContext(
+            journal_id=journal_id,
             journal=journal_row,
             maintenance=maintenance_data_row,
-            asset_meta=asset_sync_meta_row,
-            imported_external_id=imported_external_id,
         )
 
-    async def push_maintenance_create(
-        self,
-        journal_id: int,
-        session_factory: Any,
-    ) -> None:
-        """Push a new GEAR_MAINTENANCE journal to Snipe-IT as a maintenance record.
+    async def _read_maintenance_records(
+        self, session: Any, journal_id: int
+    ) -> list[MaintenanceRecord]:
+        """The records a journal holds, each with the gear item its row names.
 
-        The record is claimed on the journal's claim row before it is posted,
-        and the claim is replaced by the record's sync row once it is recorded.
-        An attempt that fails in between leaves its claim marked failed: the
-        record may exist even though its response was lost.
+        A push row on an imported journal that does not name an item of its own
+        is a stray copy of the import, so it is left out.
+        """
+        repository = MaintenanceRecordRepository(session)
+        listed = await repository.list_journal_gear(journal_id, user_id=self._user_id)
+        records = [
+            MaintenanceRecord(
+                external_id=held.external_id,
+                held_as=held.held_as,
+                gear_item_id=_followed_gear_item(held.reference_data, listed),
+                named_gear_item_id=_record_gear_item(held.reference_data),
+                version_hash=held.version_hash,
+            )
+            for held in await repository.list_journal_records(
+                journal_id, user_id=self._user_id, calendar_id=self._calendar_id
+            )
+        ]
+        links = [record for record in records if record.held_as == "link"]
+        return [
+            record
+            for record in records
+            if record.held_as != "pushed"
+            or not links
+            or record.named_gear_item_id not in (None, links[0].gear_item_id)
+        ]
+
+    async def reconcile_gear_maintenance(
+        self, journal_id: int, session_factory: Any
+    ) -> None:
+        """Bring Snipe-IT in line with a maintenance journal.
+
+        Every record the journal holds is sent what the journal changed. A journal
+        that holds none gets one, on the first gear item it lists. Redelivery is
+        safe: a record already up to date is sent nothing, so a retry continues
+        where the last attempt stopped. A record Snipe-IT rejects holds back none
+        of the others.
 
         Args:
             journal_id: Internal journal ID.
             session_factory: Async session factory for DB queries.
 
         Raises:
-            SnipeItSyncInProgress: Another worker's attempt to create this
-                journal's record is still in flight; the event is redelivered.
+            SnipeItSyncInProgress: Another worker's attempt to create one of this
+                journal's records is still in flight; the event is redelivered.
+            SnipeItAPIError: Snipe-IT could not be reached, or rejected a record.
         """
-        context = await self._fetch_maintenance_push_context(
-            journal_id, session_factory
+        async with session_factory() as session:
+            context = await self._read_maintenance_push_context(session, journal_id)
+            if context is None:
+                return
+            gear = [
+                JournalGear(gear_item_id, _asset_id(asset_id))
+                for gear_item_id, asset_id in await MaintenanceRecordRepository(
+                    session
+                ).list_gear_assets(journal_id, user_id=self._user_id)
+            ]
+            held = await self._read_maintenance_records(session, journal_id)
+
+        listed = [item.gear_item_id for item in gear]
+        rejections: list[SnipeItAPIError] = []
+        records: list[MaintenanceRecord] = []
+        for record in held:
+            try:
+                record = await self._placed_record(
+                    record, listed, journal_id, session_factory
+                )
+            except SnipeItAPIError as exc:
+                _raise_if_it_would_meet_every_record(exc)
+                rejections.append(exc)
+            records.append(record)
+        create_on = () if records else gear[:1]
+        steps = [
+            *(
+                partial(self._update_maintenance_record, context, record)
+                for record in records
+            ),
+            *(
+                partial(self._create_maintenance_record, context, item)
+                for item in create_on
+            ),
+        ]
+        for step in steps:
+            try:
+                await step(session_factory)
+            except SnipeItAPIError as exc:
+                _raise_if_it_would_meet_every_record(exc)
+                rejections.append(exc)
+        if rejections:
+            raise rejections[0]
+
+    async def _placed_record(
+        self,
+        record: MaintenanceRecord,
+        listed: Sequence[str],
+        journal_id: int,
+        session_factory: Any,
+    ) -> MaintenanceRecord:
+        """The record with the gear item it is for, asking Snipe-IT when its row
+        names none the journal lists.
+
+        The only item a journal lists is taken to be an unnamed record's: whether
+        the record is on it, moved or gone, creating another would copy it.
+        """
+        if record.gear_item_id in listed:
+            return record
+        if record.gear_item_id is None and len(listed) == 1:
+            return replace(record, gear_item_id=listed[0])
+        maintenance_id = _snipeit_maintenance_id(record.external_id)
+        remote = (
+            None
+            if maintenance_id is None
+            else await self._fetch_maintenance_for_push(journal_id, maintenance_id)
         )
-        if context is None:
-            return
-        if context.imported_external_id is not None:
-            # Creating a record for an import would copy the record it already is
-            logger.debug(
-                "Skipping outbound maintenance create: journal was imported from Snipe-IT",
-                journal_id=journal_id,
-                external_id=context.imported_external_id,
-            )
-            return
+        if remote is None:
+            return record
+        on_gear = await self._gear_of(remote, session_factory)
+        if on_gear in listed:
+            return replace(record, gear_item_id=on_gear)
+        if record.gear_item_id is not None:
+            return record
+        logger.warning(
+            "Snipe-IT maintenance is on gear its journal does not list; "
+            "creating no records for the journal",
+            journal_id=journal_id,
+            external_id=record.external_id,
+            asset_id=remote.asset_id,
+        )
+        return record
 
+    async def _gear_of(
+        self, maintenance: SnipeItMaintenance, session_factory: Any
+    ) -> str | None:
+        """The gear item of the asset Snipe-IT shows a record on."""
+        if maintenance.asset_id is None:
+            return None
+        async with session_factory() as session:
+            return await MaintenanceRecordRepository(session).find_asset_gear(
+                maintenance.asset_id, user_id=self._user_id
+            )
+
+    async def _create_maintenance_record(
+        self, context: MaintenancePushContext, item: JournalGear, session_factory: Any
+    ) -> None:
+        """Create the journal's Snipe-IT maintenance record of a gear item.
+
+        The record is claimed on the journal's claim row for the asset before it
+        is posted, and the claim is replaced by the record's sync row once it is
+        recorded. An attempt that fails in between leaves its claim marked
+        failed: the record may exist even though its response was lost.
+
+        Raises:
+            SnipeItSyncInProgress: Another worker's attempt to create a record of
+                this journal is still in flight; the event is redelivered.
+        """
+        journal_id, gear_item_id = context.journal_id, item.gear_item_id
+        snipeit_asset_id = item.asset_id
+        if snipeit_asset_id is None:
+            return
         payload = context.snipeit_payload()
-
-        try:
-            snipeit_asset_id = int(context.asset_meta.external_id)
-        except (ValueError, TypeError):
-            logger.warning(
-                "Invalid asset sync metadata external_id",
-                external_id=context.asset_meta.external_id,
-                journal_id=journal_id,
-            )
-            return
-
         claim = MaintenanceClaim.for_payload(snipeit_asset_id, payload)
-        version_hash = _payload_version_hash(payload)
-
-        # A redelivered event for a journal already recorded only brings its
-        # record up to date: searching Snipe-IT again could only fail it.
-        if await self._update_recorded_maintenance(
-            journal_id, version_hash, session_factory
-        ):
-            logger.debug(
-                "Skipping maintenance create: already synced to Snipe-IT",
-                journal_id=journal_id,
-            )
-            return
+        claimant = JournalMaintenanceClaim(journal_id, gear_item_id, claim)
 
         # A failed attempt's record carries what was sent then, which an edit
         # since may have changed; one on another asset is not this record.
@@ -2485,9 +2538,8 @@ class SnipeItSyncService:
             snipeit_asset_id, [claim, *earlier_claims]
         )
 
-        gear_item_id = str(context.maintenance.gear_item_id)
         outcome = await self._claim_maintenance(
-            JournalMaintenanceClaim(journal_id, gear_item_id, claim),
+            claimant,
             candidates,
             session_factory,
         )
@@ -2498,9 +2550,7 @@ class SnipeItSyncService:
             )
             return
         if outcome != "claimed":
-            await self._update_recorded_maintenance(
-                journal_id, version_hash, session_factory
-            )
+            await self._update_recorded_item(context, gear_item_id, session_factory)
             return
 
         try:
@@ -2509,7 +2559,7 @@ class SnipeItSyncService:
                 payload=payload,
             )
             journal_gone = await self._record_pushed_maintenance(
-                JournalMaintenanceClaim(journal_id, gear_item_id, claim),
+                claimant,
                 f"snipeit_maint:{created.id}",
                 payload,
                 session_factory,
@@ -2547,36 +2597,19 @@ class SnipeItSyncService:
             snipeit_maintenance_id=created.id,
         )
 
-    async def _update_recorded_maintenance(
-        self, journal_id: int, version_hash: str, session_factory: Any
-    ) -> bool:
-        """Send the journal's values to its recorded record when it holds others.
-
-        Returns ``False`` when the journal has no recorded record.
+    async def _update_recorded_item(
+        self, context: MaintenancePushContext, gear_item_id: str, session_factory: Any
+    ) -> None:
+        """Send the journal's values to the record another sync just recorded.
 
         A linked record keeps what its creator sent: a failed attempt's values
-        from before an edit, or a record entered by hand. An edit made while the
-        journal had no sync row was never sent. The push row's hash says what
-        the record holds, and the update records the journal's hash only once it
-        lands, so a failed update is retried with the redelivered event.
+        from before an edit, or a record entered by hand.
         """
         async with session_factory() as session:
-            result = await session.execute(
-                text("""
-                    SELECT version_hash
-                    FROM sync_metadata
-                    WHERE integration_source = 'snipeit_maintenance'
-                      AND internal_uuid = :journal_id
-                    LIMIT 1
-                """),
-                {"journal_id": str(journal_id)},
-            )
-            recorded_hash = result.scalar_one_or_none()
-        if recorded_hash is None:
-            return False
-        if recorded_hash != version_hash:
-            await self.push_maintenance_update(journal_id, session_factory)
-        return True
+            records = await self._read_maintenance_records(session, context.journal_id)
+        for record in records:
+            if record.gear_item_id == gear_item_id:
+                await self._update_maintenance_record(context, record, session_factory)
 
     async def _maintenance_candidates(
         self, asset_id: int, claims: Sequence[MaintenanceClaim]
@@ -2997,56 +3030,24 @@ class SnipeItSyncService:
                 error=str(exc),
             )
 
-    async def push_maintenance_update(
+    async def _update_maintenance_record(
         self,
-        journal_id: int,
+        context: MaintenancePushContext,
+        record: MaintenanceRecord,
         session_factory: Any,
     ) -> None:
-        """Push an updated GEAR_MAINTENANCE journal to Snipe-IT, field by field.
+        """Send a record what its journal changed, field by field.
 
         Each field is reconciled against the base the record's sync row records
         (``maintenance_merge``): one only the journal changed is sent, one only
         Snipe-IT changed is left alone, and a conflict sends the journal's
         value (#1898). The record is read again after the PATCH so the row
-        records the version and base the next sync sees. An import left holding
-        what its journal does not is marked ``pending_import`` for the pull; a
-        record pushed from a journal is never pulled, so Snipe-IT keeps a field
-        changed there until the journal changes it.
-
-        Args:
-            journal_id: Internal journal ID.
-            session_factory: Async session factory for DB queries.
+        records the version and base the next sync sees. The record its journal
+        was imported from, left holding what the journal does not, is marked
+        ``pending_import`` for the pull; no other record is pulled, so Snipe-IT
+        keeps a field changed there until the journal changes it.
         """
-        context = await self._fetch_maintenance_push_context(
-            journal_id, session_factory
-        )
-        if context is None:
-            return
-
-        # An import updates the record it was imported from, even when an earlier
-        # echo left a push row naming a copy of it
-        external_id = context.imported_external_id
-        if external_id is None:
-            async with session_factory() as session:
-                maint_meta_result = await session.execute(
-                    text("""
-                        SELECT external_id
-                        FROM sync_metadata
-                        WHERE integration_source = 'snipeit_maintenance'
-                          AND internal_uuid = :journal_id
-                    """),
-                    {"journal_id": str(journal_id)},
-                )
-                maint_sync_row = maint_meta_result.fetchone()
-            external_id = maint_sync_row.external_id if maint_sync_row else None
-
-        if external_id is None:
-            logger.debug(
-                "Skipping outbound maintenance update: no sync metadata",
-                journal_id=journal_id,
-            )
-            return
-
+        journal_id, external_id = context.journal_id, record.external_id
         snipeit_maintenance_id = _snipeit_maintenance_id(external_id)
         if snipeit_maintenance_id is None:
             logger.warning(
@@ -3057,6 +3058,10 @@ class SnipeItSyncService:
             return
 
         local = context.snipeit_payload()
+        if record.held_as == "pushed" and record.already_holds(
+            _payload_version_hash(local)
+        ):
+            return
         remote = await self._fetch_maintenance_for_push(
             journal_id, snipeit_maintenance_id
         )
@@ -3066,6 +3071,28 @@ class SnipeItSyncService:
             recorded = await _maintenance_sync_reference(
                 session, external_id, user_id=self._user_id
             )
+        if (
+            record.held_as == "alias"
+            and parse_reference_data(recorded).get(RECORD_FOLLOWED_JOURNAL_KEY)
+            != journal_id
+        ):
+            # A merge absorbed it: what differs now stays, and what the journal
+            # changes from here on is sent.
+            await self._note_on_record(
+                external_id,
+                {
+                    SYNCED_ENTRIES_KEY: serialise_synced_entries(
+                        maintenance_merge.base_of(local)
+                    ),
+                    maintenance_merge.QUEUED_ENTRIES_KEY: {},
+                    RECORD_FOLLOWED_JOURNAL_KEY: journal_id,
+                    **await self._agreed_gear(
+                        record, remote, recorded, session_factory
+                    ),
+                },
+                session_factory,
+            )
+            return
         remote_payload = _snipeit_record_payload(remote)
         base = maintenance_merge.push_base(
             recorded_synced_entries(recorded),
@@ -3075,7 +3102,9 @@ class SnipeItSyncService:
         )
         send = maintenance_merge.merge(base, local=local, remote=remote_payload)
         fields = send.local_fields
-        if _zone_window(recorded, _snipeit_zone(context.journal)):
+        if record.held_as == "link" and _zone_window(
+            recorded, _snipeit_zone(context.journal)
+        ):
             # The journal's dates read a day out until the pull re-anchors them.
             fields -= maintenance_merge.DATE_FIELDS
         if not fields:
@@ -3089,17 +3118,13 @@ class SnipeItSyncService:
             settled = maintenance_merge.base_after(
                 base, local=local, after=remote_payload
             )
+            agreed: dict[str, Any] = await self._agreed_gear(
+                record, remote, recorded, session_factory
+            )
             if settled != recorded_synced_entries(recorded):
-                async with session_factory() as session:
-                    async with session.begin():
-                        await IntegrationLinkRepository(
-                            await session.connection()
-                        ).patch_reference_data(
-                            "snipeit_maintenance",
-                            external_id,
-                            {SYNCED_ENTRIES_KEY: serialise_synced_entries(settled)},
-                            user_id=self._user_id,
-                        )
+                agreed[SYNCED_ENTRIES_KEY] = serialise_synced_entries(settled)
+            if agreed:
+                await self._note_on_record(external_id, agreed, session_factory)
             return
 
         try:
@@ -3118,29 +3143,28 @@ class SnipeItSyncService:
                 return
             raise
 
-        after = await self._api_client.get_maintenance(snipeit_maintenance_id)
+        after = await self._fetch_maintenance_for_push(
+            journal_id, snipeit_maintenance_id
+        )
+        if after is None:
+            return
         after_payload = _snipeit_record_payload(after)
-        imported = context.imported_external_id is not None
+        on_gear = await self._gear_of(after, session_factory)
         reference: dict[str, Any] = {
             SYNCED_ENTRIES_KEY: serialise_synced_entries(
                 maintenance_merge.base_after(base, local=local, after=after_payload)
             ),
             # This push's version supersedes any event a pull queued.
             maintenance_merge.QUEUED_ENTRIES_KEY: {},
+            **await self._agreed_gear(record, after, recorded, session_factory),
         }
-        on_the_journals_asset = str(after.asset_id) == str(
-            context.asset_meta.external_id
-        )
-        if on_the_journals_asset and _record_gear_item(recorded) is None:
-            reference[RECORD_GEAR_ITEM_KEY] = str(context.maintenance.gear_item_id)
-        if imported:
-            # Only an import is pulled, so only an import can be left a field
-            # to import; a record pushed from a journal is the journal's. A
-            # record Snipe-IT moved to another asset is left to the pull too.
+        if record.held_as == "link":
+            # Only the linked record is pulled, so only it can be left a field to
+            # import. One Snipe-IT moved to another asset is left to the pull too.
             reference[PENDING_IMPORT_KEY] = (
                 maintenance_merge.base_of(after_payload)
                 != maintenance_merge.base_of(local)
-                or not on_the_journals_asset
+                or on_gear != record.gear_item_id
             )
         async with session_factory() as session:
             async with session.begin():
@@ -3163,10 +3187,10 @@ class SnipeItSyncService:
                             SnipeItMaintenanceTransformer.transform(
                                 after,
                                 user_id=self._user_id,
-                                gear_item_id=str(context.maintenance.gear_item_id),
+                                gear_item_id=on_gear or record.gear_item_id or "",
                                 zone=_snipeit_zone(context.journal),
                             ).version_hash
-                            if imported
+                            if record.held_as != "pushed"
                             else _payload_version_hash(after_payload)
                         ),
                     },
@@ -3185,6 +3209,38 @@ class SnipeItSyncService:
             journal_id=journal_id,
             snipeit_maintenance_id=snipeit_maintenance_id,
         )
+
+    async def _note_on_record(
+        self, external_id: str, reference: dict[str, Any], session_factory: Any
+    ) -> None:
+        """Add ``reference`` to what a record's sync row says."""
+        async with session_factory() as session:
+            async with session.begin():
+                await IntegrationLinkRepository(
+                    await session.connection()
+                ).patch_reference_data(
+                    "snipeit_maintenance",
+                    external_id,
+                    reference,
+                    user_id=self._user_id,
+                )
+
+    async def _agreed_gear(
+        self,
+        record: MaintenanceRecord,
+        remote: SnipeItMaintenance,
+        recorded: str | None,
+        session_factory: Any,
+    ) -> dict[str, Any]:
+        """The record's gear item for its row, when Snipe-IT shows the record on it
+        and the row does not say so."""
+        if (
+            record.gear_item_id is None
+            or _record_gear_item(recorded) == record.gear_item_id
+            or await self._gear_of(remote, session_factory) != record.gear_item_id
+        ):
+            return {}
+        return {RECORD_GEAR_ITEM_KEY: record.gear_item_id}
 
     async def _fetch_maintenance_for_push(
         self, journal_id: int, snipeit_maintenance_id: int
