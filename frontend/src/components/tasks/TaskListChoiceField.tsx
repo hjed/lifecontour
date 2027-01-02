@@ -212,14 +212,14 @@ export function ListSelectField({
           {/* A long name wraps: what tells two lists apart comes last in it. */}
           <SelectTrigger
             id={inputId}
-            className='h-auto min-h-11 w-full text-left whitespace-normal *:data-[slot=select-value]:line-clamp-none md:min-h-9'
+            className='h-auto min-h-11 w-full text-left wrap-anywhere whitespace-normal *:data-[slot=select-value]:line-clamp-none md:min-h-9'
           >
             <SelectValue
               placeholder={loading ? 'Loading lists…' : placeholder}
             />
           </SelectTrigger>
         </FormControl>
-        <SelectContent className='max-w-(--radix-select-content-available-width)'>
+        <SelectContent className='max-w-(--radix-select-content-available-width) wrap-anywhere'>
           {lists?.map(list => (
             <SelectItem key={list.id} value={list.id}>
               {list.name}

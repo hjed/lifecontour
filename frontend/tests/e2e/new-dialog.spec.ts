@@ -302,7 +302,9 @@ test.describe('New dialog — desktop', () => {
     const dataManager = new TestDataManager(page);
     testCleanup(() => dataManager.cleanup());
     const title = uniqueName('Fortnightly engineering planning meeting ');
-    const listName = uniqueName('Weekly preparation ');
+    const listName = uniqueName(
+      `${'Supercalifragilisticexpialidocious'.repeat(2)} `
+    );
     const lists = [];
     for (const daysAhead of [2, 9]) {
       const journal = await dataManager.createFutureJournal({
@@ -331,6 +333,7 @@ test.describe('New dialog — desktop', () => {
     const later = (await options.nth(1).textContent()) ?? '';
     await expect(options.first()).not.toHaveText(later);
     await expectWithinScreenWidth(page.getByRole('listbox'));
+    await expectTextNotCutOff(options.nth(1));
 
     await options.nth(1).click();
     await expect(field).toHaveText(later);
