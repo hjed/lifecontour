@@ -63,9 +63,15 @@ Snipe-IT allows logging maintenance on assets. These map to the `GEAR_MAINTENANC
 
 ### Sync Rules
 
-- **Mapping**: A `GEAR_MAINTENANCE` journal has one Snipe-IT maintenance record for each gear item it lists. Each maintenance record entered in Snipe-IT is imported as its own journal.
+- **Mapping**: A `GEAR_MAINTENANCE` journal has one Snipe-IT maintenance record for each gear item it lists. A maintenance record entered in Snipe-IT is imported as its own journal, unless it is one of a bulk.
+- **Bulk maintenance**: Snipe-IT's bulk form makes one record per asset and links them with nothing. Records with the same title, notes, maintenance type, start date and completion date, on different assets, are taken as one bulk and imported as one journal listing all their gear.
+  - The first record to arrive makes the journal. The others add only their gear item, so what was edited on the journal meanwhile stays. The gear they add shows in the journal's history as a Snipe-IT sync change.
+  - The journal follows the record it was made from. Later edits in Snipe-IT to the others do not change it. Once that record is edited, new records are compared with its new details.
+  - A record still joins the journal after it was edited here, merged into another journal, or lost the record it was made from. If its bulk was merged into another journal, it keeps its own details in Snipe-IT, as the merged records do.
+  - A second identical record of an item the journal already lists gets its own journal. So does a record without a start date, since alike but undated records may be years apart, and one whose journal is no longer a `GEAR_MAINTENANCE` journal.
+  - Journals imported before this rule stay separate; they can be merged.
 - **Two-Way Sync**:
-  - Creating a maintenance record in Snipe-IT creates a journal.
+  - Creating a maintenance record in Snipe-IT creates a journal, or adds its gear to the journal of its bulk.
   - Creating a `GEAR_MAINTENANCE` journal in the personal management system creates a maintenance record in Snipe-IT on the asset of each gear item it lists. An item not synced with Snipe-IT gets none, and holds back none of the others.
   - Edits to a journal are pushed to every record it holds, field by field. An edit also creates the record of any listed item without one, such as an item just added.
   - Merging two journals keeps one record for each gear item, and the merged journal holds them all.

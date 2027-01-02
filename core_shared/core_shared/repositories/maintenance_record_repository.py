@@ -392,7 +392,8 @@ class MaintenanceRecordRepository:
         promoted: str | None = await self._conn.scalar(
             text("""
                 WITH heir AS (
-                    SELECT alias.id, alias.external_id, alias.journal_id
+                    SELECT alias.id, alias.external_id, alias.journal_id,
+                           alias.external_identity
                     FROM journal_merged_aliases alias
                     JOIN journal_external_event_links link
                       ON link.journal_id = alias.journal_id
@@ -407,6 +408,9 @@ class MaintenanceRecordRepository:
                 relinked AS (
                     UPDATE journal_external_event_links link
                     SET external_event_id = heir.external_id,
+                        external_identity = COALESCE(
+                            heir.external_identity, link.external_identity
+                        ),
                         external_version = NULL,
                         reference_data = NULL,
                         updated_at = now()
@@ -461,6 +465,134 @@ class MaintenanceRecordRepository:
             },
         )
         return external_id
+
+    async def find_batch_journal(
+        self, batch_key: str, *, user_id: str, calendar_id: str
+    ) -> int | None:
+        """The maintenance journal holding a record of this Snipe-IT bulk."""
+        journal_id: int | None = await self._conn.scalar(
+            text("""
+                SELECT held.journal_id
+                FROM (
+                    SELECT link.journal_id
+                    FROM journal_external_event_links link
+                    WHERE link.calendar_id = :calendar_id
+                      AND link.external_identity = :batch_key
+                    UNION
+                    SELECT alias.journal_id
+                    FROM journal_merged_aliases alias
+                    WHERE alias.user_id = :user_id
+                      AND alias.integration_source = 'snipeit_maintenance'
+                      AND alias.external_identity = :batch_key
+                ) held
+                JOIN journals j ON j.id = held.journal_id
+                JOIN journal_gear_maintenance_data m ON m.journal_id = j.id
+                WHERE j.user_id = :user_id
+                ORDER BY held.journal_id
+                LIMIT 1
+            """),
+            {
+                "batch_key": batch_key,
+                "user_id": user_id,
+                "calendar_id": UUID(calendar_id),
+            },
+        )
+        return journal_id
+
+    async def find_link_batch(
+        self, journal_id: int, *, user_id: str, calendar_id: str
+    ) -> str | None:
+        """The bulk of the record a journal follows, if it is one of a bulk."""
+        batch_key: str | None = await self._conn.scalar(
+            text("""
+                SELECT link.external_identity
+                FROM journal_external_event_links link
+                JOIN journals j ON j.id = link.journal_id
+                WHERE link.journal_id = :journal_id
+                  AND link.calendar_id = :calendar_id
+                  AND j.user_id = :user_id
+            """),
+            {
+                "journal_id": journal_id,
+                "calendar_id": UUID(calendar_id),
+                "user_id": user_id,
+            },
+        )
+        return batch_key
+
+    async def move_link_batch(
+        self,
+        journal_id: int,
+        batch_key: str | None,
+        *,
+        user_id: str,
+        calendar_id: str,
+    ) -> None:
+        """Note the bulk the followed record is alike with since it was edited.
+
+        A link of no bulk is left so: it is a second, identical maintenance, or
+        older than bulks.
+        """
+        await self._conn.execute(
+            text("""
+                UPDATE journal_external_event_links link
+                SET external_identity = :batch_key
+                FROM journals j
+                WHERE j.id = link.journal_id
+                  AND j.user_id = :user_id
+                  AND link.journal_id = :journal_id
+                  AND link.calendar_id = :calendar_id
+                  AND link.external_identity IS NOT NULL
+            """),
+            {
+                "batch_key": batch_key,
+                "journal_id": journal_id,
+                "calendar_id": UUID(calendar_id),
+                "user_id": user_id,
+            },
+        )
+
+    async def is_edited_since_sync(
+        self, journal_id: int, *, user_id: str, calendar_id: str
+    ) -> bool:
+        """Whether a journal changed after its link last synced, or has no link."""
+        unedited: bool | None = await self._conn.scalar(
+            text("""
+                SELECT j.updated_at <= link.updated_at
+                FROM journal_external_event_links link
+                JOIN journals j ON j.id = link.journal_id
+                WHERE link.journal_id = :journal_id
+                  AND link.calendar_id = :calendar_id
+                  AND j.user_id = :user_id
+            """),
+            {
+                "journal_id": journal_id,
+                "calendar_id": UUID(calendar_id),
+                "user_id": user_id,
+            },
+        )
+        return not unedited
+
+    async def mark_link_synced(
+        self, journal_id: int, *, user_id: str, calendar_id: str
+    ) -> None:
+        """Count what this transaction did to a journal as a sync, not an edit."""
+        await self._conn.execute(
+            text("""
+                UPDATE journal_external_event_links link
+                SET updated_at = GREATEST(link.updated_at, now())
+                FROM journals j
+                WHERE j.id = link.journal_id
+                  AND j.user_id = :user_id
+                  AND link.journal_id = :journal_id
+                  AND link.calendar_id = :calendar_id
+            """),
+            {
+                "journal_id": journal_id,
+                "calendar_id": UUID(calendar_id),
+                "user_id": user_id,
+            },
+        )
 
     async def find_named_journal(self, external_id: str, *, user_id: str) -> int | None:
         """The live journal a record's sync row names, if any."""

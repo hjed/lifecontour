@@ -98,6 +98,10 @@ from app.core.integrations.journal_synced_base import (
     protected_journal_fields,
     stored_calendar_info,
 )
+from app.core.integrations.maintenance_batch import (
+    BatchRecord,
+    MaintenanceBatchJoiner,
+)
 from app.core.integrations.models.unmatched_participant import (
     UnmatchedParticipantEmail,
 )
@@ -405,6 +409,7 @@ class JournalOutboxEventProcessor:
             connection
         )
         self.merged_alias_repo = MergedAliasRepository(connection)
+        self.maintenance_batches = MaintenanceBatchJoiner(connection)
 
     async def process_event(self, event: OutboxEvent) -> dict[str, Any]:
         """
@@ -592,17 +597,42 @@ class JournalOutboxEventProcessor:
         # lock, which the merge also takes, closes the last gap: a merge
         # aliasing it either committed before this read or waits until the
         # journal below exists.
+        batch_record = BatchRecord.from_import(
+            journal_data,
+            integration_source=payload.integration_source,
+            external_id=external_event_id,
+            calendar_id=calendar_id,
+        )
+        batch_journal_id = (
+            await self.maintenance_batches.lock_journal(batch_record)
+            if batch_record
+            else None
+        )
+        identity = batch_record.batch_key if batch_record else payload.external_identity
         await self.merged_alias_repo.lock_record(
             user_id=payload.journal_data["user_id"],
             payload_source=payload.integration_source,
             external_id=external_event_id,
-            external_identity=payload.external_identity,
+            external_identity=identity,
         )
         merged_alias = await self._merged_alias_for(payload)
         if merged_alias is not None:
             return _skipped_as_merged(
                 EVENT_TYPE_JOURNAL_EVENT_CREATED, merged_alias, external_event_id
             )
+
+        if batch_record is not None:
+            if await self.maintenance_batches.join(batch_record, batch_journal_id):
+                return {
+                    "status": "success",
+                    "event_type": EVENT_TYPE_JOURNAL_EVENT_CREATED,
+                    "journal_id": batch_journal_id,
+                    "external_event_id": external_event_id,
+                }
+            if batch_journal_id is not None:
+                # One journal per batch: a second one under this key would leave
+                # later records two to choose from.
+                identity = None
 
         # A recurrence split under an unrelated id whose halves arrived in
         # different syncs: the old recurrence's cancellations left a cancelled
@@ -655,7 +685,7 @@ class JournalOutboxEventProcessor:
             external_event_id=external_event_id,
             etag=etag,
             recurring_event_id=payload.recurring_event_id,
-            external_identity=payload.external_identity,
+            external_identity=identity,
         )
         if payload.synced_entries is not None:
             await self._record_synced_base(
@@ -1139,6 +1169,13 @@ class JournalOutboxEventProcessor:
             recurring_event_id=payload.recurring_event_id,
             external_identity=payload.external_identity,
         )
+        if payload.integration_source == "snipeit_maintenance":
+            await self.maintenance_batches.follow_edit(
+                existing_journal_id,
+                journal_data.get("gear_maintenance_data"),
+                user_id=existing_journal.user_id,
+                calendar_id=calendar_id,
+            )
         if payload.synced_entries is not None or reference_data is not None:
             await self._record_synced_base(
                 saved_journal.id,
