@@ -963,11 +963,14 @@ class MaintenancePushContext:
         journal_id: The journal.
         journal: Its title, content and dates, with the zones they are read in.
         maintenance: Its maintenance type.
+        dates_settling: Whether its dates read a day out, until a pull of the record
+            it follows re-anchors them in its owner's new zone.
     """
 
     journal_id: int
     journal: Any
     maintenance: Any
+    dates_settling: bool = False
 
     def snipeit_payload(self) -> dict[str, Any]:
         """The Snipe-IT maintenance fields the journal holds, dates read locally."""
@@ -2292,12 +2295,46 @@ class SnipeItSyncService:
                     },
                     user_id=self._user_id,
                 )
+                if existing_journal_id is not None:
+                    await self._note_pull_on_other_records(
+                        session,
+                        existing_journal_id,
+                        pulled[maintenance_merge.QUEUED_ENTRIES_KEY],
+                    )
 
         logger.info(
             "Created outbox event for Snipe-IT maintenance",
             maintenance_id=maintenance_id,
             sync_action=sync_action,
         )
+
+    async def _note_pull_on_other_records(
+        self, session: Any, journal_id: int, queued: dict[str, Any]
+    ) -> None:
+        """Count what a pull brings the journal as agreed with its other records.
+
+        Nobody edited it here, so a push must not send it to them.
+        """
+        if not queued:
+            return
+        links = IntegrationLinkRepository(await session.connection())
+        for held in await MaintenanceRecordRepository(session).list_journal_records(
+            journal_id, user_id=self._user_id, calendar_id=self._calendar_id
+        ):
+            if held.held_as != "alias":
+                continue
+            earlier = maintenance_merge.recorded_queued_entries(held.reference_data)
+            await links.patch_reference_data(
+                "snipeit_maintenance",
+                held.external_id,
+                {
+                    maintenance_merge.QUEUED_ENTRIES_KEY: {
+                        **serialise_synced_entries(earlier),
+                        **queued,
+                    }
+                },
+                user_id=self._user_id,
+            )
 
     async def _pulled_reference(
         self,
@@ -2401,10 +2438,18 @@ class SnipeItSyncService:
             )
             return None
 
+        link = await MaintenanceRecordRepository(session).find_link(
+            journal_id, user_id=self._user_id, calendar_id=self._calendar_id
+        )
         return MaintenancePushContext(
             journal_id=journal_id,
             journal=journal_row,
             maintenance=maintenance_data_row,
+            dates_settling=link is not None
+            and _zone_window(
+                await _maintenance_sync_reference(session, link, user_id=self._user_id),
+                _snipeit_zone(journal_row),
+            ),
         )
 
     async def _read_maintenance_records(
@@ -3443,6 +3488,8 @@ class SnipeItSyncService:
             await self._note_agreed_gear(
                 journal_id, record, remote, recorded, session_factory
             )
+            if context.dates_settling:
+                return
             await self._note_on_record(
                 external_id,
                 {
@@ -3464,10 +3511,7 @@ class SnipeItSyncService:
         )
         send = maintenance_merge.merge(base, local=local, remote=remote_payload)
         fields = send.local_fields
-        if record.held_as == "link" and _zone_window(
-            recorded, _snipeit_zone(context.journal)
-        ):
-            # The journal's dates read a day out until the pull re-anchors them.
+        if context.dates_settling:
             fields -= maintenance_merge.DATE_FIELDS
         if not fields:
             logger.debug(

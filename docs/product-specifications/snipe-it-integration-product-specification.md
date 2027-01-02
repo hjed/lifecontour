@@ -81,6 +81,7 @@ Snipe-IT allows logging maintenance on assets. These map to the `GEAR_MAINTENANC
   - A record whose gear item is not known is looked up in Snipe-IT. When it is on gear the journal does not list, or is gone from Snipe-IT while the journal lists several items, no record is created for that journal: the record could be any item's.
   - A record moved in Snipe-IT to the asset of another item the journal lists becomes that item's, and the item it left gets a record of its own.
   - Edits to a journal imported from Snipe-IT are pushed to the record it was imported from (`snipeit_maint:{id}` on its external event link), even when an earlier echo left a copy of that record in Snipe-IT. The records of its other items are held as merged aliases (`journal_merged_aliases`), never as push rows: a push row on an imported journal reads as an echo.
+  - What a journal takes from the record it follows is not an edit of the journal, so it is not sent to its other records. Nor are its dates while a change of the owner's timezone is settling.
 - **Maintenance Types**: Every Snipe-IT maintenance kind has its own `GEAR_MAINTENANCE` type, so a record's kind survives import and push unchanged. Snipe-IT (up to 8.4) stores the kind as the free-text `asset_maintenance_type`.
 
   | Snipe-IT | Journal `maintenance_type` |

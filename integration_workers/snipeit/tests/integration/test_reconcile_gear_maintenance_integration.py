@@ -14,12 +14,16 @@ from core_shared.repositories.merged_alias_repository import (
     MergedAlias,
     MergedAliasRepository,
 )
+from core_shared.sync_base import serialise_synced_entries
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+import maintenance_merge
 import snipeit_sync_service as snipeit_sync_service_module
 from snipeit_api_client import SnipeItAPIError
+from snipeit_models import SnipeItMaintenance
 from snipeit_rate_limiter import SnipeItRateLimitError
+from snipeit_sync_service import _snipeit_record_payload
 from snipeit_sync_window import ListedRecord
 
 from .test_maintenance_record_gear_integration import (
@@ -247,6 +251,117 @@ class TestEveryRecordIsUpdated:
 
         [body] = _patch_bodies(mock_transport)
         assert "start_date" in body
+
+    async def test_an_aliass_dates_wait_while_the_link_settles_a_zone_change(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """The journal's dates read a day out until the link's pull moves them."""
+        journal_id = await _journal(
+            async_connection, gear[51], gear[52], imported_from=8
+        )
+        await _seed_import_record(async_connection, maintenance_id=8, version_hash="h")
+        await _remember(async_connection, 8, gear[51], synced_zone="Australia/Sydney")
+        await _seed_alias(async_connection, journal_id, 9, gear[52])
+        mock_transport.add_response("/maintenances/8", json_data=_listed(8))
+        before = {
+            **_listed(9, title="Before", asset_id=52),
+            "start_date": {"date": "2020-01-01"},
+        }
+        _queue_maintenance_push(
+            mock_transport,
+            9,
+            before=before,
+            after={**before, "title": "Retire Harness"},
+        )
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _patch_bodies(mock_transport) == [{"name": "Retire Harness"}]
+
+    async def test_a_merged_record_is_not_compared_while_a_zone_change_settles(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """Dates noted a day out now would read as an edit once they are right."""
+        journal_id = await _journal(
+            async_connection, gear[51], gear[52], imported_from=8
+        )
+        await _seed_import_record(async_connection, maintenance_id=8, version_hash="h")
+        await _remember(async_connection, 8, gear[51], synced_zone="Australia/Sydney")
+        await _seed_alias(async_connection, journal_id, 9, gear[52])
+        await _remember(async_connection, 9, gear[52])
+        mock_transport.add_response("/maintenances/8", json_data=_listed(8))
+        mock_transport.add_response(
+            "/maintenances/9", json_data=_listed(9, asset_id=52)
+        )
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        noted = await async_connection.scalar(
+            text("""
+                SELECT reference_data::jsonb FROM sync_metadata
+                WHERE external_id = 'snipeit_maint:9'
+            """)
+        )
+        assert "synced_entries" not in noted
+        assert "followed_journal_id" not in noted
+
+    async def test_what_a_pull_changes_is_not_sent_to_the_journals_other_records(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """Nobody edited the title here, and record 9 was given its own."""
+        journal_id = await _journal(
+            async_connection, gear[51], gear[52], imported_from=8
+        )
+        agreed = serialise_synced_entries(
+            maintenance_merge.base_of(
+                _snipeit_record_payload(SnipeItMaintenance.model_validate(_listed(8)))
+            )
+        )
+        await _seed_import_record(async_connection, maintenance_id=8, version_hash="h")
+        await _remember(async_connection, 8, gear[51], synced_entries=agreed)
+        await _seed_alias(async_connection, journal_id, 9, gear[52])
+        await _remember(
+            async_connection,
+            9,
+            gear[52],
+            followed_journal_id=journal_id,
+            synced_entries=agreed,
+        )
+        renamed = _listed(8, title="Renamed")
+        own = {**_listed(9, title="Its own", asset_id=52)}
+        mock_transport.add_response("/maintenances/8", json_data=renamed)
+        await snipeit_sync_service.sync_maintenance_batch(
+            maintenance_ids=[8],
+            session_factory=_joined_session_factory(async_connection),
+        )
+        await async_connection.execute(
+            text(
+                "UPDATE journals SET title = 'Renamed', content = 'Noted' WHERE id = :id"
+            ),
+            {"id": journal_id},
+        )
+        _queue_maintenance_push(
+            mock_transport, 8, before=renamed, after={**renamed, "notes": "Noted"}
+        )
+        _queue_maintenance_push(
+            mock_transport, 9, before=own, after={**own, "notes": "Noted"}
+        )
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _patch_bodies(mock_transport) == [{"notes": "Noted"}] * 2
 
     async def test_a_record_snipeit_will_not_show_holds_back_no_other(
         self,

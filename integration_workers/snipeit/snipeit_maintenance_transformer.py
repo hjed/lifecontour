@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -70,7 +71,7 @@ class MaintenanceTransformResult:
     Attributes:
         journal_data: Journal payload for outbox events (title, content, dates, user_id).
         gear_maintenance_data: GEAR_MAINTENANCE type-specific data
-            (gear_item_id, maintenance_type).
+            (gear_item_id, maintenance_type, batch_key).
         snipeit_maintenance_id: Snipe-IT maintenance ID for ``SyncMetadata`` mapping.
         version_hash: SHA-256 hash of the maintenance data for change detection.
     """
@@ -163,6 +164,7 @@ class SnipeItMaintenanceTransformer:
         gear_maintenance_data: dict[str, Any] = {
             "gear_item_id": gear_item_id,
             "maintenance_type": maintenance_type,
+            "batch_key": _batch_key(maintenance, title=title, notes=content),
         }
 
         return MaintenanceTransformResult(
@@ -258,6 +260,28 @@ class SnipeItMaintenanceTransformer:
         ):
             return existing_type
         return _map_maintenance_type(snipeit_type)
+
+
+def _batch_key(
+    maintenance: SnipeItMaintenance, *, title: str, notes: str
+) -> str | None:
+    """What the records of one Snipe-IT bulk share, and no other record should.
+
+    Snipe-IT makes one record per asset and links them with nothing, so they are
+    known by being alike. Undated ones could be years apart, so they have no key.
+    """
+    start_date = _parse_date(maintenance.start_date_str)
+    if start_date is None:
+        return None
+    completion_date = _parse_date(maintenance.completion_date_str)
+    shared = [
+        title,
+        notes,
+        maintenance.asset_maintenance_type,
+        start_date.isoformat(),
+        completion_date and completion_date.isoformat(),
+    ]
+    return hashlib.sha256(json.dumps(shared).encode()).hexdigest()
 
 
 def _map_maintenance_type(snipeit_type: str | None) -> str:

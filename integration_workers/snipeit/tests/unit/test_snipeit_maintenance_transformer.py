@@ -289,6 +289,57 @@ _DATED_MAINTENANCE: dict[str, object] = {
 }
 
 
+class TestMaintenanceBatchKey:
+    """Snipe-IT names no bulk, so its records are known by being alike."""
+
+    def _key(self, **changes: object) -> str | None:
+        record = {
+            "id": 74,
+            "asset": {"id": 10, "name": "Rope"},
+            "title": "Check &amp; clean",
+            "notes": "Washed",
+            "asset_maintenance_type": "Maintenance",
+            "start_date": {"date": "2026-03-01"},
+            "completion_date": {"date": "2026-03-02"},
+            **changes,
+        }
+        key: str | None = SnipeItMaintenanceTransformer.transform(
+            SnipeItMaintenance.model_validate(record),
+            user_id="user-1",
+            gear_item_id="00000000-0000-0000-0000-000000000001",
+        ).gear_maintenance_data["batch_key"]
+        return key
+
+    def test_records_differing_only_in_asset_share_a_key(self) -> None:
+        assert self._key() is not None
+        assert self._key() == self._key(id=75, asset={"id": 11, "name": "Harness"})
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"title": "Check"},
+            {"notes": "Dried"},
+            {"notes": None},
+            {"asset_maintenance_type": "Repair"},
+            {"asset_maintenance_type": "An unknown type"},
+            {"start_date": {"date": "2026-02-28"}},
+            {"completion_date": {"date": "2026-03-03"}},
+            {"completion_date": None},
+        ],
+    )
+    def test_any_other_difference_changes_the_key(
+        self, changes: dict[str, object]
+    ) -> None:
+        assert self._key(**changes) != self._key()
+
+    def test_text_moving_between_fields_changes_the_key(self) -> None:
+        assert self._key(title="ab", notes="c") != self._key(title="a", notes="bc")
+
+    def test_an_undated_record_is_of_no_bulk(self) -> None:
+        """Alike but undated records may be years apart."""
+        assert self._key(start_date=None) is None
+
+
 class TestMaintenanceDatesAreLocalMidnights:
     """Snipe-IT dates are calendar dates; a journal stores the UTC instant of the
     local midnight they start at, so a push reads back the same date."""
