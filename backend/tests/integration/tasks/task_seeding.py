@@ -875,6 +875,7 @@ async def seed_task_list(
     archived_at: datetime | None = None,
     associated_journal_id: int | None = None,
     kind: TaskListKind = TaskListKind.ORDINARY,
+    copied_from_template_id: int | None = None,
 ) -> TaskList:
     """Insert a task list through the repository and return it as persisted.
 
@@ -891,6 +892,7 @@ async def seed_task_list(
             archived_at=archived_at,
             associated_journal_id=associated_journal_id,
             kind=kind,
+            copied_from_template_id=copied_from_template_id,
         )
     )
 
@@ -913,6 +915,38 @@ async def seed_template(
     assert template.id is not None
     task_id = await create_list_task(conn, task_list_id=template.id, user_id=user_id)
     return SeededTemplate(task_list_id=template.id, task_id=task_id)
+
+
+@dataclass(frozen=True)
+class SeededCopies:
+    """Two instance lists, the one for a far-off journal first."""
+
+    hidden_id: int
+    hidden_journal_id: int
+    timely_id: int
+
+
+async def seed_copies(
+    conn: AsyncConnection, journal_repository: SqlJournalRepository
+) -> SeededCopies:
+    """Seed one instance list for a journal in 60 days and one for tomorrow's."""
+
+    async def copy_for(days_offset: int) -> tuple[int, int]:
+        journal_id = await create_journal(journal_repository, days_offset=days_offset)
+        copy = await seed_task_list(
+            conn,
+            "Weekly prep",
+            kind=TaskListKind.INSTANCE,
+            associated_journal_id=journal_id,
+        )
+        assert copy.id is not None
+        return copy.id, journal_id
+
+    hidden_id, hidden_journal_id = await copy_for(60)
+    timely_id, _ = await copy_for(1)
+    return SeededCopies(
+        hidden_id=hidden_id, hidden_journal_id=hidden_journal_id, timely_id=timely_id
+    )
 
 
 # An instant to archive seeded lists at; any fixed one will do.

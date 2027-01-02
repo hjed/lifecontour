@@ -821,8 +821,8 @@ these columns still makes an ordinary list.
 - `attached_series_id` (uuid, nullable) and `regeneration_mode` (varchar 20, nullable) — the one
   series a template is attached to, and when its copies are made: `each_journal` (when each journal is
   created) or `after_previous` (once the previous one has passed).
-- `auto_archived` (boolean, not null, default false) — whether an instance list has archived itself.
-  It does so at most once, so the marker stays set when the user unarchives the list.
+- `auto_archived` (boolean, not null, default false) — whether the system has archived an
+  instance list. It does so at most once, so the marker stays set when the user unarchives the list.
 
 | Constraint | Expression | Rule |
 |---|---|---|
@@ -839,6 +839,10 @@ these columns still makes an ordinary list.
   every write to them (`TaskList.ensure_tasks_writable()`). A CHECK on `tasks` cannot see the list's kind.
 - **An instance list may have no template and no journal.** Either can be deleted while the copy
   lives on.
+- **An instance list joins the active listing once it is timely.** `SqlTaskListRepository.list_for_user`
+  leaves it out of `ACTIVE` until its journal starts by the end of the dashboard's upcoming window;
+  there is no lower bound, so a past journal's list stays until archived. One with no journal, or with
+  `auto_archived` set (so the user unarchived it), is always listed.
 - **Nothing makes a journal's copy of a template unique.** Two merged journals each keep theirs, and
   an instance list can be associated with another journal, so "at most one copy" is a rule of the
   service that makes copies.

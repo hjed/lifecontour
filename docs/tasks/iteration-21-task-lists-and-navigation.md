@@ -5926,8 +5926,8 @@ can set a recurrence until Phase 9.
 - [ ] Each copy is an instance list associated with its journal, named after the template, with every task not done. A journal gets at most one copy of a template; past and cancelled journals never get one. Editing a template changes future copies only.
 - [ ] An instance list is a working list in every other respect, always shows on its journal's page, and shows in the sidebar and on `/tasks` only while timely: from when its journal enters the upcoming window until it is archived.
 - [ ] An instance list archives itself once, when its journal is over and either every task is closed or seven days have passed; unarchived by hand it stays until archived by hand. Ordinary lists never auto-archive.
-- [ ] Detaching a template stops future copies and keeps existing ones; removing a journal from the series keeps its instance list as an ordinary associated list.
-- [ ] Deleting a series detaches its templates and keeps instance lists as ordinary associated lists. A detached template is archived unless it is used elsewhere — a list made from it by *Use template* still exists.
+- [ ] Detaching a template stops future copies and keeps existing ones; removing a journal from the series archives its instance list, which stays associated with it.
+- [ ] Deleting a series detaches its templates and archives their instance lists, which stay associated with their journals. A detached template is archived unless it is used elsewhere — a list made from it by *Use template* still exists.
 - [ ] Merging series moves templates to the survivor without duplicating copies; merging two journals that each hold a copy keeps both.
 - [ ] Regeneration after a journal has passed, and auto-archive, happen within a day without the user opening the app.
 - [ ] MCP covers creating (empty or from a list), editing, using, attaching and detaching templates and setting the mode; instance creation and auto-archive refresh the daily summary.
@@ -5980,8 +5980,8 @@ reads `TaskList`.
 - *Phase 2:* templates take positions among the owner's lists, and every list read returns them until
   that phase excludes them.
 - *Phases 3, 11 and 15:* an instance list whose journal has left the series, or whose series is gone,
-  is still an instance. The spec calls it "an ordinary associated list", so decide there how it shows,
-  archives and recurs.
+  is still an instance, so decide there how it shows, archives and recurs. Phase 3 decided the first
+  two: it is archived.
 - *Phases 4, 8 and 9:* check that a copy's source is a template, and that the template and series are
   the user's. Neither foreign key can.
 - *Phases 9 and 10:* the database does not refuse a second copy, and deleting or re-associating an
@@ -6035,13 +6035,44 @@ no UI, and nothing makes a template yet.
 
 #### Phase 3: Timely visibility of instance lists
 
+**Status:** 🚧 In progress — a three-PR native stack: the move index, the visibility rule, and the next
+copy in the pickers.
 **Prerequisites:** Phase 2.
 **Estimated diff:** ~90 production → **~560 tracked** (×6)
 
 **Acceptance Criteria:**
 
-- [ ] Listed for the sidebar and `/tasks` only from their journal entering the window until archived.
-- [ ] Lands before any copy can be made, so copies never flood the sidebar.
+- [x] Listed for the sidebar and `/tasks` only from their journal entering the window until archived.
+- [x] Lands before any copy can be made, so copies never flood the sidebar.
+- [ ] The task and *Link a list* pickers also offer each template's next copy (user decision).
+
+**Delivered:**
+- `list_for_user` leaves an instance list out of `ACTIVE` until its journal starts by the end of the
+  dashboard's upcoming window. One with no journal, or with `auto_archived` set, is always listed.
+- `timely_window`, that window as instants in the user's timezone.
+- `reorder_task_lists` takes the ids the listing returned, so a move counts exactly the lists shown.
+
+**Tests:** unit `test_task_list_order.py`, `test_upcoming_task_bounds.py` and
+`test_task_list_read_service.py`; integration `test_task_list_repository_integration.py`,
+`test_timely_instance_lists_integration.py`, `test_timely_instance_list_endpoints.py` and
+`test_timely_instance_list_tools_mcp.py`.
+
+**Decisions (recorded during implementation):**
+- **A copy is archived when its journal leaves the series or the series is deleted** (user decision),
+  in use or not, where the spec had it stay as an ordinary associated list. The spec is amended.
+- **Cancelling a journal does not hide its list; re-dating it beyond the window does.**
+- **A list archived by hand and unarchived early stays hidden until its window.** Only the system's own
+  archive sets the marker that keeps an unarchived list listed.
+- **Moving a hidden list by id is allowed**; the answer is the listing, so it leaves the list out.
+
+**Notes for later phases:**
+- *Phase 11:* set `auto_archived` with `archived_at`; the listing depends on it.
+- *Phases 12 and 14:* set both too, emit list-updated and refresh the summary. Archive the copies of
+  templates attached to the series being left or deleted, so a journal in two series keeps the other
+  one's copy; Phase 14 finds them before it detaches the templates. A copy the user had already archived
+  gets the marker and keeps its `archived_at`. One that already has the marker and was unarchived is left
+  alone. A journal that rejoins keeps its archived copy and gets no second one.
+- *Phase 21:* New task opened from a hidden list's own page must still offer that list.
 
 #### Phase 4: Create and read templates
 
@@ -6134,7 +6165,7 @@ no UI, and nothing makes a template yet.
 
 **Acceptance Criteria:**
 
-- [ ] Instance list stays; templates move to the survivor with no duplicate copies.
+- [ ] A journal leaving a series has its copies of that series' templates archived; merging series archives nothing, and templates move to the survivor with no duplicate copies.
 
 #### Phase 13: Journals merged
 
@@ -6152,7 +6183,7 @@ no UI, and nothing makes a template yet.
 
 **Acceptance Criteria:**
 
-- [ ] The series' templates are detached in the service; each is archived unless used elsewhere; instance lists stay.
+- [ ] The series' templates are detached in the service; each is archived unless used elsewhere; their instance lists are archived.
 
 #### Phase 15: Recurrence and special lists
 

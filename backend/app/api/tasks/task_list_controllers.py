@@ -151,6 +151,10 @@ async def list_task_lists(
 
     Each list carries ``open_task_count``: how many of its tasks are not done.
 
+    ``active`` leaves out a list copied from a series' template until its
+    journal is at most seven days ahead; ``all`` includes it, and so does
+    ``GET /api/journals/{journal_id}/task-lists``.
+
     Unpaged by default: every matching list, as ``data`` alone. Passing
     ``page`` or ``limit`` pages the answer (page 1, 20 a page unless given),
     with ``meta`` carrying the total and ``links`` the neighbouring pages. A
@@ -424,9 +428,9 @@ async def move_task_list(
 ) -> TaskListCollectionResponse:
     """Move one of your lists to a new place among your active lists.
 
-    ``index`` counts active lists only, 0 at the top; an index past the end
-    moves the list to the bottom. Archived lists and templates keep their place
-    among the others. A move changes other lists' positions too, so the answer is your
+    ``index`` counts the lists ``GET /api/task-lists`` returns by default, 0 at
+    the top; an index past the end moves the list to the bottom. Every other
+    list keeps its place among them. A move changes other lists' positions too, so the answer is your
     active lists in their new order. Reordering records no history.
 
     Raises:
@@ -536,7 +540,8 @@ async def unarchive_task_list(
 ) -> TaskListResponse:
     """Unarchive one of your lists, back in its old place and writable again.
 
-    Takes no body. Unarchiving a list that is not archived answers it unchanged
+    A copy of a series' template that you archived yourself is listed again once
+    its journal is at most seven days ahead. Takes no body. Unarchiving a list that is not archived answers it unchanged
     and records nothing.
 
     Raises:

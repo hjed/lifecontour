@@ -340,6 +340,10 @@ async def list_task_lists(
     argument it returns the lists the user is working with, in their order.
     Each list carries open_task_count: how many of its tasks are not done.
 
+    **Copies of a series' template.** 'active' leaves one out until its journal
+    is at most seven days ahead. Find an earlier one with ``archived='all'``, or
+    with list_journal_task_lists for its journal.
+
     **Finding a list by name.** ``name`` keeps the lists whose name contains it,
     ignoring case; a blank name, or one longer than a list name can be, is
     refused. Archived lists are found with ``archived='archived'``.
@@ -390,9 +394,9 @@ async def move_task_list(
             ge=0,
             le=INT32_MAX,
             description=(
-                "Its new place among the user's active lists, 0 at the top — "
-                "the order list_task_lists returns. An index past the end moves "
-                "it to the bottom."
+                "Its new place among the lists list_task_lists returns by "
+                "default, 0 at the top. An index past the end moves it to the "
+                "bottom."
             ),
         ),
         JsonIntOnly,
@@ -407,8 +411,8 @@ async def move_task_list(
     Move one of the user's task lists to a new place in their order, and answer
     with all their active lists in the new order.
 
-    Archived lists and templates are not counted by the index and keep their
-    place; an archived list cannot be moved until it is unarchived, and a
+    Lists that list_task_lists leaves out by default are not counted by the
+    index and keep their place; an archived list cannot be moved until it is unarchived, and a
     template cannot be moved. Reordering is not recorded in history.
     """
     user_id = await get_current_user_id()
@@ -599,7 +603,8 @@ async def unarchive_task_list(
     Unarchive one of the user's task lists, restoring it.
 
     The list returns to the active listing in the place it had before it was
-    archived, and can be changed again. Use list_task_lists with
+    archived, and can be changed again; a copy of a series' template that the
+    user archived returns there once its journal is at most seven days ahead. Use list_task_lists with
     archived='archived' to find an archived list's id. Unarchiving a list that
     is not archived changes nothing. A list that does not exist or belongs to
     someone else is reported as not found.

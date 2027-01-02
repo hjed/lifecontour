@@ -24,6 +24,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from core_shared.models.history import Provenance
+from core_shared.models.journals import EventDateRange
 from core_shared.models.tasks import (
     TaskIcon,
     TaskList,
@@ -37,6 +38,7 @@ from core_shared.models.tasks import (
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.journal.models.repositories import JournalRepository
+from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.tasks.models.events import (
     TaskDeleted,
     TaskListMembershipChanged,
@@ -51,6 +53,7 @@ from app.core.tasks.models.task_list_events import (
     TaskListUpdated,
 )
 from app.core.tasks.services.task_list_patch import TaskListPatch
+from app.core.tasks.services.upcoming_bounds import timely_window
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 from app.infrastructure.unit_of_work import transactional
 
@@ -62,7 +65,8 @@ class TaskListService:
     Every write but a move announces itself. The task repository is here for
     the delete alone, which deletes or keeps the list's tasks in its own unit
     of work; the journal repository for the association alone, which checks
-    and locks the journal a list joins.
+    and locks the journal a list joins; the date resolver for a move alone,
+    whose listing depends on the user's today.
     """
 
     def __init__(
@@ -70,11 +74,13 @@ class TaskListService:
         task_list_repo: TaskListRepository,
         task_repo: TaskRepository,
         journal_repo: JournalRepository,
+        date_resolver: JournalDateResolver,
         event_publisher: OutboxEventPublisher,
     ) -> None:
         self.task_list_repo = task_list_repo
         self.task_repo = task_repo
         self.journal_repo = journal_repo
+        self.date_resolver = date_resolver
         self.event_publisher = event_publisher
 
     @transactional
@@ -197,6 +203,7 @@ class TaskListService:
         task_list_id: int,
         index: int,
         transaction: AsyncConnection,
+        now: datetime | None = None,
     ) -> list[TaskList]:
         """Move one of the owner's lists to a new place among their listed lists.
 
@@ -205,7 +212,8 @@ class TaskListService:
         order it read before. ``index`` counts the lists the active listing
         returns, the view a person reorders; every other list keeps its place
         relative to its neighbours, and an index past the end moves the list to
-        the bottom (see :func:`reorder_task_lists`). Every list is then renumbered densely.
+        the bottom (see :func:`reorder_task_lists`). An instance list that is not
+        timely at ``now`` can be moved, though neither counted nor answered. Every list is then renumbered densely.
 
         Publishes no event: reordering is not part of a list's history.
 
@@ -225,7 +233,9 @@ class TaskListService:
         moved.ensure_working_list()
         moved.ensure_writable()
 
-        listed = await self._active_listing(user_id)
+        zone = await self.date_resolver.timezone_for(user_id)
+        window = timely_window(zone, now)
+        listed = await self._active_listing(user_id, window)
         await self.task_list_repo.reposition(
             user_id,
             reorder_task_lists(
@@ -235,7 +245,7 @@ class TaskListService:
                 listed_ids=[each.id for each in listed if each.id is not None],
             ),
         )
-        return await self._active_listing(user_id)
+        return await self._active_listing(user_id, window)
 
     @transactional
     async def archive_task_list(
@@ -431,9 +441,13 @@ class TaskListService:
             raise TaskListNotFoundError(task_list_id)
         return stored
 
-    async def _active_listing(self, user_id: str) -> list[TaskList]:
+    async def _active_listing(
+        self, user_id: str, window: EventDateRange
+    ) -> list[TaskList]:
         active = await self.task_list_repo.list_for_user(
-            user_id, TaskListListing(archived=TaskListArchiveFilter.ACTIVE)
+            user_id,
+            TaskListListing(archived=TaskListArchiveFilter.ACTIVE),
+            timely_window=window,
         )
         return list(active.task_lists)
 

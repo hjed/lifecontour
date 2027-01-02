@@ -178,6 +178,11 @@ the *creating* journal where it arose and the *due* journal where it matters.
   leave templates out: `list_for_user` in SQL, and `get_task_list_view` and `TaskReadService`'s list
   reads as `TaskListNotFoundError`. Reads that find tasks by a date or a journal need no filter,
   because a template task has neither
+- **An instance list is listed while timely.** `list_for_user` holds the rule, in SQL, and takes the
+  window from its caller: `timely_window` (`services/upcoming_bounds.py`) gives today to seven days
+  ahead in the user's timezone, the dashboard's own window. `TaskListService.move_task_list` passes
+  the ids that listing returned to `reorder_task_lists`, so a move's index counts exactly the lists
+  the user sees and the two cannot disagree
 - **Domain Enums**: `TaskListKind` (`task_list.py`) and `RegenerationMode` — for each journal when it
   is created, or after the previous one has passed (`series_attachment.py`); `TaskStatus` — not done
   (default), done, cancelled

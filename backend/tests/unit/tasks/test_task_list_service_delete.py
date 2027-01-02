@@ -90,6 +90,7 @@ class _Ports:
             event_publisher=self.event_publisher,
             task_repo=self.task_repo,
             journal_repo=AsyncMock(),
+            date_resolver=AsyncMock(),
         )
 
     def call_names(self) -> list[str]:
