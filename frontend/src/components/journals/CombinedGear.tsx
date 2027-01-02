@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { Button } from '@/components/ui/button';
 import type {
   GearMaintenanceData,
   GearUsageData,
@@ -39,15 +40,36 @@ export function combinedGear(
   });
 }
 
-export function CombinedGear({ label, gearItemIds }: CombinedGearList) {
+export function CombinedGear({
+  label,
+  gearItemIds,
+}: Readonly<CombinedGearList>) {
   const headingId = useId();
-  const { gearName } = useGearItems();
 
   return (
     <div className='space-y-2 rounded-md border p-4 text-sm'>
       <h4 id={headingId} className='font-medium'>
         {label} — Gear (combined)
       </h4>
+      <GearNames headingId={headingId} gearItemIds={gearItemIds} />
+    </div>
+  );
+}
+
+interface GearNamesProps {
+  headingId: string;
+  gearItemIds: string[];
+}
+
+function GearNames({ headingId, gearItemIds }: Readonly<GearNamesProps>) {
+  const { gearItems, gearName, isError, refetch } = useGearItems();
+  const count =
+    gearItemIds.length === 1
+      ? '1 gear item'
+      : `${gearItemIds.length} gear items`;
+
+  if (gearItems) {
+    return (
       <ul
         aria-labelledby={headingId}
         className='text-muted-foreground max-h-48 space-y-1 overflow-y-auto'
@@ -56,6 +78,23 @@ export function CombinedGear({ label, gearItemIds }: CombinedGearList) {
           <li key={gearItemId}>{gearName(gearItemId)}</li>
         ))}
       </ul>
-    </div>
+    );
+  }
+  if (isError) {
+    return (
+      <div className='space-y-2'>
+        <p role='alert' className='text-destructive'>
+          The merge keeps {count}, but their names could not be loaded.
+        </p>
+        <Button variant='outline' size='sm' onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <p role='status' className='text-muted-foreground'>
+      Loading the names of {count}…
+    </p>
   );
 }

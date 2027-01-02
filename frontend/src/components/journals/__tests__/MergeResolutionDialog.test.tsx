@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MergeResolutionDialog } from '../MergeResolutionDialog';
 import { JournalResource } from '@/types/journals';
 import { renderWithProviders } from '@/test-utils';
+import { getGearItems } from '@/lib/api/gearItems';
 
 jest.mock('@/lib/api/gearItems', () => ({
   getGearItems: jest.fn().mockResolvedValue([
@@ -182,7 +183,7 @@ describe('MergeResolutionDialog', () => {
         );
 
         expect(screen.getByText(/No conflicts detected/i)).toBeInTheDocument();
-        const gear = screen.getByRole('list', {
+        const gear = await screen.findByRole('list', {
           name: `${type} — Gear (combined)`,
         });
         await waitFor(() =>
@@ -202,7 +203,9 @@ describe('MergeResolutionDialog', () => {
         withTypeData('April check', maintaining('g2'))
       );
 
-      const gear = screen.getByRole('list', { name: /Gear \(combined\)/ });
+      const gear = await screen.findByRole('list', {
+        name: /Gear \(combined\)/,
+      });
       expect(await within(gear).findByText('Rope')).toBeInTheDocument();
       expect(within(gear).getByText('Harness')).toBeInTheDocument();
       await user.click(
@@ -215,13 +218,44 @@ describe('MergeResolutionDialog', () => {
       );
     });
 
+    it('says the names are loading rather than unknown', () => {
+      jest.mocked(getGearItems).mockReturnValueOnce(new Promise(() => {}));
+      renderMerge(
+        withTypeData('Same', maintaining('g1')),
+        withTypeData('Same', maintaining('g2'))
+      );
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Loading the names of 2 gear items'
+      );
+      expect(screen.queryByText('Unknown gear item')).not.toBeInTheDocument();
+    });
+
+    it('says what is kept when the names cannot be loaded, and retries', async () => {
+      const user = userEvent.setup();
+      jest.mocked(getGearItems).mockRejectedValueOnce(new Error('offline'));
+      renderMerge(
+        withTypeData('Same', maintaining('g1')),
+        withTypeData('Same', maintaining('g2'))
+      );
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'The merge keeps 2 gear items, but their names could not be loaded.'
+      );
+      expect(screen.queryByText('Unknown gear item')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+      expect(await screen.findByText('Rope')).toBeInTheDocument();
+      expect(screen.getByText('Harness')).toBeInTheDocument();
+    });
+
     it('lists no gear when only one journal has any', () => {
       renderMerge(
         withTypeData('Same', maintaining('g1')),
         withTypeData('Same', {})
       );
 
-      expect(screen.queryByRole('list')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Gear \(combined\)/)).not.toBeInTheDocument();
     });
   });
 
