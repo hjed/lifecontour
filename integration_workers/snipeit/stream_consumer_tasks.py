@@ -366,9 +366,9 @@ class SnipeItWorkerStreamConsumer(StreamConsumer):
             maint_result = await session.execute(
                 text("""
                     SELECT journal_id
-                    FROM journal_gear_maintenance_data
+                    FROM journal_gear_maintenance_items
                     WHERE journal_id = :journal_id
-                      AND gear_item_id IS NOT NULL
+                    LIMIT 1
                 """),
                 {"journal_id": journal_id},
             )
@@ -473,7 +473,7 @@ class SnipeItWorkerStreamConsumer(StreamConsumer):
         - ``snipeit_checkout``: each asset it held is checked in, and the rows of
           a failed or abandoned checkout are released, its asset returned
           if it may be out (``release_deleted_journal``).
-        - ``snipeit_maintenance``: the record it pushed is deleted, so it cannot
+        - ``snipeit_maintenance``: each record it pushed is deleted, so none can
           outlive the journal and import again as a new one.
         - ``snipeit_maintenance_claim``: the claim an attempt that failed after
           posting left is removed; it is inert once its journal is gone.
@@ -499,23 +499,21 @@ class SnipeItWorkerStreamConsumer(StreamConsumer):
 
         from snipeit_api_client import SnipeItAPIError
         from snipeit_settings import SnipeItWorkerSettings
-        from snipeit_sync_service import _delete_maintenance_claim
+        from snipeit_sync_service import _delete_maintenance_claims
         from worker import _create_sync_service, _get_auth_data
 
         # Fast path: only proceed if this journal put something in the owner's
-        # Snipe-IT. A claim is keyed by journal id on ``external_id``, the
-        # others on ``internal_uuid``.
+        # Snipe-IT.
         async with self._session_factory() as session:
             rows_result = await session.execute(
                 text("""
                     SELECT integration_source
                     FROM sync_metadata
                     WHERE user_id = :user_id
-                      AND ((integration_source IN
-                                ('snipeit_checkout', 'snipeit_maintenance')
-                            AND internal_uuid = :journal_id)
-                           OR (integration_source = 'snipeit_maintenance_claim'
-                               AND external_id = :journal_id))
+                      AND integration_source IN
+                          ('snipeit_checkout', 'snipeit_maintenance',
+                           'snipeit_maintenance_claim')
+                      AND internal_uuid = :journal_id
                 """),
                 {"user_id": str(user_id), "journal_id": str(journal_id)},
             )
@@ -541,7 +539,7 @@ class SnipeItWorkerStreamConsumer(StreamConsumer):
         if sources == {"snipeit_maintenance_claim"} and not imported_records:
             async with self._session_factory() as session:
                 async with session.begin():
-                    await _delete_maintenance_claim(
+                    await _delete_maintenance_claims(
                         session, journal_id, user_id=str(user_id)
                     )
             logger.info(

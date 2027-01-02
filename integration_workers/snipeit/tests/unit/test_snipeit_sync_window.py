@@ -174,7 +174,7 @@ class TestListingTracker:
         )
 
         assert selected == [2, 3, 4]
-        assert tracker.listed_ids == [1, 2, 3, 4]
+        assert [record.id for record in tracker.listed] == [1, 2, 3, 4]
 
     def test_keeps_every_listed_record_with_its_asset(self) -> None:
         """A maintenance's asset decides whether it is unsettled here."""
@@ -187,7 +187,6 @@ class TestListingTracker:
         tracker.select([old, new])
 
         assert tracker.listed == [old, new]
-        assert tracker.listed_ids == [1, 2]
 
     def test_cursor_is_the_newest_change_seen(self) -> None:
         tracker = ListingTracker(

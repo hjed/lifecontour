@@ -13,6 +13,7 @@ from snipeit_models import SnipeItActivity, SnipeItAsset, SnipeItMaintenance
 from snipeit_sync_service import (
     AssetUsageDates,
     GearUsagePair,
+    JournalMaintenanceClaim,
     MaintenanceClaim,
     MaintenancePushContext,
     SnipeItSyncService,
@@ -1546,7 +1547,9 @@ class TestLinkClaimedMaintenance:
             asset_id=51, title="Split Canyoneroo 50 -> 34 + 15", start_date="2026-09-11"
         )
         monkeypatch.setattr(
-            service, "_user_maintenance_claims", AsyncMock(return_value=[(7, claim)])
+            service,
+            "_user_maintenance_claims",
+            AsyncMock(return_value=[JournalMaintenanceClaim(7, "gear-1", claim)]),
         )
         # Routes nothing, so the push row's INSERT ... RETURNING returns no row.
         session_factory = _sql_routed_session_factory({})

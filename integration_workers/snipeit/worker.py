@@ -293,7 +293,7 @@ async def _run_snipeit_fanout(
     list_batches: Callable[[Any], AsyncIterator[list[ListedRecord]]],
     batch_task: str,
     child_id_prefix: str,
-    after_listing: Callable[[Any, list[int]], Awaitable[object]] | None = None,
+    after_listing: Callable[[Any, list[ListedRecord]], Awaitable[object]] | None = None,
     also_fetch: Callable[[Any, list[ListedRecord]], Awaitable[set[int]]] | None = None,
 ) -> dict[str, Any]:
     """Non-blocking fan-out shared by the asset and maintenance orchestrators.
@@ -301,7 +301,7 @@ async def _run_snipeit_fanout(
     Marks the parent ``running`` and works out which records this run fetches:
     every one for a full sync, those changed since the last completed run for a
     smart one (see ``snipeit_sync_window``). It lists every page, runs
-    ``after_listing`` on every listed id, then records the listing's cursor on
+    ``after_listing`` on every listed record, then records the listing's cursor on
     the parent and persists a child row per page with records to fetch (the
     parent goes ``in_progress``, or ``completed`` when there is nothing to
     sync), committing before dispatching them. A smart run also fetches the
@@ -351,7 +351,7 @@ async def _run_snipeit_fanout(
             if (ids := tracker.select(page))
         ]
         if after_listing is not None:
-            await after_listing(sync_service, tracker.listed_ids)
+            await after_listing(sync_service, tracker.listed)
         if also_fetch is not None and window.since is not None:
             selected = {record_id for ids in batches for record_id in ids}
             extra = sorted(await also_fetch(sync_service, tracker.listed) - selected)
@@ -571,10 +571,13 @@ async def sync_snipeit_maintenances(
     """
     session_factory = ctx["session_factory"]
 
-    async def _reconcile_deleted(service: Any, listed_ids: list[int]) -> None:
+    async def _settle_listing(service: Any, listed: list[ListedRecord]) -> None:
         # Only a listing that ran to the end says which records are gone: one
         # that raised part-way never gets here.
-        await service.reconcile_deleted_maintenances(set(listed_ids), session_factory)
+        await service.reconcile_deleted_maintenances(
+            {record.id for record in listed}, session_factory
+        )
+        await service.remember_record_gear(listed, session_factory)
 
     return await _run_snipeit_fanout(
         ctx,
@@ -584,7 +587,7 @@ async def sync_snipeit_maintenances(
         list_batches=lambda service: service.list_maintenance_batches(),
         batch_task="sync_snipeit_maintenance_batch",
         child_id_prefix="snipeit_maint_batch",
-        after_listing=_reconcile_deleted,
+        after_listing=_settle_listing,
         also_fetch=lambda service, listed: service.unsettled_maintenance_ids(
             listed, session_factory
         ),

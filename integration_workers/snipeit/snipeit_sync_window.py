@@ -154,11 +154,6 @@ class ListingTracker:
         return selected
 
     @property
-    def listed_ids(self) -> list[int]:
-        """The id of every record the listing returned."""
-        return [record.id for record in self.listed]
-
-    @property
     def cursor(self) -> str | None:
         """The newest change seen, formatted the way Snipe-IT writes it."""
         if self._newest is None:
