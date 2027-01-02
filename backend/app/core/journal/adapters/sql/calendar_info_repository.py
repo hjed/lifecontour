@@ -351,7 +351,11 @@ class SqlCalendarInfoRepository(CalendarInfoRepository):
         )
 
     async def _ensure_external_event_link(self, calendar_info: CalendarInfo) -> None:
-        """Ensure the compatibility link row exists for legacy EVENT storage."""
+        """Ensure the compatibility link row exists for legacy EVENT storage.
+
+        Not on a Snipe-IT maintenance calendar, where a link means the journal was
+        imported from a maintenance.
+        """
         await self.conn.execute(
             text(
                 """
@@ -363,14 +367,16 @@ class SqlCalendarInfoRepository(CalendarInfoRepository):
                     sync_capability,
                     sync_status
                 )
-                VALUES (
-                    :journal_id,
-                    :calendar_id,
+                SELECT
+                    CAST(:journal_id AS integer),
+                    id,
                     NULL,
                     NULL,
                     :sync_capability,
                     :sync_status
-                )
+                FROM calendars
+                WHERE id = :calendar_id
+                  AND integration_source IS DISTINCT FROM 'snipeit_maintenance'
                 ON CONFLICT (journal_id, calendar_id)
                 DO NOTHING
                 """

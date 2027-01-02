@@ -23,7 +23,8 @@ class JournalGear:
 class MaintenanceRecord:
     """A record of a journal; ``gear_item_id`` is None when it cannot be told.
 
-    ``named_gear_item_id`` and ``version_hash`` are what its sync row says.
+    ``named_gear_item_id`` and ``version_hash`` are what its sync row says, and
+    ``was_listed`` whether it says this journal listed that item.
     """
 
     external_id: str
@@ -31,6 +32,7 @@ class MaintenanceRecord:
     gear_item_id: str | None
     named_gear_item_id: str | None = None
     version_hash: str | None = None
+    was_listed: bool = False
 
     def already_holds(self, version_hash: str) -> bool:
         """Whether the last sync left nothing to send or to note on its row."""

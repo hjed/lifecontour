@@ -30,6 +30,7 @@ from core_shared.repositories.integration_link_repository import (
 from core_shared.repositories.maintenance_record_repository import (
     RECORD_FOLLOWED_JOURNAL_KEY,
     RECORD_GEAR_ITEM_KEY,
+    RECORD_LISTED_BY_KEY,
     RECORD_PULLED_GEAR_ITEM_KEY,
     MaintenanceRecordRepository,
 )
@@ -799,12 +800,11 @@ async def _journal_exists(session: Any, journal_id: int, *, lock: bool = False) 
 async def _journal_holding_maintenance(
     session: Any, external_id: str, *, user_id: str
 ) -> int | None:
-    """The live journal ``user_id`` has linked to this Snipe-IT maintenance, if any.
+    """The live journal holding this Snipe-IT maintenance for ``user_id``, if any.
 
-    A link is written only for an imported record, and only by the backend once
-    it has created the journal — so this answers "does the app still show this
-    record?" without trusting the sync row, which outlives the journal it was
-    written for.
+    Read from its links and merged aliases, which go with their journal, so this
+    answers "does the app still show this record?" without trusting the sync row,
+    which outlives the journal it was written for.
     """
     result = await session.execute(
         text("""
@@ -813,9 +813,16 @@ async def _journal_holding_maintenance(
             JOIN journals j ON j.id = l.journal_id
             WHERE l.external_event_id = :external_event_id
               AND l.calendar_id = :calendar_id
+            UNION ALL
+            SELECT alias.journal_id
+            FROM journal_merged_aliases alias
+            WHERE alias.user_id = :user_id
+              AND alias.integration_source = 'snipeit_maintenance'
+              AND alias.external_id = :external_event_id
             LIMIT 1
         """),
         {
+            "user_id": user_id,
             "external_event_id": external_id,
             "calendar_id": synthetic_calendar_id(
                 SyntheticCalendar.SNIPEIT_MAINTENANCE, user_id
@@ -940,6 +947,7 @@ async def _insert_push_row(
                         maintenance_merge.base_of(payload)
                     ),
                     RECORD_GEAR_ITEM_KEY: gear_item_id,
+                    RECORD_LISTED_BY_KEY: journal_id,
                     RECORD_FOLLOWED_JOURNAL_KEY: journal_id,
                 }
             ),
@@ -2431,6 +2439,10 @@ class SnipeItSyncService:
                 gear_item_id=_followed_gear_item(held.reference_data, listed),
                 named_gear_item_id=_record_gear_item(held.reference_data),
                 version_hash=held.version_hash,
+                was_listed=parse_reference_data(held.reference_data).get(
+                    RECORD_LISTED_BY_KEY
+                )
+                == journal_id,
             )
             for held in await repository.list_journal_records(
                 journal_id, user_id=self._user_id, calendar_id=self._calendar_id
@@ -2532,7 +2544,13 @@ class SnipeItSyncService:
         The only item a journal lists is taken to be an unnamed record's: whether
         the record is on it, moved or gone, creating another would copy it.
         """
-        if record.gear_item_id in listed:
+        if record.gear_item_id is not None and record.gear_item_id in listed:
+            if record.gear_item_id == record.named_gear_item_id and (
+                not record.was_listed
+            ):
+                await self._note_listed_gear(
+                    record.external_id, record.gear_item_id, journal_id, session_factory
+                )
             return record
         if record.gear_item_id is None and len(listed) == 1:
             return replace(record, gear_item_id=listed[0])
@@ -2545,11 +2563,16 @@ class SnipeItSyncService:
         if remote is None:
             return record
         on_gear = await self._gear_of(remote, session_factory)
-        if on_gear in listed:
-            await self._note_on_record(
-                record.external_id, {RECORD_GEAR_ITEM_KEY: on_gear}, session_factory
+        if on_gear is not None and on_gear in listed:
+            await self._note_listed_gear(
+                record.external_id, on_gear, journal_id, session_factory
             )
-            return replace(record, gear_item_id=on_gear, named_gear_item_id=on_gear)
+            return replace(
+                record,
+                gear_item_id=on_gear,
+                named_gear_item_id=on_gear,
+                was_listed=True,
+            )
         if record.gear_item_id is not None:
             return record
         logger.warning(
@@ -2625,8 +2648,8 @@ class SnipeItSyncService:
                 journal_id=journal_id,
                 external_id=moved[0],
             )
-            await self._note_on_record(
-                moved[0], {RECORD_GEAR_ITEM_KEY: gear_item_id}, session_factory
+            await self._note_listed_gear(
+                moved[0], gear_item_id, journal_id, session_factory
             )
             # The item the record left has none now.
             await self.reconcile_gear_maintenance(journal_id, session_factory)
@@ -3178,6 +3201,9 @@ class SnipeItSyncService:
         ):
             # A merge absorbed it: what differs now stays, and what the journal
             # changes from here on is sent.
+            await self._note_agreed_gear(
+                journal_id, record, remote, recorded, session_factory
+            )
             await self._note_on_record(
                 external_id,
                 {
@@ -3186,9 +3212,6 @@ class SnipeItSyncService:
                     ),
                     maintenance_merge.QUEUED_ENTRIES_KEY: {},
                     RECORD_FOLLOWED_JOURNAL_KEY: journal_id,
-                    **await self._agreed_gear(
-                        record, remote, recorded, session_factory
-                    ),
                 },
                 session_factory,
             )
@@ -3218,13 +3241,15 @@ class SnipeItSyncService:
             settled = maintenance_merge.base_after(
                 base, local=local, after=remote_payload
             )
-            agreed: dict[str, Any] = await self._agreed_gear(
-                record, remote, recorded, session_factory
+            await self._note_agreed_gear(
+                journal_id, record, remote, recorded, session_factory
             )
             if settled != recorded_synced_entries(recorded):
-                agreed[SYNCED_ENTRIES_KEY] = serialise_synced_entries(settled)
-            if agreed:
-                await self._note_on_record(external_id, agreed, session_factory)
+                await self._note_on_record(
+                    external_id,
+                    {SYNCED_ENTRIES_KEY: serialise_synced_entries(settled)},
+                    session_factory,
+                )
             return
 
         try:
@@ -3250,13 +3275,15 @@ class SnipeItSyncService:
             return
         after_payload = _snipeit_record_payload(after)
         on_gear = await self._gear_of(after, session_factory)
+        await self._note_agreed_gear(
+            journal_id, record, after, recorded, session_factory
+        )
         reference: dict[str, Any] = {
             SYNCED_ENTRIES_KEY: serialise_synced_entries(
                 maintenance_merge.base_after(base, local=local, after=after_payload)
             ),
             # This push's version supersedes any event a pull queued.
             maintenance_merge.QUEUED_ENTRIES_KEY: {},
-            **await self._agreed_gear(record, after, recorded, session_factory),
         }
         if record.held_as == "link":
             # Only the linked record is pulled, so only it can be left a field to
@@ -3325,22 +3352,41 @@ class SnipeItSyncService:
                     user_id=self._user_id,
                 )
 
-    async def _agreed_gear(
+    async def _note_listed_gear(
         self,
+        external_id: str,
+        gear_item_id: str,
+        journal_id: int,
+        session_factory: Any,
+    ) -> None:
+        """Note the gear item a record is for, if its journal still lists it."""
+        async with session_factory() as session:
+            async with session.begin():
+                # A merge holds the journal while it drops gear from it.
+                await _journal_exists(session, journal_id, lock=True)
+                await MaintenanceRecordRepository(session).note_listed_gear(
+                    external_id, gear_item_id, journal_id, user_id=self._user_id
+                )
+
+    async def _note_agreed_gear(
+        self,
+        journal_id: int,
         record: MaintenanceRecord,
         remote: SnipeItMaintenance,
         recorded: str | None,
         session_factory: Any,
-    ) -> dict[str, Any]:
-        """The record's gear item for its row, when Snipe-IT shows the record on it
-        and the row does not say so."""
+    ) -> None:
+        """Note the record's gear item when Snipe-IT shows the record on it and its
+        row does not say so."""
         if (
             record.gear_item_id is None
             or _record_gear_item(recorded) == record.gear_item_id
             or await self._gear_of(remote, session_factory) != record.gear_item_id
         ):
-            return {}
-        return {RECORD_GEAR_ITEM_KEY: record.gear_item_id}
+            return
+        await self._note_listed_gear(
+            record.external_id, record.gear_item_id, journal_id, session_factory
+        )
 
     async def _fetch_maintenance_for_push(
         self, journal_id: int, snipeit_maintenance_id: int

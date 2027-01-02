@@ -398,6 +398,38 @@ class TestCalendarInfoRepositoryDelete:
 
         assert result.scalar_one() == 0
 
+    async def test_an_event_on_the_maintenance_calendar_is_not_linked_to_a_maintenance(
+        self,
+        calendar_info_repository: SqlCalendarInfoRepository,
+        async_connection: AsyncConnection,
+        test_journal: Journal,
+        test_calendar: Calendar,
+    ) -> None:
+        """Only an import is: any link there reads as one."""
+        await async_connection.execute(
+            text("""
+                UPDATE calendars SET integration_source = 'snipeit_maintenance'
+                WHERE id = :id
+            """),
+            {"id": test_calendar.id},
+        )
+
+        await calendar_info_repository.save(
+            create_test_calendar_info(
+                journal_id=test_journal.id,  # type: ignore[arg-type]
+                calendar_id=test_calendar.id,
+            )
+        )
+
+        links = await async_connection.scalar(
+            text("""
+                SELECT count(*) FROM journal_external_event_links
+                WHERE journal_id = :journal_id
+            """),
+            {"journal_id": test_journal.id},
+        )
+        assert links == 0
+
     @pytest.mark.parametrize("change", ["event type removed", "calendar changed"])
     async def test_the_link_to_a_snipeit_maintenance_stays(
         self,
