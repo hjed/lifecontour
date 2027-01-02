@@ -25,6 +25,7 @@ from .test_maintenance_record_gear_integration import (
 )
 from .test_maintenance_sync_integration import (
     _MAINTENANCE_CALENDAR_ID,
+    _claim_row,
     _joined_session_factory,
     _listed,
     _maintenance_rows,
@@ -428,6 +429,36 @@ class TestEveryItemGetsARecord:
         ]
         assert await _remembered(async_connection, 9) == gear[52]
 
+    async def test_an_item_removed_while_another_is_posted_gets_none(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        journal_id = await _journal(async_connection, gear[51], gear[52])
+        _queue_create(mock_transport, 8, 9)
+        client = snipeit_sync_service._api_client
+        create = client.create_maintenance
+
+        async def create_as_the_other_is_removed(**kwargs: Any) -> Any:
+            created = await create(**kwargs)
+            await async_connection.execute(
+                text(
+                    "DELETE FROM journal_gear_maintenance_items WHERE gear_item_id = :id"
+                ),
+                {"id": gear[52]},
+            )
+            return created
+
+        with patch.object(
+            client, "create_maintenance", side_effect=create_as_the_other_is_removed
+        ):
+            await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _created_on(mock_transport) == [51]
+        assert await _claim_row(async_connection, journal_id) is None
+
     async def test_an_item_added_to_an_import_is_recorded_as_an_alias(
         self,
         snipeit_sync_service: Any,
@@ -610,6 +641,37 @@ class TestReplacedOrMovedGear:
         assert await _remembered(async_connection, 8) == gear[52]
         assert await _remembered(async_connection, 9) == gear[51]
 
+    async def test_a_record_renamed_as_it_was_moved_is_still_known(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        journal_id = await _journal(async_connection, gear[51])
+        await _seed_pushed(async_connection, journal_id, 8, gear[51])
+        mock_transport.add_response("/maintenances/8", json_data=_listed(8))
+        await _push(snipeit_sync_service, async_connection, journal_id)
+        await async_connection.execute(
+            text("""
+                INSERT INTO journal_gear_maintenance_items
+                    (journal_id, gear_item_id, position)
+                VALUES (:journal_id, :gear_item_id, 1)
+            """),
+            {"journal_id": journal_id, "gear_item_id": gear[52]},
+        )
+        moved = _listed(8, title="Renamed in Snipe-IT", asset_id=52)
+        for _ in range(2):
+            mock_transport.add_response("/maintenances/8", json_data=moved)
+        _queue_maintenance_page(mock_transport, moved)
+        _queue_create(mock_transport, 9)
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _created_on(mock_transport) == [51]
+        assert await _remembered(async_connection, 8) == gear[52]
+        assert await _remembered(async_connection, 9) == gear[51]
+
     async def test_a_removed_items_record_moved_elsewhere_stops_no_create(
         self,
         snipeit_sync_service: Any,
@@ -743,6 +805,29 @@ class TestHeldRecordsAreKeptAndSettled:
         await _seed_pushed(async_connection, journal_id, 9, gear[52])
         await _seed_pushed(async_connection, journal_id, 20, gear[51])
         _queue_gone(mock_transport, 9, 20)
+
+        await snipeit_sync_service.reconcile_deleted_maintenances(
+            {8}, _joined_session_factory(async_connection)
+        )
+
+        assert await _maintenance_rows(async_connection) == [
+            "snipeit_maint:8",
+            "snipeit_maint:9",
+        ]
+
+    async def test_a_record_on_the_item_the_import_moved_off_is_kept(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """The journal followed the import's record to 53, which its row only notes."""
+        journal_id = await _journal(async_connection, gear[53], imported_from=8)
+        await _seed_import_record(async_connection, maintenance_id=8, version_hash="h")
+        await _remember(async_connection, 8, gear[51], pulled=gear[53])
+        await _seed_pushed(async_connection, journal_id, 9, gear[51])
+        _queue_gone(mock_transport, 9)
 
         await snipeit_sync_service.reconcile_deleted_maintenances(
             {8}, _joined_session_factory(async_connection)

@@ -1902,16 +1902,12 @@ class SnipeItSyncService:
 
         Returns whether a row was deleted.
         """
-
-        def named_gear(row: str) -> str:
-            return f"""CASE WHEN {row}.reference_data IS JSON OBJECT
-                THEN CAST({row}.reference_data AS jsonb)
-                     ->> CAST(:gear_item_key AS text) END"""
-
         async with session_factory() as session:
             async with session.begin():
+                if await self._is_held_by_its_journal(session, external_id):
+                    return False
                 result = await session.execute(
-                    text(f"""
+                    text("""
                         DELETE FROM sync_metadata m
                         WHERE m.user_id = :user_id
                           AND m.integration_source = 'snipeit_maintenance'
@@ -1929,35 +1925,11 @@ class SnipeItSyncService:
                                 AND a.integration_source = m.integration_source
                                 AND a.external_id = m.external_id
                           )
-                          AND NOT EXISTS (
-                              SELECT 1
-                              FROM journals j
-                              WHERE j.id = CASE
-                                      WHEN m.internal_uuid ~ '^[0-9]+$'
-                                      THEN CAST(m.internal_uuid AS bigint)
-                                  END
-                                AND NOT EXISTS (
-                                    SELECT 1
-                                    FROM journal_external_event_links l
-                                    LEFT JOIN sync_metadata linked
-                                      ON linked.user_id = m.user_id
-                                     AND linked.integration_source
-                                         = m.integration_source
-                                     AND linked.external_id = l.external_event_id
-                                    WHERE l.journal_id = j.id
-                                      AND l.calendar_id = :calendar_id
-                                      AND COALESCE(
-                                          {named_gear("m")} = {named_gear("linked")},
-                                          {named_gear("m")} IS NULL
-                                      )
-                                )
-                          )
                         RETURNING m.id
                     """),
                     {
                         "user_id": self._user_id,
                         "external_id": external_id,
-                        "gear_item_key": RECORD_GEAR_ITEM_KEY,
                         "calendar_id": synthetic_calendar_id(
                             SyntheticCalendar.SNIPEIT_MAINTENANCE, self._user_id
                         ),
@@ -1970,6 +1942,18 @@ class SnipeItSyncService:
                 external_id=external_id,
             )
         return forgotten
+
+    async def _is_held_by_its_journal(self, session: Any, external_id: str) -> bool:
+        """Whether the live journal a record's row names holds the record."""
+        journal_id = await MaintenanceRecordRepository(session).find_named_journal(
+            external_id, user_id=self._user_id
+        )
+        if journal_id is None:
+            return False
+        return any(
+            record.external_id == external_id
+            for record in await self._read_maintenance_records(session, journal_id)
+        )
 
     async def _sync_single_maintenance(
         self,
@@ -2628,7 +2612,7 @@ class SnipeItSyncService:
             and earlier.asset_id == snipeit_asset_id
         ]
         candidates = await self._maintenance_candidates(
-            snipeit_asset_id, [claim, *earlier_claims]
+            snipeit_asset_id, [claim, *earlier_claims], held
         )
         moved = [
             external_id
@@ -2653,10 +2637,12 @@ class SnipeItSyncService:
             candidates,
             session_factory,
         )
-        if outcome == "journal_gone":
+        if outcome in ("gear_removed", "journal_gone"):
             logger.info(
-                "Journal deleted before its maintenance was posted",
+                "Journal or its gear item removed before its maintenance was posted",
                 journal_id=journal_id,
+                gear_item_id=gear_item_id,
+                outcome=outcome,
             )
             return
         if outcome != "claimed":
@@ -2722,9 +2708,13 @@ class SnipeItSyncService:
                 await self._update_maintenance_record(context, record, session_factory)
 
     async def _maintenance_candidates(
-        self, asset_id: int, claims: Sequence[MaintenanceClaim]
+        self,
+        asset_id: int,
+        claims: Sequence[MaintenanceClaim],
+        held: Collection[str],
     ) -> list[SnipeItMaintenance]:
-        """Page the asset's Snipe-IT maintenances for records any of ``claims`` match.
+        """Page the asset's Snipe-IT maintenances for records any of ``claims``
+        match, or the journal holds already.
 
         Linking is best-effort: when this API key may not read the list, nothing
         is linked and the record is posted as usual.
@@ -2738,7 +2728,8 @@ class SnipeItSyncService:
                 candidates.extend(
                     maintenance
                     for maintenance in response.rows
-                    if any(claim.matches(maintenance) for claim in claims)
+                    if f"snipeit_maint:{maintenance.id}" in held
+                    or any(claim.matches(maintenance) for claim in claims)
                 )
                 if (
                     len(response.rows) < _PAGE_SIZE
@@ -2918,7 +2909,7 @@ class SnipeItSyncService:
         claimant: JournalMaintenanceClaim,
         candidates: Sequence[SnipeItMaintenance],
         session_factory: Any,
-    ) -> Literal["recorded", "linked", "claimed", "journal_gone"]:
+    ) -> Literal["recorded", "linked", "claimed", "gear_removed", "journal_gone"]:
         """Link a free candidate, or else claim the record about to be posted.
 
         Runs under the asset's lock, so journals processed at once see each
@@ -2928,8 +2919,9 @@ class SnipeItSyncService:
             ``"recorded"`` when the journal's record of the item has its sync row,
             ``"linked"`` when a candidate was recorded as its record,
             ``"claimed"`` when the claim is written and the record is to be
-            posted, and ``"journal_gone"`` when the journal was deleted while
-            this push was running, so nothing is to be posted or linked.
+            posted, and ``"gear_removed"`` or ``"journal_gone"`` when the item
+            left the journal, or the journal was deleted, while this push was
+            running, so nothing is to be posted or linked.
 
         Raises:
             SnipeItSyncInProgress: The journal's claim is still in flight.
@@ -2948,6 +2940,10 @@ class SnipeItSyncService:
                         session, journal_id, user_id=self._user_id
                     )
                     return "journal_gone"
+                if gear_item_id not in await MaintenanceRecordRepository(
+                    session
+                ).list_journal_gear(journal_id, user_id=self._user_id):
+                    return "gear_removed"
                 _raise_if_claim_in_flight(
                     journal_id,
                     await _fetch_maintenance_claims(
