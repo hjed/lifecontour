@@ -311,12 +311,12 @@ async def _seed_other_users_import(
         text("""
             WITH entry AS (
                 INSERT INTO journal_gear_maintenance_data
-                    (journal_id, gear_item_id, maintenance_type)
-                VALUES (:journal_id, :gear_item_id, 'routine maintenance')
-                RETURNING journal_id, gear_item_id
+                    (journal_id, maintenance_type)
+                VALUES (:journal_id, 'routine maintenance')
+                RETURNING journal_id
             )
             INSERT INTO journal_gear_maintenance_items (journal_id, gear_item_id)
-            SELECT journal_id, gear_item_id FROM entry
+            SELECT journal_id, :gear_item_id FROM entry
         """),
         {"journal_id": journal_id, "gear_item_id": gear_item_id},
     )

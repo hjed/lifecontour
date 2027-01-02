@@ -4,7 +4,8 @@
   writes no events, and keeps the entry's own column as a mirror;
 - deleting a gear item keeps the entry and its other items;
 - downgrade ``0156 -> 0155`` refills the mirror from the first item and removes
-  entries the old schema cannot hold.
+  entries the old schema cannot hold;
+- upgrade ``0156 -> 0157`` drops the mirror, and its downgrade refills it.
 
 Runs against an isolated throwaway database so the shared session DB is untouched.
 """
@@ -17,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from tests.integration.migration_helpers import columns as _columns
 from tests.integration.migration_helpers import table_exists as _table_exists
 
 _ITEMS = "journal_gear_maintenance_items"
@@ -142,4 +144,43 @@ class TestGearMaintenanceItemsMigration:
 
         assert await _gear(url, "journal_gear_maintenance_data") == [
             (rope_journal, _ROPE)
+        ]
+
+    async def test_the_mirror_goes_and_comes_back_from_the_first_item(
+        self,
+        throwaway_database: URL,
+        run_alembic: Callable[[str, str, str], None],
+    ) -> None:
+        url = throwaway_database.render_as_string(hide_password=False)
+        run_alembic(url, "upgrade", "0155")
+        rope_journal, harness_journal = await _seed(url)
+        run_alembic(url, "upgrade", "0156")
+        # The harness stays first, though the rope's id sorts before it.
+        await _run(
+            url,
+            f"INSERT INTO {_ITEMS} (journal_id, gear_item_id, position) "
+            "VALUES (:journal_id, :gear_item_id, 1)",
+            {"journal_id": harness_journal, "gear_item_id": _ROPE},
+        )
+        await _run(
+            url,
+            f"DELETE FROM {_ITEMS} WHERE journal_id = :journal_id",
+            {"journal_id": rope_journal},
+        )
+
+        run_alembic(url, "upgrade", "0157")
+
+        assert "gear_item_id" not in await _columns(
+            url, "journal_gear_maintenance_data"
+        )
+        assert await _gear(url, _ITEMS) == [
+            (harness_journal, _ROPE),
+            (harness_journal, _HARNESS),
+        ]
+
+        run_alembic(url, "downgrade", "0156")
+
+        assert await _gear(url, "journal_gear_maintenance_data") == [
+            (rope_journal, None),
+            (harness_journal, _HARNESS),
         ]

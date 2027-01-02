@@ -234,7 +234,7 @@ class TestSnipeItMaintenanceImportLink:
         ]
         maintenance = await async_connection.execute(
             text(
-                "SELECT gear_item_id::text FROM journal_gear_maintenance_data"
+                "SELECT gear_item_id::text FROM journal_gear_maintenance_items"
                 " WHERE journal_id = :journal_id"
             ),
             {"journal_id": result["journal_id"]},

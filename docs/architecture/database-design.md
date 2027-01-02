@@ -524,8 +524,9 @@ A `GEAR_MAINTENANCE` entry lists many gear items the same way:
 - `journal_gear_maintenance_items` — one row per item: pk `(journal_id, gear_item_id)`, `position`, timestamps,
   with the same foreign keys as `journal_gear_usage_items`. Deleting a gear item keeps the entry and
   its other items.
-- **Migration** `0156` copied every existing entry's gear item into one item, writing no events. The
-  entry's own `gear_item_id` mirrors its first item until every reader uses the items table.
+- **Migration** `0156` copied every existing entry's gear item into one item, writing no events.
+  The entry kept it as a mirror of its first item while readers moved to the items table, and `0157`
+  dropped it.
 
 #### Gear checkout state — the "checked out" definition (ITER16-003)
 

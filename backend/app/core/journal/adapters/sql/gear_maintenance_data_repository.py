@@ -2,8 +2,7 @@
 
 A journal's GEAR_MAINTENANCE entry is its ``journal_gear_maintenance_data`` row;
 the gear it lists is ``journal_gear_maintenance_items`` rows, in ``position``
-order. The entry's own ``gear_item_id`` mirrors the first item, for a worker not
-yet upgraded to read the items.
+order.
 """
 
 import dataclasses
@@ -99,17 +98,6 @@ class SqlGearMaintenanceDataRepository(GearMaintenanceDataRepository):
         self, journal_id: int, gear_item_ids: tuple[UUID, ...]
     ) -> None:
         """Make an existing entry list exactly ``gear_item_ids``."""
-        first = next(iter(gear_item_ids), None)
-        await self.connection.execute(
-            text(
-                """
-                UPDATE journal_gear_maintenance_data
-                SET gear_item_id = :gear_item_id
-                WHERE journal_id = :journal_id
-                """
-            ),
-            {"journal_id": journal_id, "gear_item_id": first and str(first)},
-        )
         await self._save_items(journal_id, gear_item_ids)
 
     async def save(self, data: GearMaintenanceData) -> GearMaintenanceData:
@@ -122,12 +110,11 @@ class SqlGearMaintenanceDataRepository(GearMaintenanceDataRepository):
         query = text(
             """
             INSERT INTO journal_gear_maintenance_data (
-                journal_id, gear_item_id, maintenance_type, activity_types, retirement_reason, created_at, updated_at
+                journal_id, maintenance_type, activity_types, retirement_reason, created_at, updated_at
             ) VALUES (
-                :journal_id, :gear_item_id, :maintenance_type, CAST(:activity_types AS jsonb), :retirement_reason, COALESCE(:created_at, now()), COALESCE(:updated_at, now())
+                :journal_id, :maintenance_type, CAST(:activity_types AS jsonb), :retirement_reason, COALESCE(:created_at, now()), COALESCE(:updated_at, now())
             )
             ON CONFLICT (journal_id) DO UPDATE SET
-                gear_item_id = EXCLUDED.gear_item_id,
                 maintenance_type = EXCLUDED.maintenance_type,
                 activity_types = EXCLUDED.activity_types,
                 retirement_reason = EXCLUDED.retirement_reason,
@@ -140,7 +127,6 @@ class SqlGearMaintenanceDataRepository(GearMaintenanceDataRepository):
             query,
             {
                 "journal_id": data.journal_id,
-                "gear_item_id": str(data.gear_item_id) if data.gear_item_id else None,
                 "maintenance_type": data.maintenance_type,
                 "activity_types": activity_types_json,
                 "retirement_reason": data.retirement_reason,
