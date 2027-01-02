@@ -177,6 +177,7 @@ def _stub_service(
     service = MagicMock()
     setattr(service, kind.list_method, _list)
     service.reconcile_deleted_maintenances = AsyncMock(return_value=0)
+    service.remember_record_gear = AsyncMock()
     service.unsettled_maintenance_ids = AsyncMock(return_value=set())
     sync = (
         AsyncMock(side_effect=sync_result)
@@ -452,6 +453,8 @@ async def test_maintenance_orchestrator_reconciles_deletions_before_dispatch(
     )
 
     service.reconcile_deleted_maintenances.assert_awaited_once()
+    [remembered] = service.remember_record_gear.await_args_list
+    assert [record.id for record in remembered.args[0]] == [10, 20, 30]
     assert len(redis.jobs) == 2
 
 

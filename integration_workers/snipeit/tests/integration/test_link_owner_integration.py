@@ -22,7 +22,8 @@ from snipeit_sync_service import (
     IMPORT_LINK_GRACE_SECONDS,
     GearUsagePair,
     _delete_maintenance_claim,
-    _fetch_maintenance_claim,
+    _delete_maintenance_claims,
+    _fetch_maintenance_claims,
 )
 from snipeit_sync_window import ListedRecord
 
@@ -105,7 +106,7 @@ class TestMaintenanceClaimsAreTheOwners:
         await _seed_row(
             async_connection,
             source="snipeit_maintenance_claim",
-            external_id=str(JOURNAL_ID),
+            external_id=f"{JOURNAL_ID}:51",
             sync_status="pending",
         )
         before = await _rows(async_connection)
@@ -114,12 +115,13 @@ class TestMaintenanceClaimsAreTheOwners:
         # uncommitted session would be rolled back and prove nothing.
         async with _session_factory(async_connection) as session:
             async with session.begin():
-                claim = await _fetch_maintenance_claim(
+                claims = await _fetch_maintenance_claims(
                     session, JOURNAL_ID, user_id=OWNER
                 )
-                await _delete_maintenance_claim(session, JOURNAL_ID, user_id=OWNER)
+                await _delete_maintenance_claim(session, JOURNAL_ID, 51, user_id=OWNER)
+                await _delete_maintenance_claims(session, JOURNAL_ID, user_id=OWNER)
 
-        assert claim is None
+        assert claims == []
         assert await _rows(async_connection) == before
 
     async def test_failing_a_claim_leaves_another_users_alone(
@@ -128,13 +130,13 @@ class TestMaintenanceClaimsAreTheOwners:
         await _seed_row(
             async_connection,
             source="snipeit_maintenance_claim",
-            external_id=str(JOURNAL_ID),
+            external_id=f"{JOURNAL_ID}:51",
             sync_status="pending",
         )
         before = await _rows(async_connection)
 
         await snipeit_sync_service._fail_maintenance_claim(
-            JOURNAL_ID, _factory(async_connection), "boom"
+            JOURNAL_ID, 51, _factory(async_connection), "boom"
         )
 
         assert await _rows(async_connection) == before
@@ -307,9 +309,14 @@ async def _seed_other_users_import(
     journal_id = int(journal.scalar_one())
     await async_connection.execute(
         text("""
-            INSERT INTO journal_gear_maintenance_data
-                (journal_id, gear_item_id, maintenance_type)
-            VALUES (:journal_id, :gear_item_id, 'routine maintenance')
+            WITH entry AS (
+                INSERT INTO journal_gear_maintenance_data
+                    (journal_id, gear_item_id, maintenance_type)
+                VALUES (:journal_id, :gear_item_id, 'routine maintenance')
+                RETURNING journal_id, gear_item_id
+            )
+            INSERT INTO journal_gear_maintenance_items (journal_id, gear_item_id)
+            SELECT journal_id, gear_item_id FROM entry
         """),
         {"journal_id": journal_id, "gear_item_id": gear_item_id},
     )

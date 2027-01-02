@@ -385,9 +385,14 @@ class TestOutboundMaintenanceSyncIntegration:
         # Insert journal_gear_maintenance_data
         await async_connection.execute(
             text("""
-                INSERT INTO journal_gear_maintenance_data
-                    (journal_id, gear_item_id, maintenance_type)
-                VALUES (:journal_id, :gear_item_id, 'routine inspection')
+                WITH entry AS (
+                    INSERT INTO journal_gear_maintenance_data
+                        (journal_id, gear_item_id, maintenance_type)
+                    VALUES (:journal_id, :gear_item_id, 'routine inspection')
+                    RETURNING journal_id, gear_item_id
+                )
+                INSERT INTO journal_gear_maintenance_items (journal_id, gear_item_id)
+                SELECT journal_id, gear_item_id FROM entry
             """),
             {"journal_id": journal_id, "gear_item_id": gear_item_id},
         )
@@ -511,9 +516,14 @@ class TestOutboundMaintenanceSyncIntegration:
         # Journal gear maintenance data
         await async_connection.execute(
             text("""
-                INSERT INTO journal_gear_maintenance_data
-                    (journal_id, gear_item_id, maintenance_type)
-                VALUES (:journal_id, :gear_item_id, 'repairing gear')
+                WITH entry AS (
+                    INSERT INTO journal_gear_maintenance_data
+                        (journal_id, gear_item_id, maintenance_type)
+                    VALUES (:journal_id, :gear_item_id, 'repairing gear')
+                    RETURNING journal_id, gear_item_id
+                )
+                INSERT INTO journal_gear_maintenance_items (journal_id, gear_item_id)
+                SELECT journal_id, gear_item_id FROM entry
             """),
             {"journal_id": journal_id, "gear_item_id": gear_item_id},
         )
@@ -673,10 +683,15 @@ async def _seed_maintenance_journal(
     journal_id = int(result.scalar_one())
     await async_connection.execute(
         text("""
-            INSERT INTO journal_gear_maintenance_data
-                (journal_id, gear_item_id, maintenance_type, retirement_reason)
-            VALUES (:journal_id, :gear_item_id, :maintenance_type,
-                    :retirement_reason)
+            WITH entry AS (
+                INSERT INTO journal_gear_maintenance_data
+                    (journal_id, gear_item_id, maintenance_type, retirement_reason)
+                VALUES (:journal_id, :gear_item_id, :maintenance_type,
+                        :retirement_reason)
+                RETURNING journal_id, gear_item_id
+            )
+            INSERT INTO journal_gear_maintenance_items (journal_id, gear_item_id)
+            SELECT journal_id, gear_item_id FROM entry
         """),
         {
             "journal_id": journal_id,
@@ -1182,7 +1197,10 @@ async def _seed_claim(
     status: str,
     age_seconds: int = 0,
 ) -> None:
-    """A claim an earlier push of ``journal_id`` left, last touched ``age_seconds`` ago."""
+    """A claim an earlier push of ``journal_id`` left, last touched ``age_seconds`` ago.
+
+    Keyed by the journal alone, as claims were before a journal listed many items.
+    """
     await async_connection.execute(
         text("""
             INSERT INTO sync_metadata
@@ -1210,7 +1228,7 @@ async def _claim_row(async_connection: AsyncConnection, journal_id: int) -> Any:
             SELECT user_id, sync_status, reference_data
             FROM sync_metadata
             WHERE integration_source = 'snipeit_maintenance_claim'
-              AND external_id = :journal_id
+              AND internal_uuid = :journal_id
         """),
         {"journal_id": str(journal_id)},
     )
@@ -1828,9 +1846,14 @@ class TestInboundSyncHonoursMaintenanceClaims:
         other_journal_id = int(other_users_journal.scalar_one())
         await async_connection.execute(
             text("""
-                INSERT INTO journal_gear_maintenance_data
-                    (journal_id, gear_item_id, maintenance_type)
-                VALUES (:journal_id, :gear_item_id, 'routine maintenance')
+                WITH entry AS (
+                    INSERT INTO journal_gear_maintenance_data
+                        (journal_id, gear_item_id, maintenance_type)
+                    VALUES (:journal_id, :gear_item_id, 'routine maintenance')
+                    RETURNING journal_id, gear_item_id
+                )
+                INSERT INTO journal_gear_maintenance_items (journal_id, gear_item_id)
+                SELECT journal_id, gear_item_id FROM entry
             """),
             {"journal_id": other_journal_id, "gear_item_id": gear_item_id},
         )
