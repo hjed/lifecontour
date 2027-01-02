@@ -121,6 +121,24 @@ class MaintenanceRecordRepository:
         )
         return external_id
 
+    async def find_named_journal(self, external_id: str, *, user_id: str) -> int | None:
+        """The live journal a record's sync row names, if any."""
+        journal_id: int | None = await self._conn.scalar(
+            text("""
+                SELECT j.id
+                FROM sync_metadata m
+                JOIN journals j
+                  ON j.user_id = m.user_id
+                 AND j.id = CASE WHEN m.internal_uuid ~ '^[0-9]+$'
+                                 THEN CAST(m.internal_uuid AS bigint) END
+                WHERE m.user_id = :user_id
+                  AND m.integration_source = 'snipeit_maintenance'
+                  AND m.external_id = :external_id
+            """),
+            {"user_id": user_id, "external_id": external_id},
+        )
+        return journal_id
+
     async def list_journal_records(
         self, journal_id: int, *, user_id: str, calendar_id: str
     ) -> list[HeldRecord]:
