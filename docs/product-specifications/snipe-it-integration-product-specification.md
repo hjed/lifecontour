@@ -63,15 +63,18 @@ Snipe-IT allows logging maintenance on assets. These map to the `GEAR_MAINTENANC
 
 ### Sync Rules
 
-- **Mapping**: One Snipe-IT maintenance record equals one `GEAR_MAINTENANCE` journal entry.
+- **Mapping**: A `GEAR_MAINTENANCE` journal has one Snipe-IT maintenance record for each gear item it lists. Each maintenance record entered in Snipe-IT is imported as its own journal.
 - **Two-Way Sync**:
   - Creating a maintenance record in Snipe-IT creates a journal.
-  - Creating a `GEAR_MAINTENANCE` journal in the personal management system creates a maintenance record in Snipe-IT, on the asset of the first gear item it lists.
-  - Edits to a journal are pushed to every record it holds, field by field. An edit to a journal that holds none creates one.
+  - Creating a `GEAR_MAINTENANCE` journal in the personal management system creates a maintenance record in Snipe-IT on the asset of each gear item it lists. An item not synced with Snipe-IT gets none, and holds back none of the others.
+  - Edits to a journal are pushed to every record it holds, field by field. An edit also creates the record of any listed item without one, such as an item just added.
   - Merging an imported journal into another does not rewrite the absorbed journal's record. From then on it is sent the fields edited on the merged journal. A record the absorbed journal created is deleted with that journal.
   - A record Snipe-IT rejects holds back none of the journal's others; the push is retried for it.
+  - Removing a gear item from a journal leaves its record in Snipe-IT.
   - Removing the Event type from an imported journal, or moving it to another calendar, keeps its link to the record. A later import does not bring the type back, nor change the event on the other calendar.
-  - Edits to a journal imported from Snipe-IT are pushed to the record it was imported from (`snipeit_maint:{id}` on its external event link), even when an earlier echo left a copy of that record in Snipe-IT.
+  - A record whose gear item is not known is looked up in Snipe-IT. When it is on gear the journal does not list, or is gone from Snipe-IT while the journal lists several items, no record is created for that journal: the record could be any item's.
+  - A record moved in Snipe-IT to the asset of another item the journal lists becomes that item's, and the item it left gets a record of its own.
+  - Edits to a journal imported from Snipe-IT are pushed to the record it was imported from (`snipeit_maint:{id}` on its external event link), even when an earlier echo left a copy of that record in Snipe-IT. The records of its other items are held as merged aliases (`journal_merged_aliases`), never as push rows: a push row on an imported journal reads as an echo.
 - **Maintenance Types**: Every Snipe-IT maintenance kind has its own `GEAR_MAINTENANCE` type, so a record's kind survives import and push unchanged. Snipe-IT (up to 8.4) stores the kind as the free-text `asset_maintenance_type`.
 
   | Snipe-IT | Journal `maintenance_type` |
@@ -101,8 +104,8 @@ Snipe-IT allows logging maintenance on assets. These map to the `GEAR_MAINTENANC
   - **Only the latest event for a record is applied.** Each event carries the hash the worker recorded on the record's sync row when it sent it, and the backend applies it only while the row still records that hash; an event a newer one has replaced is skipped. Events for a record can arrive out of order — one delivered and not acknowledged before the backend's consumer stopped is redelivered after newer ones — and applying it late would put the record's older state over the journal with no later sync to correct it. An event for a record whose row has since gone, because the record was deleted, is skipped for the same reason.
 - **Records deleted in Snipe-IT**: A full maintenance sync forgets the records Snipe-IT no longer has, so their sync rows do not outlive them.
   - Only a listing that ran to the end is used, and each record it did not return is looked up before it is forgotten: an offset-paged listing can skip a record created or deleted while it ran. Nothing is written to Snipe-IT.
-  - A gone record's sync row is deleted. This removes the rows of records deleted by hand, including the echoes created before imports stopped being pushed back, and the duplicates left by the June 2026 push retries.
-  - The push row of a live journal a user wrote is kept. It is what makes that journal's next edit update its record (which reports the record missing) rather than post a new record and bring back what was deleted. An imported journal keeps its link for the same reason.
+  - A gone record's sync row is deleted unless a live journal holds the record. This removes the rows of records deleted by hand, including the echoes created before imports stopped being pushed back, and the duplicates left by the June 2026 push retries.
+  - The row of a record a live journal holds (by its link, an alias, or as one it pushed) is kept. It is what makes that journal's next edit update its record (which reports the record missing) rather than post a new record and bring back what was deleted.
   - A row another user's live journal holds is left to that user's sync, which asks their own Snipe-IT. A row no journal holds would be imported as a new journal by any user's sync, so forgetting it changes nothing for anyone.
 - **Local-Only Fields**: Snipe-IT has no activity types or retirement reason, so a re-import leaves a journal's `activity_types` and `retirement_reason` untouched.
 - **Deduplication**: Uses the `SyncMetadata` table to map the internal journal ID to the external Snipe-IT maintenance ID.
@@ -113,7 +116,7 @@ Snipe-IT allows logging maintenance on assets. These map to the `GEAR_MAINTENANC
   - A linked record keeps what its creator sent: a failed attempt's values from before an edit, or a hand-entered record's own. When those differ from the journal's, the journal's values are sent to the record. An edit made while the journal had no sync row was never sent, so this is the only way it reaches Snipe-IT. The push row records the hash of what the record holds, and a redelivered push compares it again, so a failed update is retried with the event.
   - A record is held when a sync row names it: another journal's record, or an import, which belongs to its imported journal. It is also held when it matches a claim of another of the user's journals, since that journal's failed attempt may have created it.
   - The search reads the first 500 records per asset. When the maintenance list cannot be read (403/404), the record is posted without linking.
-  - The inbound maintenance sync checks claims before importing a record it has no sync row for. A record that exactly one of the user's journals' claims matches is linked to that journal instead of imported. This covers a record whose response was lost, and one fetched before its push recorded it. A record that several claims match is left unimported, and a later sync looks again once those pushes resolve. A claim whose journal already has its record is spent and ignored, so it can never link a second record to that journal. A claim made for an asset whose gear the journal no longer lists is ignored as well, as the push ignores it.
+  - The inbound maintenance sync checks claims before importing a record it has no sync row for. A record that exactly one of the user's journals' claims matches is linked to that journal instead of imported. This covers a record whose response was lost, and one fetched before its push recorded it. A record that several claims match is left unimported, and a later sync looks again once those pushes resolve. A claim whose journal already has its record of that gear item is spent and ignored, so it can never link a second one. A claim made for an asset whose gear the journal no longer lists is ignored as well, as the push ignores it.
   - Known gaps:
     - A push whose search missed a matching record (beyond the first 500) can still create a second record. This is logged as a warning, and that record imports as a separate journal.
     - A journal deleted while its push was failing has its claim removed, but whether that push's lost POST created a record is unknowable, so a record it did create imports as a new journal.
@@ -121,7 +124,7 @@ Snipe-IT allows logging maintenance on assets. These map to the `GEAR_MAINTENANC
     - A journal deleted in the moment between its record being posted and being recorded has that record deleted, but nothing retries that delete if it fails. The record then imports as a new journal, as a record left by any other lost attempt does.
     - A full sync that imports a record in the moments before its journal's deletion is handled can win the race: the new journal's link arrives first, so the deletion leaves the record in Snipe-IT with that journal holding it, and the deleted journal comes back as a new one. That is visible rather than a silent loss. The opposite order is safe — once the deletion has removed the record's row, the create that sync sent is skipped, so it cannot bring back a journal for a record that is gone.
 - **Loop Prevention**: A record must never travel back to the system it came from.
-  - A journal imported from Snipe-IT (linked to the user's own synthetic Snipe-IT maintenance calendar) is never created in Snipe-IT again.
+  - A journal imported from Snipe-IT (linked to the user's own synthetic Snipe-IT maintenance calendar) never has the record it was imported from created in Snipe-IT again.
   - A journal update the inbound sync applied (`changed_by` is `snipeit_maintenance`) is not pushed; only a user's edit is.
   - A push of the record's own state changes nothing when it is next imported, so no journal update follows it.
   - A Snipe-IT record created from a journal is skipped by the inbound sync rather than imported as a second journal.

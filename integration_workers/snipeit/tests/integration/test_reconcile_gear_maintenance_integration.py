@@ -1,5 +1,6 @@
-"""A maintenance journal keeps every Snipe-IT record it holds up to date."""
+"""A maintenance journal keeps one Snipe-IT record per gear item up to date."""
 
+import json
 from typing import Any
 from unittest.mock import patch
 
@@ -7,6 +8,7 @@ import pytest
 import pytest_asyncio
 from core_shared.repositories.merged_alias_repository import (
     ExternalRecord,
+    MergedAlias,
     MergedAliasRepository,
 )
 from sqlalchemy import text
@@ -14,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from snipeit_api_client import SnipeItAPIError
 from snipeit_rate_limiter import SnipeItRateLimitError
+from snipeit_sync_window import ListedRecord
 
 from .test_maintenance_record_gear_integration import (
     _journal,
@@ -21,10 +24,14 @@ from .test_maintenance_record_gear_integration import (
     _remembered,
 )
 from .test_maintenance_sync_integration import (
+    _MAINTENANCE_CALENDAR_ID,
     _joined_session_factory,
     _listed,
+    _maintenance_rows,
     _patch_bodies,
+    _push_rows,
     _queue_gone,
+    _queue_maintenance_page,
     _queue_maintenance_push,
     _seed_import_record,
     _seed_push_record,
@@ -98,6 +105,28 @@ def _queue_title_change(
         before=_listed(maintenance_id, title="Before", asset_id=asset_id),
         after=_listed(maintenance_id, asset_id=asset_id),
     )
+
+
+def _queue_create(mock_transport: Any, *maintenance_ids: int) -> None:
+    """Each create searches the asset's records, finds none, and posts."""
+    for maintenance_id in maintenance_ids:
+        _queue_maintenance_page(mock_transport)
+        mock_transport.add_response(
+            "/maintenances", json_data=_write_response(maintenance_id), method="POST"
+        )
+
+
+def _created_on(mock_transport: Any) -> list[int]:
+    """The asset of each record posted."""
+    return [
+        json.loads(request.content)["asset_id"]
+        for request in mock_transport.requests
+        if request.method == "POST"
+    ]
+
+
+async def _aliases(connection: AsyncConnection, journal_id: int) -> list[MergedAlias]:
+    return await MergedAliasRepository(connection).aliases_for_journal(journal_id)
 
 
 @pytest.mark.asyncio
@@ -244,9 +273,8 @@ class TestEveryRecordIsUpdated:
         gear: dict[int, str],
     ) -> None:
         """The event is still retried for the one rejected."""
-        journal_id = await _journal(async_connection, gear[51], gear[52])
+        journal_id = await _journal(async_connection, gear[51], gear[52], gear[53])
         await _seed_pushed(async_connection, journal_id, 8, gear[51])
-        await _seed_pushed(async_connection, journal_id, 9, gear[52])
         rejected = {"status": "error", "messages": "The asset id is invalid."}
         mock_transport.add_response(
             "/maintenances/8", json_data=_listed(8, title="Before"), method="GET"
@@ -254,15 +282,18 @@ class TestEveryRecordIsUpdated:
         mock_transport.add_response(
             "/maintenances/8", json_data=rejected, method="PATCH"
         )
-        _queue_title_change(mock_transport, 9, 52)
+        _queue_maintenance_page(mock_transport)
+        mock_transport.add_response("/maintenances", json_data=rejected, method="POST")
+        _queue_create(mock_transport, 10)
 
         with pytest.raises(SnipeItAPIError):
             await _push(snipeit_sync_service, async_connection, journal_id)
 
-        assert _snipeit_writes(mock_transport) == [
-            "PATCH /api/v1/maintenances/8",
-            "PATCH /api/v1/maintenances/9",
-        ]
+        assert _created_on(mock_transport) == [52, 53]
+        assert set(await _push_rows(async_connection, journal_id)) == {
+            "snipeit_maint:8",
+            "snipeit_maint:10",
+        }
 
     async def test_a_record_snipeit_fails_on_holds_back_no_other(
         self,
@@ -310,7 +341,6 @@ class TestEveryRecordIsUpdated:
     ) -> None:
         journal_id = await _journal(async_connection, gear[51], gear[52])
         await _seed_pushed(async_connection, journal_id, 8, gear[51])
-        await _seed_pushed(async_connection, journal_id, 9, gear[52])
         mock_transport.add_response(
             "/maintenances/8", json_data=_listed(8, title="Before"), method="GET"
         )
@@ -318,14 +348,11 @@ class TestEveryRecordIsUpdated:
             "/maintenances/8", json_data=_write_response(8), method="PATCH"
         )
         _queue_gone(mock_transport, 8)
-        _queue_title_change(mock_transport, 9, 52)
+        _queue_create(mock_transport, 9)
 
         await _push(snipeit_sync_service, async_connection, journal_id)
 
-        assert _snipeit_writes(mock_transport) == [
-            "PATCH /api/v1/maintenances/8",
-            "PATCH /api/v1/maintenances/9",
-        ]
+        assert _created_on(mock_transport) == [52]
 
     async def test_a_retry_after_a_rate_limit_continues_where_it_stopped(
         self,
@@ -374,8 +401,151 @@ class TestEveryRecordIsUpdated:
 
 
 @pytest.mark.asyncio
+class TestEveryItemGetsARecord:
+    async def test_a_new_journal_creates_one_on_each_linked_asset(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """The first item being only in this app holds back none of the others."""
+        unlinked = await async_connection.scalar(
+            text("""
+                INSERT INTO gear_items (name, user_id) VALUES ('Tent', 'user-123')
+                RETURNING CAST(id AS text)
+            """)
+        )
+        journal_id = await _journal(async_connection, unlinked, gear[51], gear[52])
+        _queue_create(mock_transport, 8, 9)
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _created_on(mock_transport) == [51, 52]
+        assert await _push_rows(async_connection, journal_id) == [
+            "snipeit_maint:8",
+            "snipeit_maint:9",
+        ]
+        assert await _remembered(async_connection, 9) == gear[52]
+
+    async def test_an_item_added_to_an_import_is_recorded_as_an_alias(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """A push row on an imported journal would read as a stray copy."""
+        journal_id = await _journal(
+            async_connection, gear[51], gear[52], imported_from=8
+        )
+        await _seed_import_record(async_connection, maintenance_id=8, version_hash="h")
+        await _remember(async_connection, 8, gear[51])
+        mock_transport.add_response("/maintenances/8", json_data=_listed(8))
+        _queue_create(mock_transport, 9)
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _created_on(mock_transport) == [52]
+        assert await _push_rows(async_connection, journal_id) == []
+        [alias] = await _aliases(async_connection, journal_id)
+        assert alias.external_id == "snipeit_maint:9"
+        assert str(alias.calendar_id) == _MAINTENANCE_CALENDAR_ID
+        assert await _remembered(async_connection, 9) == gear[52]
+
+    async def test_a_stray_copy_counts_as_no_items_record(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        journal_id = await _journal(
+            async_connection, gear[51], gear[52], imported_from=8
+        )
+        await _seed_import_record(async_connection, maintenance_id=8, version_hash="h")
+        await _remember(async_connection, 8, gear[51])
+        await _seed_pushed(async_connection, journal_id, 20, gear[51])
+        mock_transport.add_response("/maintenances/8", json_data=_listed(8))
+        _queue_create(mock_transport, 9)
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _snipeit_writes(mock_transport) == ["POST /api/v1/maintenances"]
+        assert _created_on(mock_transport) == [52]
+
+
+@pytest.mark.asyncio
 class TestRecordsOfUnknownGear:
     """Rows from before a journal could list several items do not name theirs."""
+
+    async def test_the_asset_snipeit_shows_says_which_item_it_is_for(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        journal_id = await _journal(async_connection, gear[51], gear[52])
+        await _seed_push_record(
+            async_connection, journal_id=journal_id, maintenance_id=8
+        )
+        for _ in range(2):
+            mock_transport.add_response(
+                "/maintenances/8", json_data=_listed(8, asset_id=52)
+            )
+        _queue_create(mock_transport, 9)
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _created_on(mock_transport) == [51]
+        assert await _remembered(async_connection, 8) == gear[52]
+
+    async def test_the_item_is_known_even_when_the_update_is_refused(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        journal_id = await _journal(async_connection, gear[51], gear[52])
+        await _seed_push_record(
+            async_connection, journal_id=journal_id, maintenance_id=8
+        )
+        for _ in range(2):
+            mock_transport.add_response(
+                "/maintenances/8",
+                json_data=_listed(8, title="Before", asset_id=52),
+                method="GET",
+            )
+        mock_transport.add_response("/maintenances/8", status_code=403, method="PATCH")
+        _queue_create(mock_transport, 9)
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _created_on(mock_transport) == [51]
+
+    async def test_a_record_on_other_gear_stops_creates(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """It was for one of these items, so creating both would copy one."""
+        journal_id = await _journal(async_connection, gear[51], gear[52])
+        await _seed_push_record(
+            async_connection, journal_id=journal_id, maintenance_id=8
+        )
+        for _ in range(2):
+            mock_transport.add_response(
+                "/maintenances/8", json_data=_listed(8, asset_id=53)
+            )
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _snipeit_writes(mock_transport) == []
+        assert await _remembered(async_connection, 8) is None
 
     @pytest.mark.parametrize("assets", [(51,), (51, 52)], ids=["one", "several"])
     async def test_a_record_snipeit_no_longer_has_is_not_replaced(
@@ -399,6 +569,66 @@ class TestRecordsOfUnknownGear:
 
 @pytest.mark.asyncio
 class TestReplacedOrMovedGear:
+    async def test_a_replaced_item_gets_a_record_and_the_old_one_stays(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        journal_id = await _journal(async_connection, gear[52])
+        await _seed_pushed(async_connection, journal_id, 8, gear[51])
+        for _ in range(2):
+            mock_transport.add_response("/maintenances/8", json_data=_listed(8))
+        _queue_create(mock_transport, 9)
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _snipeit_writes(mock_transport) == ["POST /api/v1/maintenances"]
+        assert await _remembered(async_connection, 8) == gear[51]
+        assert await _remembered(async_connection, 9) == gear[52]
+
+    async def test_a_record_moved_onto_an_item_just_added_gives_the_one_it_left_its_own(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """A record the journal created is never pulled, so its move goes unseen."""
+        journal_id = await _journal(async_connection, gear[51], gear[52])
+        await _seed_pushed(async_connection, journal_id, 8, gear[51])
+        moved = _listed(8, asset_id=52)
+        for _ in range(2):
+            mock_transport.add_response("/maintenances/8", json_data=moved)
+        _queue_maintenance_page(mock_transport, moved)
+        _queue_create(mock_transport, 9)
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _created_on(mock_transport) == [51]
+        assert await _remembered(async_connection, 8) == gear[52]
+        assert await _remembered(async_connection, 9) == gear[51]
+
+    async def test_a_removed_items_record_moved_elsewhere_stops_no_create(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        journal_id = await _journal(async_connection, gear[52])
+        await _seed_pushed(async_connection, journal_id, 8, gear[51])
+        for _ in range(2):
+            mock_transport.add_response(
+                "/maintenances/8", json_data=_listed(8, asset_id=53)
+            )
+        _queue_create(mock_transport, 9)
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _created_on(mock_transport) == [52]
+
     async def test_a_record_that_moved_with_its_journal_is_not_copied(
         self,
         snipeit_sync_service: Any,
@@ -468,3 +698,76 @@ class TestNothingToPush:
         await _push(snipeit_sync_service, async_connection, journal_id)
 
         assert mock_transport.requests == []
+
+
+@pytest.mark.asyncio
+class TestHeldRecordsAreKeptAndSettled:
+    async def test_rows_of_deleted_records_a_journal_holds_are_kept(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """They are what stops the journal's next edit creating the records again."""
+        journal_id = await _journal(
+            async_connection, gear[51], gear[52], imported_from=8
+        )
+        await _seed_import_record(async_connection, maintenance_id=8, version_hash="h")
+        await _seed_alias(async_connection, journal_id, 9, gear[52])
+        _queue_gone(mock_transport, 8, 9)
+
+        deleted = await snipeit_sync_service.reconcile_deleted_maintenances(
+            set(), _joined_session_factory(async_connection)
+        )
+
+        assert deleted == 0
+        assert await _maintenance_rows(async_connection) == [
+            "snipeit_maint:8",
+            "snipeit_maint:9",
+        ]
+
+    async def test_the_row_of_a_record_created_before_an_import_was_merged_in_is_kept(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """A stray copy of the import is on the import's own item, and is not."""
+        journal_id = await _journal(
+            async_connection, gear[52], gear[51], imported_from=8
+        )
+        await _seed_import_record(async_connection, maintenance_id=8, version_hash="h")
+        await _remember(async_connection, 8, gear[51])
+        await _seed_pushed(async_connection, journal_id, 9, gear[52])
+        await _seed_pushed(async_connection, journal_id, 20, gear[51])
+        _queue_gone(mock_transport, 9, 20)
+
+        await snipeit_sync_service.reconcile_deleted_maintenances(
+            {8}, _joined_session_factory(async_connection)
+        )
+
+        assert await _maintenance_rows(async_connection) == [
+            "snipeit_maint:8",
+            "snipeit_maint:9",
+        ]
+
+    async def test_grouped_records_are_not_fetched_every_sync(
+        self,
+        snipeit_sync_service: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """Neither an alias nor a link whose item the user removed has news."""
+        journal_id = await _journal(async_connection, gear[52], imported_from=8)
+        await _seed_import_record(async_connection, maintenance_id=8, version_hash="h")
+        await _remember(async_connection, 8, gear[51])
+        await _seed_alias(async_connection, journal_id, 9, gear[52])
+
+        unsettled = await snipeit_sync_service.unsettled_maintenance_ids(
+            [ListedRecord(8, None, asset_id=51), ListedRecord(9, None, asset_id=52)],
+            _joined_session_factory(async_connection),
+        )
+
+        assert unsettled == set()

@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.core.journal.adapters.sql.journal_repository import SqlJournalRepository
 from app.core.journal.services.journal_service import JournalService
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
+from tests.integration.statement_recorder import recorded_statements
 from tests.journal_service_factory import build_journal_service
 
 
@@ -335,6 +336,28 @@ class TestJournalServiceIntegration:
         # Assert - Journal should not exist
         deleted_journal = await journal_service.get_journal(journal_id)
         assert deleted_journal is None
+
+    @pytest.mark.asyncio
+    async def test_delete_locks_the_journal_before_reading_its_external_records(
+        self,
+        journal_service: JournalService,
+        clean_database: AsyncConnection,
+    ) -> None:
+        created = await journal_service.create_journal(
+            create_test_journal(), clean_database
+        )
+        assert created.id is not None
+
+        with recorded_statements(clean_database) as statements:
+            await journal_service.delete_journal(created.id, clean_database)
+
+        locked = next(
+            i for i, sql in enumerate(statements) if "FOR NO KEY UPDATE" in sql
+        )
+        read = next(
+            i for i, sql in enumerate(statements) if "journal_merged_aliases" in sql
+        )
+        assert locked < read
 
     @pytest.mark.asyncio
     async def test_delete_journal_not_found(

@@ -121,7 +121,7 @@ class TestClaimsPerAsset:
         gear: dict[int, str],
     ) -> None:
         """The failed attempt on asset 51 may have created that asset's record."""
-        journal_id = await _journal(async_connection, gear[52], gear[51])
+        journal_id = await _journal(async_connection, gear[52])
         await _seed_claim(async_connection, journal_id=journal_id, status="failed")
         _queue_maintenance_page(mock_transport)
         mock_transport.add_response(
@@ -157,16 +157,19 @@ class TestClaimsPerAsset:
 
         assert _snipeit_writes(mock_transport) == []
 
-    async def test_a_claim_on_an_item_that_is_not_pushed_links_nothing(
+    async def test_a_claim_links_beside_another_items_record(
         self,
         snipeit_sync_service: Any,
         mock_transport: Any,
         async_connection: AsyncConnection,
         gear: dict[int, str],
     ) -> None:
-        """Linking it would leave the first item's record, in flight, unrecorded."""
         journal_id = await _journal(async_connection, gear[52], gear[51])
         await _seed_claim(async_connection, journal_id=journal_id, status="failed")
+        await _seed_push_record(
+            async_connection, journal_id=journal_id, maintenance_id=8
+        )
+        await _remember(async_connection, 8, gear[52])
         mock_transport.add_response("/maintenances/9", json_data=_listed(9))
 
         await snipeit_sync_service.sync_maintenance_batch(
@@ -174,7 +177,10 @@ class TestClaimsPerAsset:
             session_factory=_joined_session_factory(async_connection),
         )
 
-        assert await _push_rows(async_connection, journal_id) == []
+        assert await _push_rows(async_connection, journal_id) == [
+            "snipeit_maint:8",
+            "snipeit_maint:9",
+        ]
 
     async def test_deleting_a_journal_deletes_each_record_it_pushed(
         self,

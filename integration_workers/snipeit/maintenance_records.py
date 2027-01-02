@@ -1,10 +1,11 @@
-"""The Snipe-IT maintenance records a maintenance journal holds.
+"""The Snipe-IT maintenance records a maintenance journal holds, one per gear item.
 
 Nothing here does I/O.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from core_shared.repositories.maintenance_record_repository import RecordHold
@@ -37,3 +38,29 @@ class MaintenanceRecord:
             self.version_hash == version_hash
             and self.named_gear_item_id == self.gear_item_id
         )
+
+
+@dataclass(frozen=True)
+class MaintenancePlan:
+    update: tuple[MaintenanceRecord, ...]
+    create_on: tuple[JournalGear, ...]
+
+
+def plan_maintenance(
+    gear: Sequence[JournalGear], records: Sequence[MaintenanceRecord]
+) -> MaintenancePlan:
+    """What brings a journal's records in line with the gear it lists.
+
+    A record of unknown gear may be any item's, so none is created beside it.
+    """
+    recorded = {record.gear_item_id for record in records}
+    return MaintenancePlan(
+        update=tuple(records),
+        create_on=()
+        if None in recorded
+        else tuple(
+            item
+            for item in gear
+            if item.asset_id is not None and item.gear_item_id not in recorded
+        ),
+    )
