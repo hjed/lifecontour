@@ -86,3 +86,27 @@ export async function expectTouchHitArea(target: Locator): Promise<void> {
     expect(missedBy, `a touch at (${x}, ${y}) reaches the control`).toBeNull();
   }
 }
+
+/** Expect `popup`, once its opening animation is over, to fit the screen's width. */
+export async function expectWithinScreenWidth(popup: Locator): Promise<void> {
+  await expect(popup).toBeVisible();
+  const edges = await popup.evaluate(async element => {
+    await Promise.all(
+      element.getAnimations({ subtree: true }).map(({ finished }) => finished)
+    );
+    const { left, right } = element.getBoundingClientRect();
+    return { left, right, screen: window.innerWidth };
+  });
+  expect(edges.left).toBeGreaterThanOrEqual(0);
+  expect(edges.right).toBeLessThanOrEqual(edges.screen);
+}
+
+/** Expect all of `text` to show, neither clipped at the side nor clamped. */
+export async function expectTextNotCutOff(text: Locator): Promise<void> {
+  const hidden = await text.evaluate(element => ({
+    across: element.scrollWidth - element.clientWidth,
+    down: element.scrollHeight - element.clientHeight,
+  }));
+  expect(hidden.across).toBeLessThanOrEqual(1);
+  expect(hidden.down).toBeLessThanOrEqual(1);
+}

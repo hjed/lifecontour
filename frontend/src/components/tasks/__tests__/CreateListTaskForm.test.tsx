@@ -23,6 +23,7 @@ import {
 } from '../CreateListTaskForm';
 import {
   createMockJournal,
+  createMockTaskJournalRef,
   createTestQueryClient,
 } from '@/components/journals/test-helpers';
 import { mockApiResponse } from '@/test-utils';
@@ -215,6 +216,34 @@ const attributesOf = (post: Post | undefined) =>
 describe('CreateListTaskForm', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('offers next copies, telling lists with one name apart', async () => {
+    const copyFor = (id: string, date: string) =>
+      createMockTaskList({
+        id,
+        name: 'Weekly prep',
+        associated_journal: createMockTaskJournalRef({
+          title: 'Team sync',
+          date,
+        }),
+      });
+    const { user, posts } = setup({
+      listing: ok(200, {
+        data: [copyFor('3', '2027-01-09'), copyFor('7', '2027-01-16')],
+      }),
+    });
+
+    await user.type(screen.getByLabelText('What needs doing'), 'Tent');
+    await chooseList(user, 'Weekly prep — Team sync · Sat 16 Jan');
+    await submit(user);
+
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]?.url).toMatch(/\/api\/task-lists\/7\/tasks$/);
+    expect(mockFetch).toHaveBeenCalledWith(
+      '/api/task-lists?archived=active&include_next_copies=true',
+      expect.anything()
+    );
   });
 
   it('creates an undated task at the bottom of the chosen list', async () => {

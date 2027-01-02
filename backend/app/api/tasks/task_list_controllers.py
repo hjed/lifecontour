@@ -146,14 +146,25 @@ async def list_task_lists(
         int | None,
         Query(description="Lists per page (1-100, default 20)", ge=1, le=100),
     ] = None,
+    include_next_copies: Annotated[
+        bool,
+        Query(
+            description=(
+                "Also return, with 'active', the next copy of each series' "
+                "template when its journal is further ahead. For choosing a list, "
+                "not for the lists a move reorders"
+            )
+        ),
+    ] = False,
 ) -> TaskListSummaryCollectionResponse | TaskListSummaryPageResponse:
     """List your task lists, filtered by archived state and, optionally, name.
 
     Each list carries ``open_task_count``: how many of its tasks are not done.
 
     ``active`` leaves out a list copied from a series' template until its
-    journal is at most seven days ahead; ``all`` includes it, and so does
-    ``GET /api/journals/{journal_id}/task-lists``.
+    journal is at most seven days ahead. ``include_next_copies`` adds the next
+    one of each template: the earliest whose journal is today or later and not
+    cancelled. ``all`` includes every one, and so does ``GET /api/journals/{journal_id}/task-lists``.
 
     Unpaged by default: every matching list, as ``data`` alone. Passing
     ``page`` or ``limit`` pages the answer (page 1, 20 a page unless given),
@@ -180,6 +191,7 @@ async def list_task_lists(
                 if paged
                 else None
             ),
+            include_next_copies=include_next_copies,
         ),
     )
     base_url = get_request_base_url(request)
@@ -194,7 +206,11 @@ async def list_task_lists(
             page_number,
             page_size,
             listed.total,
-            {"archived": archived.value, **({} if name is None else {"name": name})},
+            {
+                "archived": archived.value,
+                **({} if name is None else {"name": name}),
+                **({"include_next_copies": "true"} if include_next_copies else {}),
+            },
         ),
     )
 

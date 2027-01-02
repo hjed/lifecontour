@@ -329,6 +329,15 @@ async def list_task_lists(
         Field(description="Lists per page, when paged", ge=1, le=100),
         JsonIntOnly,
     ] = 20,
+    include_next_copies: Annotated[
+        JsonBool,
+        Field(
+            description=(
+                "Also return, with 'active', the next copy of each series' "
+                "template when its journal is further ahead."
+            )
+        ),
+    ] = False,
     task_list_read_service: TaskListReadService = mcp_depends(
         get_task_list_read_service
     ),
@@ -341,8 +350,10 @@ async def list_task_lists(
     Each list carries open_task_count: how many of its tasks are not done.
 
     **Copies of a series' template.** 'active' leaves one out until its journal
-    is at most seven days ahead. Find an earlier one with ``archived='all'``, or
-    with list_journal_task_lists for its journal.
+    is at most seven days ahead. ``include_next_copies`` adds each template's next
+    one, the earliest whose journal is today or later and not cancelled: use it
+    to find the list a task for the next journal belongs on. Find any other with
+    ``archived='all'``, or with list_journal_task_lists for its journal.
 
     **Finding a list by name.** ``name`` keeps the lists whose name contains it,
     ignoring case; a blank name, or one longer than a list name can be, is
@@ -365,6 +376,7 @@ async def list_task_lists(
                 if paged
                 else None
             ),
+            include_next_copies=include_next_copies,
         ),
     )
     return TaskListSummariesMCP(

@@ -97,17 +97,18 @@ export const TASK_LIST_MOVE_KEY = ['task-list-move'] as const;
 const ACTIVE_LISTING = taskListKeys.listing({ archived: 'active' });
 
 /**
- * A name-filtered `active` listing: in the manual order, like the active
- * listing, but never patched by a move, so a move re-reads it.
+ * An `active` listing narrowed by name or widened by next copies: in the manual
+ * order, like the active listing, but never patched by a move, so a move
+ * re-reads it.
  */
-function isNamedActiveListing({ queryKey }: Query): boolean {
+function isOtherActiveListing({ queryKey }: Query): boolean {
   const params = queryKey[2];
   return (
     typeof params === 'object' &&
     params !== null &&
     'archived' in params &&
     params.archived === 'active' &&
-    'name' in params
+    ('name' in params || 'include_next_copies' in params)
   );
 }
 
@@ -115,12 +116,13 @@ function isNamedActiveListing({ queryKey }: Query): boolean {
 
 /** The listing's query string; a blank name is left out rather than refused. */
 function listingQuery(
-  { archived, name }: TaskListListingParams,
+  { archived, name, include_next_copies }: TaskListListingParams,
   page?: { page: number; limit: number }
 ): string {
   const params = new URLSearchParams({ archived });
   const trimmed = name?.trim();
   if (trimmed) params.append('name', trimmed);
+  if (include_next_copies) params.append('include_next_copies', 'true');
   if (page) {
     params.append('page', page.page.toString());
     params.append('limit', page.limit.toString());
@@ -432,6 +434,7 @@ export function useTaskLists(params: Partial<TaskListListingParams> = {}) {
   const listing: TaskListListingParams = {
     archived: params.archived ?? 'active',
     ...(name ? { name } : {}),
+    ...(params.include_next_copies ? { include_next_copies: true } : {}),
   };
   return useQuery({
     queryKey: taskListKeys.listing(listing),
@@ -730,8 +733,8 @@ function applyMoveAnswer(
  * - The listing is re-read too when the answer names other lists than the
  *   cache (one created elsewhere), or when a move cancelled a refresh that was
  *   already in flight.
- * - Every other listing in the manual order is re-read: `all`, and the
- *   name-filtered `active` and `all` listings, whose order and `position`s the
+ * - Every other listing in the manual order is re-read: `all`, the one pickers
+ *   offer, and the name-filtered `active` and `all` listings, whose order and `position`s the
  *   move changed. So are journals' lists, which keep that order too. The archived listings are ordered by when lists were
  *   archived, so they are left alone.
  */
@@ -790,7 +793,7 @@ export function useMoveTaskList() {
         queryClient,
         { queryKey: taskListKeys.listing({ archived: 'all' }) },
         { queryKey: taskListKeys.details() },
-        { queryKey: taskListKeys.listings(), predicate: isNamedActiveListing },
+        { queryKey: taskListKeys.listings(), predicate: isOtherActiveListing },
         ...journalListsToRefresh(queryClient),
         ...(reread ? [{ queryKey: ACTIVE_LISTING }] : [])
       );

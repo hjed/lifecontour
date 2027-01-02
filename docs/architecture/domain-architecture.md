@@ -182,7 +182,8 @@ the *creating* journal where it arose and the *due* journal where it matters.
   window from its caller: `timely_window` (`services/upcoming_bounds.py`) gives today to seven days
   ahead in the user's timezone, the dashboard's own window. `TaskListService.move_task_list` passes
   the ids that listing returned to `reorder_task_lists`, so a move's index counts exactly the lists
-  the user sees and the two cannot disagree
+  the user sees and the two cannot disagree. `TaskListListing.include_next_copies` adds each
+  template's next copy, for a surface that chooses a list rather than showing or ordering them
 - **Domain Enums**: `TaskListKind` (`task_list.py`) and `RegenerationMode` — for each journal when it
   is created, or after the previous one has passed (`series_attachment.py`); `TaskStatus` — not done
   (default), done, cancelled

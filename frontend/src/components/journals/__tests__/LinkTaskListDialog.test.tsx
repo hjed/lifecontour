@@ -106,9 +106,24 @@ describe('LinkTaskListDialog', () => {
       'Meeting prep',
     ]);
     expect(mockFetch).toHaveBeenCalledWith(
-      '/api/task-lists?archived=active',
+      '/api/task-lists?archived=active&include_next_copies=true',
       expect.anything()
     );
+  });
+
+  it('tells two lists with one name apart by their journals', async () => {
+    answerListing = () =>
+      listing(
+        createMockTaskListSummary({ id: '7', name: 'Meeting prep' }),
+        ELSEWHERE
+      );
+    const dialog = await openDialog();
+
+    await choose(dialog, 'Meeting prep — Club meeting · Wed 18 Nov');
+    await userEvent.click(submit(dialog));
+
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]?.[0]).toBe('/api/task-lists/9');
   });
 
   it('links the chosen list, closes and gives focus back', async () => {

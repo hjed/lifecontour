@@ -10,12 +10,12 @@ import { useForm } from 'react-hook-form';
 import { Form, FormField } from '@/components/ui/form';
 
 import type { TaskPlacement } from '@/lib/task-details';
+import type { ListOption } from '@/lib/task-list-options';
 
 import {
   TaskListChoiceField,
   TaskPlacementField,
   type ListChoice,
-  type ListOption,
 } from '../TaskListChoiceField';
 
 const LISTS: readonly ListOption[] = [
@@ -163,7 +163,9 @@ describe('TaskListChoiceField', () => {
   it('meets the 44px touch target on phones', () => {
     render(<Harness lists={LISTS} initial={{ kind: 'new', name: '' }} />);
 
-    expect(screen.getByRole('combobox', { name: 'List' })).toHaveClass('h-11');
+    expect(screen.getByRole('combobox', { name: 'List' })).toHaveClass(
+      'min-h-11'
+    );
     expect(screen.getByRole('textbox', { name: 'New list name' })).toHaveClass(
       'h-11'
     );

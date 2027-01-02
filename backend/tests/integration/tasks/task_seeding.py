@@ -929,13 +929,18 @@ class SeededCopies:
 async def seed_copies(
     conn: AsyncConnection, journal_repository: SqlJournalRepository
 ) -> SeededCopies:
-    """Seed one instance list for a journal in 60 days and one for tomorrow's."""
+    """Seed one instance list for a journal in 60 days and one for tomorrow's.
+
+    Each is its own template's copy, so each is its template's next one.
+    """
 
     async def copy_for(days_offset: int) -> tuple[int, int]:
         journal_id = await create_journal(journal_repository, days_offset=days_offset)
+        template = await seed_template(conn)
         copy = await seed_task_list(
             conn,
             "Weekly prep",
+            copied_from_template_id=template.task_list_id,
             kind=TaskListKind.INSTANCE,
             associated_journal_id=journal_id,
         )

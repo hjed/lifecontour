@@ -1408,6 +1408,12 @@ class TaskListRepository(ABC):
         its journal starts by the end of ``timely_window``. One with no journal,
         or that has archived itself once and was unarchived, is always listed.
 
+        ``listing.include_next_copies`` adds each template's next copy to
+        ``ACTIVE``: of its copies that are neither archived nor marked as once
+        archived by the system, the one whose journal starts earliest from the
+        window's first instant and is not cancelled. The name filter applies
+        after it is chosen, so a search never makes a later copy the next one.
+
         Args:
             user_id: The acting user; nobody else's lists are ever returned
                 nor counted

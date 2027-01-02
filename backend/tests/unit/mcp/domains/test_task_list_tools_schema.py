@@ -79,7 +79,16 @@ class TestTheInputsAreTyped:
         schema = (await _tools())["list_task_lists"].input_schema
         properties = schema["properties"]
 
-        assert set(properties) == {"archived", "name", "paged", "page", "limit"}
+        assert set(properties) == {
+            "archived",
+            "name",
+            "paged",
+            "page",
+            "limit",
+            "include_next_copies",
+        }
+        assert properties["include_next_copies"]["type"] == "boolean"
+        assert properties["include_next_copies"]["default"] is False
         assert [option["type"] for option in properties["name"]["anyOf"]] == [
             "string",
             "null",

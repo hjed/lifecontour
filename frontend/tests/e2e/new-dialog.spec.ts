@@ -25,7 +25,9 @@ import { gotoTaskList, openTasksRegion } from './utils/task-lists';
 import { chooseDueJournal } from './utils/retarget-dialog';
 import {
   expectNoHorizontalScroll,
+  expectTextNotCutOff,
   expectTouchTarget,
+  expectWithinScreenWidth,
 } from './utils/phone-layout';
 
 /** The opened contact's first name, shown as its inline-edit control. */
@@ -291,6 +293,50 @@ test.describe('New dialog — desktop', () => {
     await expect(row.getByTestId('task-flag')).toBeVisible();
     await expect(row.getByTestId('task-row-icon')).toBeVisible();
     await expect(row.getByTestId('task-row-due-date')).toBeVisible();
+  });
+
+  test('tells two lists with one name apart by the day of their journals', async ({
+    authenticatedPage: page,
+    testCleanup,
+  }) => {
+    const dataManager = new TestDataManager(page);
+    testCleanup(() => dataManager.cleanup());
+    const title = uniqueName('Fortnightly engineering planning meeting ');
+    const listName = uniqueName('Weekly preparation ');
+    const lists = [];
+    for (const daysAhead of [2, 9]) {
+      const journal = await dataManager.createFutureJournal({
+        title,
+        exactTitle: true,
+        daysAhead,
+      });
+      const list = await dataManager.createTaskList(listName);
+      await dataManager.linkTaskListToJournal(list.id, journal.id);
+      lists.push(list);
+    }
+
+    await page.goto('/contacts');
+    const dialog = await openNewDialog(page);
+    await listTaskForm(dialog)
+      .getByLabel('What needs doing')
+      .fill(uniqueName('Draft the agenda '));
+    const field = listTaskListField(dialog);
+    await expect(field).toBeEnabled();
+    await field.click();
+
+    const options = page.getByRole('option', {
+      name: `${listName} — ${title}`,
+    });
+    await expect(options).toHaveCount(2);
+    const later = (await options.nth(1).textContent()) ?? '';
+    await expect(options.first()).not.toHaveText(later);
+    await expectWithinScreenWidth(page.getByRole('listbox'));
+
+    await options.nth(1).click();
+    await expect(field).toHaveText(later);
+    await expectTextNotCutOff(field.locator('[data-slot="select-value"]'));
+    const { listId } = await submitListTaskFromDialog(page, dialog);
+    expect(listId).toBe(lists[1].id);
   });
 
   test('creates a task on a new list named in New', async ({

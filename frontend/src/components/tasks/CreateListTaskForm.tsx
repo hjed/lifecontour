@@ -45,7 +45,6 @@ import {
   TaskListChoiceField,
   newListNameInputId,
   type ListChoice,
-  type ListOption,
 } from '@/components/tasks/TaskListChoiceField';
 import { FormField } from '@/components/ui/form';
 import { TaskFormFooter } from '@/components/tasks/TaskFormFooter';
@@ -74,6 +73,7 @@ import {
 } from '@/lib/api/tasks';
 import { listTaskDueSchema, type ListTaskDue } from '@/lib/list-task-due';
 import { taskListFormSchema } from '@/lib/task-list-form';
+import { taskListOptions, type ListOption } from '@/lib/task-list-options';
 import { TASK_ICONS } from '@/types/task-icons';
 
 const listChoiceSchema = z.custom<ListChoice>().superRefine((choice, ctx) => {
@@ -243,17 +243,17 @@ export function CreateListTaskForm({
   const [createdLists, setCreatedLists] = useState<
     readonly (ListOption & { readonly recordedAt: number })[]
   >([]);
-  const listing = useTaskLists();
+  const listing = useTaskLists({ include_next_copies: true });
   const standIns = createdLists
     .filter(created => listing.dataUpdatedAt < created.recordedAt)
     .map(({ id, name }) => ({ id, name }));
   // A listing that failed offers New list… alone, beside a retry, rather
   // than loading forever.
-  const listed =
-    listing.data?.data.map(list => ({
-      id: list.id,
-      name: list.attributes.name,
-    })) ?? (listing.isError ? [] : undefined);
+  const listed = listing.data
+    ? taskListOptions(listing.data.data)
+    : listing.isError
+      ? []
+      : undefined;
   // A listing with no data yet still offers the lists this form created: a
   // query that never succeeded goes back to pending when it refetches.
   const lists = listed

@@ -21,12 +21,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { TaskPlacement } from '@/lib/task-details';
-
-/** A list the task can go on. */
-export interface ListOption {
-  readonly id: string;
-  readonly name: string;
-}
+import type { ListOption } from '@/lib/task-list-options';
 
 /**
  * Where a task on a list goes: one of the user's lists, a new one named here,
@@ -214,13 +209,17 @@ export function ListSelectField({
         disabled={disabled || loading}
       >
         <FormControl>
-          <SelectTrigger id={inputId} className='h-11 w-full md:h-9'>
+          {/* A long name wraps: what tells two lists apart comes last in it. */}
+          <SelectTrigger
+            id={inputId}
+            className='h-auto min-h-11 w-full text-left whitespace-normal *:data-[slot=select-value]:line-clamp-none md:min-h-9'
+          >
             <SelectValue
               placeholder={loading ? 'Loading lists…' : placeholder}
             />
           </SelectTrigger>
         </FormControl>
-        <SelectContent>
+        <SelectContent className='max-w-(--radix-select-content-available-width)'>
           {lists?.map(list => (
             <SelectItem key={list.id} value={list.id}>
               {list.name}

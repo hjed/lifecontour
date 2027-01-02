@@ -15,10 +15,10 @@
  * still in flight is applied once it lands, by the form, and only to a field
  * the user has not touched.
  *
- * Keeping both mounted means each opening also reads the active lists and
+ * Keeping both mounted means each opening also reads the lists to offer and
  * sets up the journal searches, whichever destination is shown. That is
- * deliberate: the listing is shared and cached app-wide, and a form mounted
- * on first view would lose what the user typed in it on switching away.
+ * deliberate: a form mounted on first view would lose what the user typed in
+ * it on switching away.
  *
  * **The switch locks while either form is saving**, as the dialog's own type
  * switch does, so a save that finishes and closes the dialog cannot discard
