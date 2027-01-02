@@ -10,6 +10,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
+from core_shared.sync_base import parse_reference_data
+
 # ``reference_data`` key of the gear item a maintenance record was last agreed
 # to be for. Comparing it with the journal's list and the record's asset tells
 # an item removed from the journal from a record moved to another asset.
@@ -33,9 +35,35 @@ RECORD_REMOVAL_STARTED_KEY: Final = "removal_started"
 # the journal now holding it, its row's base is not one that journal has agreed to.
 RECORD_FOLLOWED_JOURNAL_KEY: Final = "followed_journal_id"
 
+# ``reference_data`` key set on a record the app created but its journal holds as an
+# alias, which an imported journal's records all are.
+RECORD_CREATED_KEY: Final = "created_by_app"
+
 # How a journal holds a record: the one it was imported from, one it also answers
 # for (``journal_merged_aliases``), or one it created.
 type RecordHold = Literal["link", "alias", "pushed"]
+
+
+def record_gear_item(reference_data: str | None) -> str | None:
+    """The gear item a maintenance's sync row says its record is for."""
+    gear_item_id = parse_reference_data(reference_data).get(RECORD_GEAR_ITEM_KEY)
+    return gear_item_id if isinstance(gear_item_id, str) else None
+
+
+def followed_gear_item(
+    reference_data: str | None, listed: Collection[str]
+) -> str | None:
+    """The gear item a journal listing ``listed`` last took its record to be for.
+
+    A pull that moved the journal to another item could only send the move, not
+    see it applied. Once the journal lists that item and not the one before, it
+    was.
+    """
+    remembered = record_gear_item(reference_data)
+    pulled = parse_reference_data(reference_data).get(RECORD_PULLED_GEAR_ITEM_KEY)
+    if isinstance(pulled, str) and pulled in listed and remembered not in listed:
+        return pulled
+    return remembered
 
 
 @dataclass(frozen=True)
@@ -46,6 +74,25 @@ class HeldRecord:
     held_as: RecordHold
     version_hash: str | None
     reference_data: str | None
+
+    @property
+    def listed_by(self) -> int | None:
+        """The journal the sync row says listed the record's gear item."""
+        journal_id = parse_reference_data(self.reference_data).get(RECORD_LISTED_BY_KEY)
+        return journal_id if isinstance(journal_id, int) else None
+
+    @property
+    def created_by_app(self) -> bool:
+        """Whether the app created the record, rather than imported it."""
+        return self.held_as == "pushed" or (
+            self.held_as == "alias"
+            and parse_reference_data(self.reference_data).get(RECORD_CREATED_KEY)
+            is True
+        )
+
+    def followed_gear_item(self, listed: Collection[str]) -> str | None:
+        """See :func:`followed_gear_item`."""
+        return followed_gear_item(self.reference_data, listed)
 
 
 class MaintenanceRecordRepository:
@@ -133,6 +180,27 @@ class MaintenanceRecordRepository:
             },
         )
         return found is not None
+
+    async def list_claimed_gear(self, journal_id: int, *, user_id: str) -> list[str]:
+        """Gear whose record a journal's push is creating, or may have created."""
+        result = await self._conn.execute(
+            text("""
+                SELECT asset.internal_uuid
+                FROM sync_metadata claim
+                JOIN sync_metadata asset
+                  ON asset.user_id = claim.user_id
+                 AND asset.integration_source = 'snipeit'
+                 AND asset.external_id =
+                     CASE WHEN claim.reference_data IS JSON OBJECT
+                          THEN claim.reference_data::jsonb ->> 'asset_id' END
+                WHERE claim.user_id = :user_id
+                  AND claim.integration_source = 'snipeit_maintenance_claim'
+                  AND claim.internal_uuid = :journal_id
+                  AND asset.internal_uuid IS NOT NULL
+            """),
+            {"journal_id": str(journal_id), "user_id": user_id},
+        )
+        return list(result.scalars())
 
     async def note_listed_gear(
         self, external_id: str, gear_item_id: str, journal_id: int, *, user_id: str
@@ -233,6 +301,53 @@ class MaintenanceRecordRepository:
                 "gear_item_ids": [str(item) for item in gear_item_ids],
                 "key": RECORD_GEAR_ITEM_KEY,
                 "listed_by_key": RECORD_LISTED_BY_KEY,
+            },
+        )
+
+    async def assign_records(
+        self,
+        external_ids: Collection[str],
+        *,
+        pushed_by: int | None,
+        followed: int,
+        user_id: str,
+    ) -> None:
+        """Give records the app created to another journal.
+
+        Each keeps its base, so what the journal now says differently is sent.
+
+        Args:
+            external_ids: The records.
+            pushed_by: The journal to name as their creator; None when it holds
+                them as aliases.
+            followed: The journal whose edits they take.
+            user_id: Owner of the records.
+        """
+        await self._conn.execute(
+            text("""
+                UPDATE sync_metadata
+                SET internal_uuid = CAST(:pushed_by AS text),
+                    reference_data = (
+                        CASE WHEN reference_data IS JSON OBJECT
+                             THEN reference_data::jsonb
+                             ELSE '{}'::jsonb
+                        END || jsonb_build_object(
+                            CAST(:followed_key AS text), CAST(:followed AS integer),
+                            CAST(:created_key AS text), true
+                        )
+                    )::text,
+                    updated_at = now()
+                WHERE user_id = :user_id
+                  AND integration_source = 'snipeit_maintenance'
+                  AND external_id = ANY(CAST(:external_ids AS text[]))
+            """),
+            {
+                "user_id": user_id,
+                "external_ids": list(external_ids),
+                "pushed_by": None if pushed_by is None else str(pushed_by),
+                "followed": followed,
+                "followed_key": RECORD_FOLLOWED_JOURNAL_KEY,
+                "created_key": RECORD_CREATED_KEY,
             },
         )
 

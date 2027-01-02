@@ -6,6 +6,9 @@ from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
+from core_shared.repositories.maintenance_record_repository import (
+    MaintenanceRecordRepository,
+)
 from core_shared.repositories.merged_alias_repository import (
     ExternalRecord,
     MergedAlias,
@@ -483,6 +486,15 @@ class TestEveryItemGetsARecord:
         assert alias.external_id == "snipeit_maint:9"
         assert str(alias.calendar_id) == _MAINTENANCE_CALENDAR_ID
         assert await _remembered(async_connection, 9) == gear[52]
+        records = await MaintenanceRecordRepository(
+            async_connection
+        ).list_journal_records(
+            journal_id, user_id="user-123", calendar_id=_MAINTENANCE_CALENDAR_ID
+        )
+        assert [(r.external_id, r.created_by_app) for r in records] == [
+            ("snipeit_maint:8", False),
+            ("snipeit_maint:9", True),
+        ]
 
     async def test_a_stray_copy_counts_as_no_items_record(
         self,

@@ -239,6 +239,7 @@ If the two journals share overlapping types:
 
 - the user should be shown merge resolution UI
 - the system should provide auto-merge suggestions
+- gear is combined rather than asked about: a merged gear usage or gear maintenance entry lists the gear of both journals, each item once
 
 ### Auto-merge rules
 

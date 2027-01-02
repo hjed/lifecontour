@@ -102,6 +102,9 @@ async def merge_journals(
     devices): distance, duration, elevation and calories sum, heart rates
     combine, and both journals' Strava activities stay linked to the survivor.
 
+    Gear is combined: the survivor's gear usage and gear maintenance entries list
+    the gear of both journals.
+
     Call get_merge_candidates first to find suitable merge targets.
 
     Args:
