@@ -55,6 +55,12 @@ class TaskTemplateMCP(BaseModel):
     updated_at: str | None = Field(description="ISO 8601 instant")
 
 
+class TaskTemplatesMCP(BaseModel):
+    """Every one of the user's task templates the filter matches."""
+
+    templates: list[TaskTemplateMCP]
+
+
 class TaskTemplateWithTasksMCP(TaskTemplateMCP):
     """A task template with its tasks."""
 

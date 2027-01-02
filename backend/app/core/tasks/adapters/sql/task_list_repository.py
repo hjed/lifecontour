@@ -235,10 +235,15 @@ _TIMELY = """
         )
 """
 
-_ARCHIVE_CLAUSES = {
-    TaskListArchiveFilter.ACTIVE: f"AND archived_at IS NULL AND ({_TIMELY})",
+_TEMPLATE_ARCHIVE_CLAUSES = {
+    TaskListArchiveFilter.ACTIVE: "AND archived_at IS NULL",
     TaskListArchiveFilter.ARCHIVED: "AND archived_at IS NOT NULL",
     TaskListArchiveFilter.ALL: "",
+}
+
+_ARCHIVE_CLAUSES = {
+    **_TEMPLATE_ARCHIVE_CLAUSES,
+    TaskListArchiveFilter.ACTIVE: f"AND archived_at IS NULL AND ({_TIMELY})",
 }
 
 _ACTIVE_WITH_NEXT_COPIES = (
@@ -251,6 +256,14 @@ _LISTING_ORDERS = {
     TaskListArchiveFilter.ACTIVE: _IN_USER_ORDER,
     TaskListArchiveFilter.ARCHIVED: "ORDER BY archived_at DESC, id DESC",
     TaskListArchiveFilter.ALL: _IN_USER_ORDER,
+}
+
+_CREATION_ORDER = "ORDER BY created_at, id"
+
+_TEMPLATE_LISTING_ORDERS = {
+    **_LISTING_ORDERS,
+    TaskListArchiveFilter.ACTIVE: _CREATION_ORDER,
+    TaskListArchiveFilter.ALL: _CREATION_ORDER,
 }
 
 _NAME_CONTAINS = "AND name ILIKE :name_pattern ESCAPE '\\'"
@@ -488,6 +501,21 @@ class SqlTaskListRepository(TaskListRepository):
             _FIND_FOR_TASKS, {"task_ids": list(task_ids), "user_id": user_id}
         )
         return {row.task_id: _row_to_task_list(row) for row in result.fetchall()}
+
+    async def list_templates(
+        self, user_id: str, archived: TaskListArchiveFilter
+    ) -> list[TaskList]:
+        """The user's templates for one archived filter, and no other list."""
+        result = await self.conn.execute(
+            text(
+                f"SELECT {_TASK_LIST_COLUMNS} FROM task_lists "
+                "WHERE user_id = :user_id AND kind = :template_kind "
+                f"{_TEMPLATE_ARCHIVE_CLAUSES[archived]} "
+                f"{_TEMPLATE_LISTING_ORDERS[archived]}"
+            ),
+            {"user_id": user_id, "template_kind": TaskListKind.TEMPLATE.value},
+        )
+        return [_row_to_task_list(row) for row in result.fetchall()]
 
     async def count_copies_by_template(
         self, template_ids: Sequence[int], user_id: str

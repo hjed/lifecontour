@@ -37,6 +37,7 @@ from core_shared.models.tasks import (
     TaskJournalDetachment,
     TaskJournalRepointing,
     TaskList,
+    TaskListArchiveFilter,
     TaskListDeletion,
     TaskListListing,
     TaskListPage,
@@ -1439,6 +1440,16 @@ class TaskListRepository(ABC):
         Returns:
             The page — every matching list when the listing is unpaged — and
             the total across every page, reported even for a page past the end.
+        """
+
+    @abstractmethod
+    async def list_templates(
+        self, user_id: str, archived: TaskListArchiveFilter
+    ) -> list[TaskList]:
+        """The user's templates for one archived filter, and no other list.
+
+        Oldest first for ``ACTIVE`` and ``ALL``, whatever their positions, and
+        most recently archived first for ``ARCHIVED``.
         """
 
     @abstractmethod

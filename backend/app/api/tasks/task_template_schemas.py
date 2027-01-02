@@ -79,6 +79,25 @@ class TaskTemplateAttributes(BaseModel):
     updated_at: datetime | None = Field(default=None, description="Last update time")
 
 
+class TaskTemplateResource(BaseModel):
+    """A template resource, without its tasks."""
+
+    type: Literal["task-templates"] = Field(
+        default=TASK_TEMPLATE_RESOURCE_TYPE, description="Resource type"
+    )
+    id: str = Field(..., description="Template ID, which is its task list ID")
+    attributes: TaskTemplateAttributes = Field(..., description="Template attributes")
+    links: JsonApiLinks | None = Field(default=None, description="Resource links")
+
+
+class TaskTemplateCollectionResponse(BaseModel):
+    """Every one of the user's templates the filter matches."""
+
+    data: list[TaskTemplateResource] = Field(
+        ..., description="The templates, in the order the filter defines"
+    )
+
+
 class TaskTemplateWithTasksAttributes(TaskTemplateAttributes):
     """A template with its tasks."""
 
@@ -104,6 +123,22 @@ class TaskTemplateWithTasksResponse(JsonApiResponse[TaskTemplateWithTasksResourc
     """Response holding one template with its tasks."""
 
 
+def task_template_self_link(template_id: int | None, base_url: str) -> str:
+    """The canonical URL of a template resource."""
+    return f"{base_url}/api/task-templates/{template_id}"
+
+
+def to_task_template_resource(
+    view: TemplateView, base_url: str = ""
+) -> TaskTemplateResource:
+    """Render a template without its tasks."""
+    return TaskTemplateResource(
+        id=str(view.template.id),
+        attributes=TaskTemplateAttributes(**_attribute_values(view)),
+        links=JsonApiLinks(self=task_template_self_link(view.template.id, base_url)),
+    )
+
+
 def to_task_template_with_tasks_resource(
     found: TemplateWithTasks, base_url: str = ""
 ) -> TaskTemplateWithTasksResource:
@@ -115,7 +150,7 @@ def to_task_template_with_tasks_resource(
             **_attribute_values(found.view),
             tasks=[_template_task(task) for task in found.tasks],
         ),
-        links=JsonApiLinks(self=f"{base_url}/api/task-templates/{template_id}"),
+        links=JsonApiLinks(self=task_template_self_link(template_id, base_url)),
     )
 
 

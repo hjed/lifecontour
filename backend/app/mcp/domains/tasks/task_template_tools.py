@@ -7,7 +7,7 @@ the outdoor activity templates.
 
 from typing import Annotated, Any
 
-from core_shared.models.tasks import AttachedSeries, TemplateView
+from core_shared.models.tasks import AttachedSeries, TaskListArchiveFilter, TemplateView
 from fastmcp.tools import tool
 from pydantic import Field
 
@@ -16,6 +16,8 @@ from app.core.tasks.services.task_template_read_service import TaskTemplateReadS
 from app.mcp.domains.tasks.read_models import contact_mcp
 from app.mcp.domains.tasks.task_template_schemas import (
     AttachedSeriesMCP,
+    TaskTemplateMCP,
+    TaskTemplatesMCP,
     TaskTemplateWithTasksMCP,
     TemplateTaskMCP,
 )
@@ -54,6 +56,39 @@ def _template_fields(view: TemplateView) -> dict[str, Any]:
         "created_at": template.created_at.isoformat() if template.created_at else None,
         "updated_at": template.updated_at.isoformat() if template.updated_at else None,
     }
+
+
+@tool(annotations=READ_ONLY)
+@mcp_unified_error_handler("list_task_templates", "task template")
+async def list_task_templates(
+    archived: Annotated[
+        TaskListArchiveFilter,
+        Field(
+            description=(
+                "Which templates to return by archived state: 'active' (the "
+                "default) and 'all' come oldest first; 'archived' comes most "
+                "recently archived first."
+            )
+        ),
+    ] = TaskListArchiveFilter.ACTIVE,
+    template_read_service: TaskTemplateReadService = mcp_depends(
+        get_task_template_read_service
+    ),
+) -> TaskTemplatesMCP:
+    """
+    List the user's task templates: reusable lists of tasks that task lists are
+    copied from, such as a packing list. Each comes with its task count, how many
+    lists were copied from it and the journal series it is attached to, if any.
+
+    This is how to find a task template: list_task_lists never returns one. Read
+    its tasks with get_task_template. Outdoor activity templates are
+    search_templates instead.
+    """
+    user_id = await get_current_user_id()
+    views = await template_read_service.list_templates(user_id, archived)
+    return TaskTemplatesMCP(
+        templates=[TaskTemplateMCP(**_template_fields(view)) for view in views]
+    )
 
 
 @tool(annotations=READ_ONLY)
