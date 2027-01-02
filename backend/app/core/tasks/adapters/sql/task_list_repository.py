@@ -8,6 +8,7 @@ every statement filters on ``user_id`` so another user's list is never reached.
 from collections.abc import Sequence
 from typing import Any
 
+from core_shared.models.journals import EventDateRange
 from core_shared.models.tasks import (
     RegenerationMode,
     SeriesAttachment,
@@ -185,8 +186,24 @@ _REPOSITION = text(
     """
 )
 
+# No lower bound: a list whose journal has passed stays until it is archived.
+_TIMELY = """
+    AND (
+        kind <> :instance_kind
+        OR auto_archived
+        OR associated_journal_id IS NULL
+        OR EXISTS (
+            SELECT 1
+            FROM journals
+            WHERE journals.id = task_lists.associated_journal_id
+              AND journals.user_id = task_lists.user_id
+              AND journals.event_date_range_start <= :timely_until
+        )
+    )
+"""
+
 _ARCHIVE_CLAUSES = {
-    TaskListArchiveFilter.ACTIVE: "AND archived_at IS NULL",
+    TaskListArchiveFilter.ACTIVE: f"AND archived_at IS NULL {_TIMELY}",
     TaskListArchiveFilter.ARCHIVED: "AND archived_at IS NOT NULL",
     TaskListArchiveFilter.ALL: "",
 }
@@ -436,7 +453,11 @@ class SqlTaskListRepository(TaskListRepository):
         return {row.task_id: _row_to_task_list(row) for row in result.fetchall()}
 
     async def list_for_user(
-        self, user_id: str, listing: TaskListListing
+        self,
+        user_id: str,
+        listing: TaskListListing,
+        *,
+        timely_window: EventDateRange,
     ) -> TaskListPage:
         """List the user's working lists for one listing: filtered, ordered, paged.
 
@@ -452,6 +473,9 @@ class SqlTaskListRepository(TaskListRepository):
             "user_id": user_id,
             "template_kind": TaskListKind.TEMPLATE.value,
         }
+        if listing.archived is TaskListArchiveFilter.ACTIVE:
+            params["instance_kind"] = TaskListKind.INSTANCE.value
+            params["timely_until"] = timely_window.end
         if listing.name_contains is not None:
             where = f"{where} {_NAME_CONTAINS}"
             params["name_pattern"] = _contains_pattern(listing.name_contains)

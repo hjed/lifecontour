@@ -12,7 +12,9 @@ journal, resolved as a task's journals are, so a write's response is the same
 shape when its controller passes the written list through :meth:`view`.
 """
 
+import datetime
 from collections.abc import Sequence
+from zoneinfo import ZoneInfo
 
 from core_shared.models.tasks import (
     TaskJournalRef,
@@ -31,6 +33,7 @@ from app.core.journal.models.repositories import (
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.tasks.models.repositories import TaskListRepository, TaskRepository
 from app.core.tasks.services.journal_refs import resolve_journal_refs
+from app.core.tasks.services.upcoming_bounds import timely_window
 
 
 class TaskListReadService:
@@ -71,11 +74,15 @@ class TaskListReadService:
         return found
 
     async def views(
-        self, user_id: str, task_lists: Sequence[TaskList]
+        self,
+        user_id: str,
+        task_lists: Sequence[TaskList],
+        *,
+        zone: ZoneInfo | None = None,
     ) -> tuple[TaskListView, ...]:
         """The user's lists, each with its journal, in the order given.
 
-        The timezone is read once and the journals resolved in one batch, for
+        The timezone is read once, unless given as ``zone``, and the journals resolved in one batch, for
         the associated lists only; with none associated, neither is read. A
         journal the batch does not return reads as ``None``: it was deleted
         after the list was read.
@@ -89,7 +96,7 @@ class TaskListReadService:
         )
         refs: dict[int, TaskJournalRef] = {}
         if journal_ids:
-            zone = await self.date_resolver.timezone_for(user_id)
+            zone = zone or await self.date_resolver.timezone_for(user_id)
             refs = await resolve_journal_refs(
                 self.journal_repo, self.calendar_info_repo, user_id, journal_ids, zone
             )
@@ -106,25 +113,33 @@ class TaskListReadService:
         )
 
     async def list_task_lists(
-        self, *, user_id: str, listing: TaskListListing
+        self,
+        *,
+        user_id: str,
+        listing: TaskListListing,
+        now: datetime.datetime | None = None,
     ) -> TaskListSummaryPage:
         """Return the user's working lists for one listing, each with its open-task
         count, in the order the repository defines for its archived filter:
         manual order for ``ACTIVE`` and ``ALL``, most-recently-archived first
-        for ``ARCHIVED``.
+        for ``ARCHIVED``. ``ACTIVE`` leaves out an instance list until its
+        journal enters the upcoming window, judged from ``now``.
 
         The counts are one owner-scoped statement for the listed page, and a
         list with no open tasks — absent from the counts — reads as zero. Each
         list carries its journal, resolved for the page in one batch. The
         total is every list the listing matches, across pages.
         """
-        page = await self.task_list_repo.list_for_user(user_id, listing)
+        zone = await self.date_resolver.timezone_for(user_id)
+        page = await self.task_list_repo.list_for_user(
+            user_id, listing, timely_window=timely_window(zone, now)
+        )
         if not page.task_lists:
             return TaskListSummaryPage(summaries=(), total=page.total)
         # A listed list is persisted, so its id is always set.
         list_ids = [task_list.id for task_list in page.task_lists if task_list.id]
         counts = await self.task_repo.count_open_tasks_by_list(list_ids, user_id)
-        views = await self.views(user_id, page.task_lists)
+        views = await self.views(user_id, page.task_lists, zone=zone)
         return TaskListSummaryPage(
             summaries=tuple(
                 TaskListSummary(

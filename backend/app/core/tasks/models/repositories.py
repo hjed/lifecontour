@@ -29,7 +29,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from core_shared.models.journals import BlockingTask
+from core_shared.models.journals import BlockingTask, EventDateRange
 from core_shared.models.tasks import (
     SeriesRecurrence,
     Task,
@@ -1386,11 +1386,19 @@ class TaskListRepository(ABC):
 
     @abstractmethod
     async def list_for_user(
-        self, user_id: str, listing: TaskListListing
+        self,
+        user_id: str,
+        listing: TaskListListing,
+        *,
+        timely_window: EventDateRange,
     ) -> TaskListPage:
         """List the user's working lists, filtered by archived state and name.
 
         Templates are neither returned nor counted, whatever the filter.
+
+        ``ACTIVE`` also leaves out an instance list until it is timely: until
+        its journal starts by the end of ``timely_window``. One with no journal,
+        or that has archived itself once and was unarchived, is always listed.
 
         Args:
             user_id: The acting user; nobody else's lists are ever returned
@@ -1400,6 +1408,8 @@ class TaskListRepository(ABC):
                 most-recently-archived first, ``(archived_at, id)`` descending.
                 The name filter matches any part of the name ignoring case,
                 with ``%``, ``_`` and ``\\`` matched literally.
+            timely_window: The dashboard's upcoming window, as instants in the
+                user's timezone
 
         Returns:
             The page — every matching list when the listing is unpaged — and

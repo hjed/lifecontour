@@ -15,6 +15,7 @@ service's suite and the endpoint integration tests; here only the wiring is.
 
 import datetime
 from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
 
 import pytest
 from core_shared.models.journals import EventDateRange, Journal
@@ -33,12 +34,14 @@ from core_shared.models.tasks import (
 
 from app.core.journal.services.journal_date_resolver import JournalDateResolver
 from app.core.tasks.services.task_list_read_service import TaskListReadService
+from app.core.tasks.services.upcoming_bounds import timely_window
 from tests.unit.tasks.task_doubles import USER_ID
 
 CLUB_MEETING_ID = 12
 HUT_TRIP_ID = 13
 CLUB_MEETING_DAY = datetime.date(2026, 11, 18)
 HUT_TRIP_DAY = datetime.date(2026, 11, 21)
+NOW = datetime.datetime(2026, 11, 16, 12, tzinfo=datetime.UTC)
 
 
 def task_list(
@@ -151,9 +154,13 @@ class TestTheListingCarriesOpenCounts:
             [task_list(7, "Bali trip"), task_list(4, "Snow trip")], {}, total=9
         )
 
-        listing = await read_service.list_task_lists(user_id=USER_ID, listing=asked)
+        listing = await read_service.list_task_lists(
+            user_id=USER_ID, listing=asked, now=NOW
+        )
 
-        task_list_repo.list_for_user.assert_awaited_once_with(USER_ID, asked)
+        task_list_repo.list_for_user.assert_awaited_once_with(
+            USER_ID, asked, timely_window=timely_window(ZoneInfo("UTC"), NOW)
+        )
         task_repo.count_open_tasks_by_list.assert_awaited_once_with([7, 4], USER_ID)
         assert listing.total == 9
 
@@ -272,3 +279,4 @@ class TestEachListCarriesItsJournal:
         doubles.journal_repo.find_by_ids_for_user.assert_awaited_once_with(
             USER_ID, [CLUB_MEETING_ID]
         )
+        doubles.settings_repo.get_timezone.assert_awaited_once_with(USER_ID)

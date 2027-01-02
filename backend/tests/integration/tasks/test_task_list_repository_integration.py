@@ -19,8 +19,9 @@ an id that does not exist, so only a real foreign row can catch it.
 """
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 import pytest_asyncio
@@ -42,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.core.tasks.adapters.sql.task_list_repository import SqlTaskListRepository
 from app.core.tasks.models.repositories import TaskListRepository
+from app.core.tasks.services.upcoming_bounds import timely_window
 from tests.integration.concurrency_helpers import bounded
 from tests.integration.statement_recorder import recorded_statements
 from tests.integration.tasks.task_seeding import (
@@ -57,6 +59,10 @@ pytestmark = pytest.mark.integration
 ARCHIVED_EARLIER = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
 ARCHIVED_LATER = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
 
+FAR_OFF = datetime(2026, 12, 1, tzinfo=UTC)
+# 1 to 8 November 2026 in UTC.
+WINDOW = timely_window(ZoneInfo("UTC"), datetime(2026, 11, 1, 12, tzinfo=UTC))
+
 _SELECT_ROW = text("SELECT name, icon, position FROM task_lists WHERE id = :list_id")
 _COUNT_BY_ID = text("SELECT COUNT(*) FROM task_lists WHERE id = :list_id")
 _SELECT_ASSOCIATION = text(
@@ -65,7 +71,7 @@ _SELECT_ASSOCIATION = text(
 _INSERT_JOURNAL = text("""
     INSERT INTO journals (title, content, user_id,
         event_date_range_start, event_date_range_end)
-    VALUES (:title, '', :user_id, '2026-12-01', '2026-12-01')
+    VALUES (:title, '', :user_id, :start, :start)
     RETURNING id
 """)
 # The fixture runs every test in one transaction, so ``now()`` is the same
@@ -114,7 +120,9 @@ async def list_lists(
     archived: TaskListArchiveFilter = TaskListArchiveFilter.ACTIVE,
 ) -> list[TaskList]:
     """Every one of the user's lists for one archived filter, unpaged."""
-    page = await repository.list_for_user(USER_ID, TaskListListing(archived=archived))
+    page = await repository.list_for_user(
+        USER_ID, TaskListListing(archived=archived), timely_window=WINDOW
+    )
     return list(page.task_lists)
 
 
@@ -122,9 +130,17 @@ def ids(task_lists: list[TaskList]) -> list[int | None]:
     return [task_list.id for task_list in task_lists]
 
 
-async def insert_journal(conn: AsyncConnection, title: str = "Trip") -> int:
-    """A journal row for a list to name; its dates are irrelevant here."""
-    result = await conn.execute(_INSERT_JOURNAL, {"title": title, "user_id": USER_ID})
+async def insert_journal(
+    conn: AsyncConnection,
+    title: str = "Trip",
+    *,
+    start: datetime = FAR_OFF,
+    user_id: str = USER_ID,
+) -> int:
+    """A journal row for a list to name."""
+    result = await conn.execute(
+        _INSERT_JOURNAL, {"title": title, "user_id": user_id, "start": start}
+    )
     return int(result.scalar_one())
 
 
@@ -515,7 +531,9 @@ async def list_page(
 ) -> TaskListPage:
     window = None if limit is None else TaskListPageWindow(limit=limit, offset=offset)
     return await repository.list_for_user(
-        USER_ID, TaskListListing(archived=archived, name_contains=name, page=window)
+        USER_ID,
+        TaskListListing(archived=archived, name_contains=name, page=window),
+        timely_window=WINDOW,
     )
 
 
@@ -1213,7 +1231,7 @@ class TestListKinds:
         only_the_working_list = TaskListPage(task_lists=(working,), total=1)
 
         unpaged = await repository.list_for_user(
-            USER_ID, TaskListListing(archived=archived)
+            USER_ID, TaskListListing(archived=archived), timely_window=WINDOW
         )
         paged = await repository.list_for_user(
             USER_ID,
@@ -1222,6 +1240,7 @@ class TestListKinds:
                 name_contains="checklist",
                 page=TaskListPageWindow(limit=1, offset=0),
             ),
+            timely_window=WINDOW,
         )
 
         assert unpaged == only_the_working_list
@@ -1524,3 +1543,115 @@ class TestDependencyInjection:
             assert isinstance(repository, SqlTaskListRepository)
         finally:
             await container.close()
+
+
+async def save_copy(
+    repository: SqlTaskListRepository,
+    journal_id: int | None,
+    *,
+    name: str = "Weekly prep",
+    kind: TaskListKind = TaskListKind.INSTANCE,
+    user_id: str = USER_ID,
+    archived_at: datetime | None = None,
+    auto_archived: bool = False,
+) -> TaskList:
+    """Insert a list on a journal, an instance unless ``kind`` says otherwise."""
+    return await repository.save(
+        TaskList(
+            user_id=user_id,
+            name=name,
+            kind=kind,
+            associated_journal_id=journal_id,
+            archived_at=archived_at,
+            auto_archived=auto_archived,
+        )
+    )
+
+
+class TestInstanceListsAreListedWhileTimely:
+    """``ACTIVE`` leaves an instance list out until its journal is in the window."""
+
+    @pytest.mark.parametrize(
+        ("start", "listed"),
+        [
+            pytest.param(WINDOW.start - timedelta(days=90), True, id="long past"),
+            pytest.param(WINDOW.end, True, id="the window's last instant"),
+            pytest.param(
+                WINDOW.end + timedelta(microseconds=1), False, id="just after it"
+            ),
+        ],
+    )
+    async def test_from_its_journal_starting_by_the_windows_end(
+        self,
+        repository: SqlTaskListRepository,
+        async_connection: AsyncConnection,
+        start: datetime,
+        listed: bool,
+    ) -> None:
+        journal_id = await insert_journal(async_connection, start=start)
+        copy = await save_copy(repository, journal_id)
+
+        assert await list_lists(repository) == ([copy] if listed else [])
+
+    async def test_one_with_no_journal_is_listed(
+        self, repository: SqlTaskListRepository
+    ) -> None:
+        copy = await save_copy(repository, None)
+
+        assert await list_lists(repository) == [copy]
+
+    async def test_one_unarchived_after_archiving_itself_is_listed(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        copy = await save_copy(
+            repository, await insert_journal(async_connection), auto_archived=True
+        )
+
+        assert await list_lists(repository) == [copy]
+
+    async def test_an_ordinary_list_is_listed_however_far_off_its_journal(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        ordinary = await save_copy(
+            repository,
+            await insert_journal(async_connection),
+            kind=TaskListKind.ORDINARY,
+        )
+
+        assert await list_lists(repository) == [ordinary]
+
+    async def test_the_other_filters_still_return_one(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        journal_id = await insert_journal(async_connection)
+        hidden = await save_copy(repository, journal_id)
+        archived = await save_copy(repository, journal_id, archived_at=ARCHIVED_LATER)
+
+        everything = await list_lists(repository, TaskListArchiveFilter.ALL)
+        put_away = await list_lists(repository, TaskListArchiveFilter.ARCHIVED)
+
+        assert everything == [hidden, archived]
+        assert put_away == [archived]
+
+    async def test_a_named_page_and_its_total_leave_one_out(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        timely_journal = await insert_journal(async_connection, start=WINDOW.start)
+        await save_copy(repository, await insert_journal(async_connection))
+        timely = await save_copy(repository, timely_journal)
+
+        page = await list_page(
+            repository, TaskListArchiveFilter.ACTIVE, name="prep", limit=5
+        )
+
+        assert page == TaskListPage(task_lists=(timely,), total=1)
+
+    async def test_another_owners_timely_list_is_not_returned(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        theirs = await insert_journal(
+            async_connection, start=WINDOW.start, user_id=OTHER_USER_ID
+        )
+        await save_copy(repository, theirs, user_id=OTHER_USER_ID)
+
+        assert await list_lists(repository) == []

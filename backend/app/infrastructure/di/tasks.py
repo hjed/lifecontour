@@ -79,6 +79,7 @@ class TaskProvider(Provider):
         task_list_repo: TaskListRepository,
         task_repo: TaskRepository,
         journal_repo: JournalRepository,
+        date_resolver: JournalDateResolver,
         event_publisher: OutboxEventPublisher,
     ) -> TaskListService:
         """Provide the task list write service.
@@ -87,12 +88,14 @@ class TaskProvider(Provider):
         as ``TaskService``'s is, so a list write and its event share one unit
         of work. It takes the task repository too, because deleting a list
         deletes or keeps its tasks in that same unit, and the journal
-        repository, because associating a list checks and locks its journal.
+        repository, because associating a list checks and locks its journal. The
+        date resolver gives a move the days its listing is judged by.
         """
         return TaskListService(
             task_list_repo=task_list_repo,
             task_repo=task_repo,
             journal_repo=journal_repo,
+            date_resolver=date_resolver,
             event_publisher=event_publisher,
         )
 

@@ -322,21 +322,23 @@ stateDiagram-v2
     Copied --> Timely: journal enters the upcoming window
     Timely --> Archived: journal over and all tasks closed (automatic, once)
     Timely --> Archived: journal over and 7 days elapsed (automatic, once)
+    Copied --> Archived: journal leaves the series, or the series is deleted
+    Timely --> Archived: journal leaves the series, or the series is deleted
     Archived --> Kept: user unarchives
     Kept --> Archived: user archives
 ```
 
 **Visibility.** Instance lists always appear on their journal's page. They appear in the sidebar and on `/tasks` only while *timely* — from when their journal enters the dashboard's upcoming window until they are archived. This keeps a weekly series synced six months ahead from filling the sidebar with twenty-six lists.
 
-**Auto-archive.** An instance list archives itself once its journal is over and either every task is done or cancelled, or seven days have gone by. This happens at most once per instance list: if the user unarchives it, it stays in the sidebar like an ordinary list until archived by hand. Ordinary lists never auto-archive.
+**Auto-archive.** An instance list archives itself once its journal is over and either every task is done or cancelled, or seven days have gone by. This happens at most once per instance list: if the user unarchives it, it stays in the sidebar like an ordinary list until archived by hand. An instance list is also archived when its journal leaves the series or the series is deleted (see *Series changes*), and that counts as the once. Ordinary lists never auto-archive.
 
 **Series changes.**
 
 | Change | Effect |
 |---|---|
-| Journal removed from the series | Its instance list stays, as an ordinary associated list |
+| Journal removed from the series | Its copy of each template attached to that series is archived, whether or not it is in use. It stays associated with the journal, and once unarchived it stays listed like an ordinary list |
 | Template detached | Future copies stop; existing instance lists stay |
-| Series deleted | Its templates are detached, and each is archived unless it is used elsewhere — that is, unless a list made from it by *Use template* still exists. Instance lists stay as ordinary associated lists |
+| Series deleted | Its templates are detached, and each is archived unless it is used elsewhere — that is, unless a list made from it by *Use template* still exists. Their instance lists are archived, as when a journal is removed |
 | Series merged | Templates move to the surviving series; journals that already hold a copy of a template keep it and receive no second one |
 | Two journals merged, each holding a copy of the same template | Both instance lists are kept on the surviving journal — the one explicit exception to "at most one copy" |
 
@@ -395,7 +397,7 @@ Each list task links to its list. Completing from the dashboard works as today a
 
 - **Today's briefing** uses the same rules as the Tasks card, so it can mention a packing list for tomorrow's trip and an overdue chore, and stays silent about undated backlog.
 - **Past-day summaries** include, in addition to tasks due in that day's journals, list tasks whose due date was that day, with their outcome.
-- A summary is refreshed by the existing task triggers and additionally by: due-date changes, moving a task on or off a list, archiving or unarchiving a list, changing a list's journal association, a recurrence copy being created, and an instance list being created or auto-archived.
+- A summary is refreshed by the existing task triggers and additionally by: due-date changes, moving a task on or off a list, archiving or unarchiving a list, changing a list's journal association, a recurrence copy being created, and an instance list being created, or archived by the system.
 
 ## Tasks and Search
 

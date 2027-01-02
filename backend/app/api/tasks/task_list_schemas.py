@@ -227,11 +227,11 @@ class TaskListUpdateRequest(JsonApiUpdateRequest[TaskListUpdateData]):
 
 
 class TaskListMoveAttributes(BaseModel):
-    """Where to move a list: its new place among your **active** lists.
+    """Where to move a list: its new place among the lists ``active`` returns.
 
     Called ``index`` rather than ``position`` because the two differ: a list's
-    stored ``position`` orders all your lists, archived ones included, while
-    this counts only the lists you can see and reorder.
+    stored ``position`` orders all your lists, archived and not yet timely ones
+    included, while this counts only the lists you can see and reorder.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -242,8 +242,8 @@ class TaskListMoveAttributes(BaseModel):
         le=INT32_MAX,
         strict=True,
         description=(
-            "New place among your active lists, 0 at the top. An index past the "
-            "end moves the list to the bottom."
+            "New place among the lists the active listing returns, 0 at the top. "
+            "An index past the end moves the list to the bottom."
         ),
     )
 

@@ -90,6 +90,7 @@ class _Ports:
             task_list_repo=self.task_list_repo,
             task_repo=self.task_repo,
             journal_repo=self.journal_repo,
+            date_resolver=AsyncMock(),
             event_publisher=self.event_publisher,
         )
 
