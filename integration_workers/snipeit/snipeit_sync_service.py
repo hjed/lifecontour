@@ -963,15 +963,24 @@ class MaintenancePushContext:
         journal_id: The journal.
         journal: Its title, content and dates, with the zones they are read in.
         maintenance: Its maintenance type.
+        settling_from: The zone its dates still read right in, until a pull of the
+            record it follows re-anchors them in its owner's new one.
     """
 
     journal_id: int
     journal: Any
     maintenance: Any
+    settling_from: str | None = None
 
     def snipeit_payload(self) -> dict[str, Any]:
         """The Snipe-IT maintenance fields the journal holds, dates read locally."""
-        zone = _snipeit_zone(self.journal)
+        return self._payload_in(_snipeit_zone(self.journal))
+
+    def settled_payload(self) -> dict[str, Any]:
+        """What :meth:`snipeit_payload` is once a change of zone has settled."""
+        return self._payload_in(self.settling_from or _snipeit_zone(self.journal))
+
+    def _payload_in(self, zone: str | None) -> dict[str, Any]:
         return SnipeItMaintenanceTransformer.reverse_transform(
             title=self.journal.title or "",
             content=self.journal.content or "",
@@ -2292,12 +2301,51 @@ class SnipeItSyncService:
                     },
                     user_id=self._user_id,
                 )
+                if existing_journal_id is not None:
+                    await self._note_pull_on_other_records(
+                        session,
+                        existing_journal_id,
+                        pulled[maintenance_merge.QUEUED_ENTRIES_KEY],
+                    )
 
         logger.info(
             "Created outbox event for Snipe-IT maintenance",
             maintenance_id=maintenance_id,
             sync_action=sync_action,
         )
+
+    async def _note_pull_on_other_records(
+        self, session: Any, journal_id: int, queued: dict[str, Any]
+    ) -> None:
+        """Count what a pull brings the journal as agreed with its other records.
+
+        Nobody edited it here, so a push must not send it to them.
+        """
+        context = await self._read_maintenance_push_context(session, journal_id)
+        if context is None:
+            return
+        local = context.snipeit_payload()
+        links = IntegrationLinkRepository(await session.connection())
+        for held in await MaintenanceRecordRepository(session).list_journal_records(
+            journal_id, user_id=self._user_id, calendar_id=self._calendar_id
+        ):
+            if held.held_as == "link":
+                continue
+            taken = maintenance_merge.already_taken(
+                maintenance_merge.recorded_queued_entries(held.reference_data),
+                local=local,
+            )
+            await links.patch_reference_data(
+                "snipeit_maintenance",
+                held.external_id,
+                {
+                    maintenance_merge.QUEUED_ENTRIES_KEY: {
+                        **serialise_synced_entries(taken),
+                        **queued,
+                    }
+                },
+                user_id=self._user_id,
+            )
 
     async def _pulled_reference(
         self,
@@ -2401,10 +2449,19 @@ class SnipeItSyncService:
             )
             return None
 
+        link = await MaintenanceRecordRepository(session).find_link(
+            journal_id, user_id=self._user_id, calendar_id=self._calendar_id
+        )
+        followed = link and await _maintenance_sync_reference(
+            session, link, user_id=self._user_id
+        )
         return MaintenancePushContext(
             journal_id=journal_id,
             journal=journal_row,
             maintenance=maintenance_data_row,
+            settling_from=_synced_zone(followed)
+            if _zone_window(followed, _snipeit_zone(journal_row))
+            else None,
         )
 
     async def _read_maintenance_records(
@@ -2846,7 +2903,7 @@ class SnipeItSyncService:
         snipeit_asset_id = item.asset_id
         if snipeit_asset_id is None:
             return
-        payload = context.snipeit_payload()
+        payload = context.settled_payload()
         claim = MaintenanceClaim.for_payload(snipeit_asset_id, payload)
         claimant = JournalMaintenanceClaim(journal_id, gear_item_id, claim)
 
@@ -3419,7 +3476,11 @@ class SnipeItSyncService:
             )
             return
 
-        local = context.snipeit_payload()
+        local = (
+            context.snipeit_payload()
+            if record.held_as == "link"
+            else context.settled_payload()
+        )
         if record.held_as == "pushed" and record.already_holds(
             _payload_version_hash(local)
         ):
@@ -3464,10 +3525,7 @@ class SnipeItSyncService:
         )
         send = maintenance_merge.merge(base, local=local, remote=remote_payload)
         fields = send.local_fields
-        if record.held_as == "link" and _zone_window(
-            recorded, _snipeit_zone(context.journal)
-        ):
-            # The journal's dates read a day out until the pull re-anchors them.
+        if context.settling_from is not None:
             fields -= maintenance_merge.DATE_FIELDS
         if not fields:
             logger.debug(
@@ -3521,8 +3579,17 @@ class SnipeItSyncService:
             SYNCED_ENTRIES_KEY: serialise_synced_entries(
                 maintenance_merge.base_after(base, local=local, after=after_payload)
             ),
-            # This push's version supersedes any event a pull queued.
-            maintenance_merge.QUEUED_ENTRIES_KEY: {},
+            # This push's version supersedes any event a pull of it queued. What a
+            # pull of another record brings the journal is still to come.
+            maintenance_merge.QUEUED_ENTRIES_KEY: {}
+            if record.held_as == "link"
+            else serialise_synced_entries(
+                maintenance_merge.still_queued(
+                    maintenance_merge.recorded_queued_entries(recorded),
+                    local=local,
+                    sent=fields,
+                )
+            ),
         }
         if record.held_as == "link":
             # Only the linked record is pulled, so only it can be left a field to

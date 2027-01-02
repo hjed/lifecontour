@@ -111,6 +111,31 @@ def recorded_queued_entries(reference_data: str | None) -> SyncedEntries:
     }
 
 
+def already_taken(queued: SyncedEntries, *, local: Payload) -> SyncedEntries:
+    """The queued values the journal holds by now.
+
+    The rest need no keeping when the record they came from is pulled again: that
+    pull queues whatever the journal still has to take.
+    """
+    return {
+        field: keys
+        for field, keys in base_of(local).items()
+        if queued.get(field) == keys
+    }
+
+
+def still_queued(
+    queued: SyncedEntries, *, local: Payload, sent: frozenset[MaintenanceField]
+) -> SyncedEntries:
+    """The queued values the journal has yet to take, less fields a push sent."""
+    taken = already_taken(queued, local=local)
+    return {
+        field: keys
+        for field, keys in queued.items()
+        if field not in taken and field not in sent
+    }
+
+
 def queued_by(
     *, local: Payload, remote: Payload, kept: frozenset[MaintenanceField]
 ) -> Base:
