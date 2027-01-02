@@ -438,7 +438,9 @@ class JournalService:
                 to the journal as its creating or due journal, whatever that
                 task's status
         """
-        # Validate journal exists
+        # Locked before its external records are read: a worker recording another
+        # one holds the journal, and would otherwise finish unseen.
+        await self.journal_repo.lock_and_get_updated_at(journal_id)
         journal = await self.journal_repo.find_by_id(journal_id)
         if journal is None:
             raise JournalNotFoundError(journal_id)
