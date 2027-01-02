@@ -908,6 +908,27 @@ class SeededTemplate:
     task_id: int
 
 
+async def seed_template_list(
+    conn: AsyncConnection,
+    name: str = "Packing template",
+    *,
+    user_id: str = USER_ID,
+    icon: TaskIcon | None = None,
+    archived_at: datetime | None = None,
+    series_attachment: SeriesAttachment | None = None,
+) -> TaskList:
+    """Persist a template with no tasks."""
+    return await seed_task_list(
+        conn,
+        name,
+        user_id=user_id,
+        icon=icon,
+        archived_at=archived_at,
+        kind=TaskListKind.TEMPLATE,
+        series_attachment=series_attachment,
+    )
+
+
 async def seed_template(
     conn: AsyncConnection, *, user_id: str = USER_ID
 ) -> SeededTemplate:

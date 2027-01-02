@@ -5,7 +5,13 @@ It lives in its own module because ``tools.py`` imports ``task_list_tools.py``
 to register its tools, so the list tools cannot import from ``tools.py`` back.
 """
 
-from core_shared.models.tasks import Task, TaskJournalRef, TaskListRef, TaskReadModel
+from core_shared.models.tasks import (
+    Task,
+    TaskContactRef,
+    TaskJournalRef,
+    TaskListRef,
+    TaskReadModel,
+)
 
 from app.mcp.domains.tasks.schemas import (
     TaskContactMCP,
@@ -64,6 +70,15 @@ def optional_journal_ref(ref: TaskJournalRef | None) -> TaskJournalRefMCP | None
     return None if ref is None else _journal_ref(ref)
 
 
+def contact_mcp(contact: TaskContactRef) -> TaskContactMCP:
+    """A contact linked to a task or to a template's task."""
+    return TaskContactMCP(
+        id=contact.id,
+        display_name=contact.display_name,
+        photo_url=contact.photo_url,
+    )
+
+
 def _list_ref(ref: TaskListRef | None) -> TaskListRefMCP | None:
     """The task's list, or null for a journal-only task."""
     if ref is None:
@@ -91,14 +106,7 @@ def task_read_mcp(model: TaskReadModel) -> TaskReadMCP:
         intermediate_journals=[
             _journal_ref(ref) for ref in model.intermediate_journals
         ],
-        contacts=[
-            TaskContactMCP(
-                id=contact.id,
-                display_name=contact.display_name,
-                photo_url=contact.photo_url,
-            )
-            for contact in model.contacts
-        ],
+        contacts=[contact_mcp(contact) for contact in model.contacts],
         # Taken from the model rather than recomputed from the reason, so the
         # flag and the reason can never disagree about the same task.
         lapsed=model.lapsed,

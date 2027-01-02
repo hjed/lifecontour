@@ -1149,7 +1149,7 @@ def _journal_ref(ref: TaskJournalRef) -> TaskJournalRefSchema:
     )
 
 
-def _contact_ref(ref: TaskContactRef) -> TaskContactRefSchema:
+def to_contact_ref(ref: TaskContactRef) -> TaskContactRefSchema:
     """Render one contact ref."""
     return TaskContactRefSchema(
         id=ref.id, display_name=ref.display_name, photo_url=ref.photo_url
@@ -1167,7 +1167,7 @@ def _read_attributes(model: TaskReadModel) -> dict[str, Any]:
         "intermediate_journals": [
             _journal_ref(ref) for ref in model.intermediate_journals
         ],
-        "contacts": [_contact_ref(ref) for ref in model.contacts],
+        "contacts": [to_contact_ref(ref) for ref in model.contacts],
         # Taken from the model rather than recomputed from the reason, so the
         # flag and the reason can never disagree about the same task.
         "lapsed": model.lapsed,

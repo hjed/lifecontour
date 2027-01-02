@@ -1481,6 +1481,29 @@ Conventions this surface pins down:
   tasks. Its 404 is the journal's, so another user's journal answers exactly
   as a missing one.
 
+## Task Template Endpoints
+
+A task template is a reusable list of tasks that other lists are copied from
+(ITER21-007). It is stored as a task list, so its id is a task list id, but it has
+its own resource, `task-templates`, because no working-list read returns one. It is
+unrelated to the outdoor `activity-templates`.
+
+| Verb + path | Purpose | Status |
+|---|---|---|
+| `GET /api/task-templates/{template_id}` | Read one template with its tasks, archived or not: the shared attributes below, and `tasks` in your order | 200; 400 an out-of-range id; 404 `TASK_TEMPLATE_NOT_FOUND` |
+
+- **Every answer carries** `name`, `icon`, `archived`, `archived_at`, `task_count`,
+  `copy_count`, `attached_series` and timestamps. `copy_count` is how many of your
+  lists were copied from it, ordinary and instance, archived ones included.
+  `attached_series` is `{id, name, regeneration_mode}` (`each_journal` or
+  `after_previous`), or `null`.
+- **A template's task is a plain object**, `{id, text, flagged, icon, contacts}`, not a
+  `tasks` resource: it has no status, date, journal or recurrence to show.
+- **A missing template, another user's, and a list that is not a template** answer the
+  same 404. Template routes are held to it by the same route-coverage guard as
+  `{list_id}` ones.
+- **MCP**: `get_task_template` answers the same fields, flat.
+
 ## Contact Important Date Endpoints
 
 ```

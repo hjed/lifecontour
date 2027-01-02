@@ -69,6 +69,7 @@ from app.core.tasks.services.task_list_read_service import TaskListReadService
 from app.core.tasks.services.task_list_service import TaskListService
 from app.core.tasks.services.task_read_service import TaskReadService
 from app.core.tasks.services.task_service import TaskService
+from app.core.tasks.services.task_template_read_service import TaskTemplateReadService
 from app.infrastructure.auth.immich_token_service import ImmichTokenService
 from app.infrastructure.auth.models import SessionUser
 from app.infrastructure.auth.token_user import session_user_from_claims
@@ -411,6 +412,13 @@ async def get_task_list_read_service() -> TaskListReadService:
     to change a list.
     """
     return cast(TaskListReadService, await _resolve_dependency(TaskListReadService))
+
+
+async def get_task_template_read_service() -> TaskTemplateReadService:
+    """Resolve the task template read service for the current MCP request."""
+    return cast(
+        TaskTemplateReadService, await _resolve_dependency(TaskTemplateReadService)
+    )
 
 
 async def get_integration_registry_service() -> Any:
