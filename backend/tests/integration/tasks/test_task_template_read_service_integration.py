@@ -1,5 +1,7 @@
 """Integration tests: reading templates back, against real PostgreSQL."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 import pytest_asyncio
 from core_shared.models.tasks import (
@@ -75,8 +77,16 @@ class TestReadingATemplate:
         )
         sarah = await create_contact(async_connection, first_name="Sarah")
         ben = await create_contact(async_connection, first_name="Ben")
-        await link_contact(async_connection, task_id=second, contact_id=sarah)
-        await link_contact(async_connection, task_id=second, contact_id=ben)
+        linked_at = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
+        await link_contact(
+            async_connection, task_id=second, contact_id=ben, linked_at=linked_at
+        )
+        await link_contact(
+            async_connection,
+            task_id=second,
+            contact_id=sarah,
+            linked_at=linked_at + timedelta(days=1),
+        )
 
         read = await templates.read_template(USER_ID, template_id)
 
@@ -96,8 +106,8 @@ class TestReadingATemplate:
                 flagged=False,
                 icon=None,
                 contacts=(
-                    TaskContactRef(id=sarah, display_name="Sarah", photo_url=None),
                     TaskContactRef(id=ben, display_name="Ben", photo_url=None),
+                    TaskContactRef(id=sarah, display_name="Sarah", photo_url=None),
                 ),
             ),
         )
