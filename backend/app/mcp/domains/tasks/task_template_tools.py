@@ -1,0 +1,97 @@
+"""Task template MCP tools.
+
+Controller-equivalents, like the task list tools: they open no transaction and
+catch no domain error. Named ``*_task_template`` because ``*_template`` tools are
+the outdoor activity templates.
+"""
+
+from typing import Annotated, Any
+
+from core_shared.models.tasks import AttachedSeries, TemplateView
+from fastmcp.tools import tool
+from pydantic import Field
+
+from app.api.common.identifiers import INT32_MAX
+from app.core.tasks.services.task_template_read_service import TaskTemplateReadService
+from app.mcp.domains.tasks.read_models import contact_mcp
+from app.mcp.domains.tasks.task_template_schemas import (
+    AttachedSeriesMCP,
+    TaskTemplateWithTasksMCP,
+    TemplateTaskMCP,
+)
+from app.mcp.shared.annotations import READ_ONLY
+from app.mcp.shared.arguments import JsonIntOnly
+from app.mcp.shared.decorators import mcp_unified_error_handler
+from app.mcp.shared.dependencies import (
+    get_current_user_id,
+    get_task_template_read_service,
+    mcp_depends,
+)
+
+
+def _attached_series(series: AttachedSeries | None) -> AttachedSeriesMCP | None:
+    if series is None:
+        return None
+    return AttachedSeriesMCP(
+        id=series.id, name=series.name, regeneration_mode=series.mode
+    )
+
+
+def _template_fields(view: TemplateView) -> dict[str, Any]:
+    """The fields every template answer shares."""
+    template = view.template
+    return {
+        "id": template.id,
+        "name": template.name,
+        "icon": template.icon,
+        "archived": template.is_archived,
+        "archived_at": (
+            template.archived_at.isoformat() if template.archived_at else None
+        ),
+        "task_count": view.task_count,
+        "copy_count": view.copy_count,
+        "attached_series": _attached_series(view.attached_series),
+        "created_at": template.created_at.isoformat() if template.created_at else None,
+        "updated_at": template.updated_at.isoformat() if template.updated_at else None,
+    }
+
+
+@tool(annotations=READ_ONLY)
+@mcp_unified_error_handler("get_task_template", "task template")
+async def get_task_template(
+    template_id: Annotated[
+        int,
+        Field(ge=1, le=INT32_MAX, description="The id of the task template to read."),
+        JsonIntOnly,
+    ],
+    template_read_service: TaskTemplateReadService = mcp_depends(
+        get_task_template_read_service
+    ),
+) -> TaskTemplateWithTasksMCP:
+    """
+    Read one of the user's task templates with its tasks, archived or not.
+
+    A task template is a reusable list of tasks that task lists are copied from,
+    such as a packing list. It is not an outdoor activity template, which is
+    get_template. Its tasks are not work to do: they have no status, due date or
+    journal, and no task list read returns them.
+
+    attached_series is the journal series the template is copied for, if any. A
+    template that does not exist, one belonging to someone else and an ordinary
+    task list are all reported as not found.
+    """
+    user_id = await get_current_user_id()
+    found = await template_read_service.read_template(user_id, template_id)
+    return TaskTemplateWithTasksMCP(
+        **_template_fields(found.view),
+        tasks=[
+            TemplateTaskMCP(
+                id=task.id,
+                text=task.text,
+                flagged=task.flagged,
+                icon=task.icon,
+                contacts=[contact_mcp(contact) for contact in task.contacts],
+            )
+            for task in found.tasks
+        ],
+    )

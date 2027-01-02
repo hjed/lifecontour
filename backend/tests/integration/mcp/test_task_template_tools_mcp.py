@@ -1,0 +1,128 @@
+"""Integration tests: the task template tools over HTTP.
+
+The MCP half of ``tests/integration/api/test_task_template_endpoints.py``.
+"""
+
+from typing import Any
+
+import pytest
+from core_shared.models.tasks import RegenerationMode, SeriesAttachment, TaskIcon
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from tests.integration.mcp.http_helpers import (
+    extract_mcp_json_payload,
+    extract_mcp_tool_error,
+    sessionless_mcp_headers,
+    sessionless_mcp_request,
+)
+from tests.integration.tasks.task_seeding import (
+    ARCHIVED_AT,
+    OTHER_USER_ID,
+    create_contact,
+    create_list_task,
+    link_contact,
+    seed_series,
+    seed_task_list,
+    seed_task_list_id,
+    seed_template,
+    seed_template_list,
+)
+
+pytestmark = pytest.mark.integration
+
+
+async def _call(client: Any, tool: str, **arguments: Any) -> str:
+    response = await client.post(
+        "/mcp-server/mcp",
+        json=sessionless_mcp_request(
+            "tools/call", {"name": tool, "arguments": arguments}
+        ),
+        headers=sessionless_mcp_headers("tools/call", tool),
+    )
+    assert response.status_code == 200
+    body: str = response.text
+    return body
+
+
+async def _refused(client: Any, tool: str, **arguments: Any) -> dict[str, Any]:
+    return extract_mcp_tool_error(await _call(client, tool, **arguments))
+
+
+async def _answered(client: Any, tool: str, **arguments: Any) -> dict[str, Any]:
+    return extract_mcp_json_payload(await _call(client, tool, **arguments))
+
+
+class TestGetTaskTemplate:
+    async def test_it_answers_the_template_its_series_and_its_tasks(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        series_id = await seed_series(clean_database, "Club meetings")
+        template = await seed_template_list(
+            clean_database,
+            "Meeting prep",
+            archived_at=ARCHIVED_AT,
+            series_attachment=SeriesAttachment(
+                series_id=series_id, mode=RegenerationMode.AFTER_PREVIOUS
+            ),
+        )
+        assert template.id is not None
+        task_id = await create_list_task(
+            clean_database,
+            task_list_id=template.id,
+            text="Book the room",
+            flagged=True,
+            icon=TaskIcon.LUGGAGE,
+        )
+        await seed_task_list(clean_database, copied_from_template_id=template.id)
+        contact_id = await create_contact(clean_database, first_name="Sarah")
+        await link_contact(clean_database, task_id=task_id, contact_id=contact_id)
+
+        async with authenticated_lifespan_client() as client:
+            answer = await _answered(
+                client, "get_task_template", template_id=template.id
+            )
+
+        assert answer.pop("created_at") is not None
+        assert answer.pop("updated_at") is not None
+        assert answer == {
+            "id": template.id,
+            "name": "Meeting prep",
+            "icon": None,
+            "archived": True,
+            "archived_at": ARCHIVED_AT.isoformat(),
+            "task_count": 1,
+            "copy_count": 1,
+            "attached_series": {
+                "id": str(series_id),
+                "name": "Club meetings",
+                "regeneration_mode": "after_previous",
+            },
+            "tasks": [
+                {
+                    "id": task_id,
+                    "text": "Book the room",
+                    "flagged": True,
+                    "icon": "luggage",
+                    "contacts": [
+                        {"id": contact_id, "display_name": "Sarah", "photo_url": None}
+                    ],
+                }
+            ],
+        }
+
+    async def test_a_working_list_and_another_users_template_read_as_missing(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        working_id = await seed_task_list_id(clean_database)
+        theirs = await seed_template(clean_database, user_id=OTHER_USER_ID)
+
+        async with authenticated_lifespan_client() as client:
+            refusals = [
+                await _refused(client, "get_task_template", template_id=template_id)
+                for template_id in (working_id, theirs.task_list_id)
+            ]
+
+        assert [(each["error"], each["message"]) for each in refusals] == [
+            ("Not found", f"Task template with ID {template_id} not found")
+            for template_id in (working_id, theirs.task_list_id)
+        ]

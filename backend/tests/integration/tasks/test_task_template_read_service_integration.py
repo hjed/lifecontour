@@ -1,6 +1,7 @@
 """Integration tests: reading templates back, against real PostgreSQL."""
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -33,6 +34,7 @@ from tests.integration.tasks.task_seeding import (
     seed_series,
     seed_task_list,
     seed_template,
+    seed_template_list,
 )
 
 pytestmark = pytest.mark.integration
@@ -48,13 +50,8 @@ async def templates(async_connection: AsyncConnection) -> TaskTemplateReadServic
     )
 
 
-async def _template_id(conn: AsyncConnection, **fields: object) -> int:
-    template = await seed_task_list(
-        conn,
-        "Trip checklist",
-        kind=TaskListKind.TEMPLATE,
-        **fields,  # type: ignore[arg-type]
-    )
+async def _template_id(conn: AsyncConnection, **fields: Any) -> int:
+    template = await seed_template_list(conn, **fields)
     assert template.id is not None
     return template.id
 

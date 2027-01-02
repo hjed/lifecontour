@@ -1,14 +1,15 @@
-"""Every task-list-by-id route refuses another user's list, and the table of
-those routes is checked against the app itself.
+"""Every task-list-by-id and task-template-by-id route refuses another user's
+list, and the table of those routes is checked against the app itself.
 
 The same guard ``test_journal_ownership.py`` keeps for ``{journal_id}`` routes,
-which cannot see ``{list_id}`` ones. Each route is driven against a second
+which cannot see these. A template's id is a list id, so both share one table.
+Each route is driven against a second
 user's *real* list — an absent id would pass a query that forgot its owner
 filter — and must answer 404, leak nothing of the list, and leave its row
 exactly as it was, so a write that happened and *then* answered 404 cannot pass
 either.
 
-Adding a ``{list_id}`` route fails :class:`TestTaskListOwnershipCoverageIsComplete`
+Adding such a route fails :class:`TestTaskListOwnershipCoverageIsComplete`
 until it is listed in ``CROSS_USER_REQUESTS`` (or in ``COVERED_ELSEWHERE`` with
 its reason).
 """
@@ -30,12 +31,14 @@ from tests.integration.tasks.task_seeding import (
     OTHER_USER_ID,
     create_journal,
     seed_task_list,
+    seed_template_list,
 )
 
 pytestmark = pytest.mark.integration
 
 OTHER_NAME = "Their Private List"
 LIST_ROUTE = "/api/task-lists/{list_id}"
+TEMPLATE_ROUTE = "/api/task-templates/{template_id}"
 
 
 @dataclass(frozen=True)
@@ -50,8 +53,12 @@ class CrossUserRequest:
     route: str
     body: dict[str, Any] | None = None
 
+    @property
+    def names_a_template(self) -> bool:
+        return self.route.startswith(TEMPLATE_ROUTE)
+
     def path(self, list_id: int) -> str:
-        return self.route.replace("{list_id}", str(list_id))
+        return self.route.format(list_id=list_id, template_id=list_id)
 
     def filled_body(self, list_id: int) -> dict[str, Any] | None:
         if self.body is None:
@@ -106,6 +113,7 @@ CROSS_USER_REQUESTS: tuple[CrossUserRequest, ...] = (
     # and asserts none of them leaks.
     CrossUserRequest("GET", LIST_ROUTE + "/tasks"),
     CrossUserRequest("GET", LIST_ROUTE + "/tasks/completed"),
+    CrossUserRequest("GET", TEMPLATE_ROUTE),
 )
 
 # ``(method, route)`` -> why its ownership is asserted somewhere else instead.
@@ -113,11 +121,11 @@ COVERED_ELSEWHERE: dict[tuple[str, str], str] = {}
 
 
 def _mounted_list_id_routes(app: Any) -> set[tuple[str, str]]:
-    """Every ``(method, path)`` the app serves whose path carries a list id."""
+    """Every ``(method, path)`` the app serves that names a list or a template."""
     return {
         (method.upper(), path)
         for path, operations in app.openapi()["paths"].items()
-        if "{list_id}" in path
+        if "{list_id}" in path or path.startswith(TEMPLATE_ROUTE)
         for method in operations
         if method.upper() not in {"HEAD", "OPTIONS"}
     }
@@ -138,6 +146,15 @@ async def foreign_list_id(async_connection: AsyncConnection) -> int:
     return foreign.id
 
 
+@pytest_asyncio.fixture
+async def foreign_template_id(async_connection: AsyncConnection) -> int:
+    foreign = await seed_template_list(
+        async_connection, OTHER_NAME, user_id=OTHER_USER_ID
+    )
+    assert foreign.id is not None
+    return foreign.id
+
+
 class TestTaskListOwnershipIsEnforced:
     @pytest.mark.parametrize(
         "request_spec",
@@ -150,22 +167,28 @@ class TestTaskListOwnershipIsEnforced:
         authenticated_client: AsyncClient,
         async_connection: AsyncConnection,
         foreign_list_id: int,
+        foreign_template_id: int,
     ) -> None:
-        before = await _snapshot(async_connection, foreign_list_id)
+        foreign_id, code = (
+            (foreign_template_id, "TASK_TEMPLATE_NOT_FOUND")
+            if request_spec.names_a_template
+            else (foreign_list_id, "TASK_LIST_NOT_FOUND")
+        )
+        before = await _snapshot(async_connection, foreign_id)
 
         response = await authenticated_client.request(
             request_spec.method,
-            request_spec.path(foreign_list_id),
-            json=request_spec.filled_body(foreign_list_id),
+            request_spec.path(foreign_id),
+            json=request_spec.filled_body(foreign_id),
         )
 
         assert response.status_code == 404, (
             f"{request_spec.method} {request_spec.route} answered "
             f"{response.status_code} for another user's list: {response.text[:400]}"
         )
-        assert response.json()["errors"][0]["code"] == "TASK_LIST_NOT_FOUND"
+        assert response.json()["errors"][0]["code"] == code
         assert OTHER_NAME not in response.text
-        assert await _snapshot(async_connection, foreign_list_id) == before
+        assert await _snapshot(async_connection, foreign_id) == before
 
     async def test_your_journal_cannot_be_associated_with_their_list(
         self,

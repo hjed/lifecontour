@@ -139,6 +139,7 @@ class TestAuthenticationRequirements:
         [
             ("GET", "/api/task-lists", None),
             ("GET", "/api/task-lists/1", None),
+            ("GET", "/api/task-templates/1", None),
             (
                 "POST",
                 "/api/task-lists",

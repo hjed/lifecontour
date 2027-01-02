@@ -1,0 +1,106 @@
+"""Integration tests: the task template endpoints, as a client meets them.
+
+The rules are proved in ``test_task_template_read_service_integration.py``, and
+another user's template in ``test_task_list_ownership.py``; this file is about
+the shape of each answer and refusal.
+"""
+
+import pytest
+from core_shared.models.tasks import RegenerationMode, SeriesAttachment, TaskIcon
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from tests.integration.tasks.task_seeding import (
+    ARCHIVED_AT,
+    create_contact,
+    create_list_task,
+    link_contact,
+    seed_series,
+    seed_task_list,
+    seed_task_list_id,
+    seed_template_list,
+)
+
+pytestmark = pytest.mark.integration
+
+TEMPLATES = "/api/task-templates"
+
+
+class TestReadingOneTemplate:
+    async def test_it_answers_the_template_its_series_and_its_tasks(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        series_id = await seed_series(async_connection, "Club meetings")
+        template = await seed_template_list(
+            async_connection,
+            "Meeting prep",
+            icon=TaskIcon.LUGGAGE,
+            archived_at=ARCHIVED_AT,
+            series_attachment=SeriesAttachment(
+                series_id=series_id, mode=RegenerationMode.EACH_JOURNAL
+            ),
+        )
+        assert template.id is not None
+        task_id = await create_list_task(
+            async_connection,
+            task_list_id=template.id,
+            text="Book the room",
+            flagged=True,
+            icon=TaskIcon.LUGGAGE,
+        )
+        await seed_task_list(async_connection, copied_from_template_id=template.id)
+        contact_id = await create_contact(async_connection, first_name="Sarah")
+        await link_contact(async_connection, task_id=task_id, contact_id=contact_id)
+
+        response = await authenticated_client.get(f"{TEMPLATES}/{template.id}")
+
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert (data["type"], data["id"]) == ("task-templates", str(template.id))
+        assert data["links"]["self"].endswith(f"{TEMPLATES}/{template.id}")
+        attributes = data["attributes"]
+        assert attributes.pop("created_at") is not None
+        assert attributes.pop("updated_at") is not None
+        assert attributes == {
+            "name": "Meeting prep",
+            "icon": "luggage",
+            "archived": True,
+            "archived_at": ARCHIVED_AT.isoformat().replace("+00:00", "Z"),
+            "task_count": 1,
+            "copy_count": 1,
+            "attached_series": {
+                "id": str(series_id),
+                "name": "Club meetings",
+                "regeneration_mode": "each_journal",
+            },
+            "tasks": [
+                {
+                    "id": task_id,
+                    "text": "Book the room",
+                    "flagged": True,
+                    "icon": "luggage",
+                    "contacts": [
+                        {"id": contact_id, "display_name": "Sarah", "photo_url": None}
+                    ],
+                }
+            ],
+        }
+
+    async def test_a_working_list_is_not_found(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        list_id = await seed_task_list_id(async_connection)
+
+        response = await authenticated_client.get(f"{TEMPLATES}/{list_id}")
+
+        assert response.status_code == 404
+        (error,) = response.json()["errors"]
+        assert error["code"] == "TASK_TEMPLATE_NOT_FOUND"
+
+    @pytest.mark.parametrize("template_id", ["0", "2147483648", "packing"])
+    async def test_an_id_out_of_range_is_refused(
+        self, authenticated_client: AsyncClient, template_id: str
+    ) -> None:
+        response = await authenticated_client.get(f"{TEMPLATES}/{template_id}")
+
+        assert response.status_code == 400
