@@ -322,7 +322,7 @@ This type does not extend OUTDOOR_ACTIVITY or FITNESS. It uses base journal fiel
 
 The last five, with repairing gear, routine inspection and routine maintenance, correspond one-to-one to Snipe-IT's maintenance kinds (see the [Snipe-IT integration specification](snipe-it-integration-product-specification.md)); retiring gear has no Snipe-IT equivalent.
 
-Users should be able to select or create a gear item inline when creating or editing a GEAR_MAINTENANCE journal.
+Users should be able to add several gear items, selecting or creating each inline, and remove them when creating or editing a GEAR_MAINTENANCE journal. An edit saves only the items added and removed, so gear the journal gained in the meantime is kept.
 
 The API and MCP replace the list with `gear_item_ids`, or change it with `add_gear_item_ids` and `remove_gear_item_ids`. A client that read the list earlier should send its changes, so gear added since is not dropped. The older `gear_item_id` is still accepted for a journal with one gear item, and is refused where it could not say which of several to change. The PDF logbook names every item.
 

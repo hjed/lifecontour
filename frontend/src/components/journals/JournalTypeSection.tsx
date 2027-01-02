@@ -40,6 +40,7 @@ import type {
   FitnessData,
   OutdoorPlanningData,
   OutdoorTrainingData,
+  GearMaintenanceChanges,
   GearMaintenanceData,
   GearUsageData,
 } from '@/types/journals';
@@ -90,6 +91,7 @@ type TypeSectionData =
   | CrossCountrySkiingData
   | OutdoorPlanningData
   | OutdoorTrainingData
+  | GearMaintenanceChanges
   | GearMaintenanceData
   | GearUsageData;
 
@@ -427,7 +429,7 @@ function TypeSpecificContent({
         <GearMaintenanceTypeEditor
           journalId={journalId}
           data={typeData as GearMaintenanceData | undefined}
-          onSave={makeEditorSave<GearMaintenanceData>(onSave, type)}
+          onSave={makeEditorSave<GearMaintenanceChanges>(onSave, type)}
         />
       );
     case JournalType.GEAR_USAGE:

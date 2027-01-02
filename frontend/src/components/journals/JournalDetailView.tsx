@@ -34,6 +34,7 @@ import type {
   JoggingData,
   OutdoorPlanningData,
   OutdoorTrainingData,
+  GearMaintenanceChanges,
   GearMaintenanceData,
   GearUsageData,
   JournalTypeData,
@@ -126,6 +127,7 @@ type JournalTypeSaveData =
   | JoggingData
   | OutdoorPlanningData
   | OutdoorTrainingData
+  | GearMaintenanceChanges
   | GearMaintenanceData
   | GearUsageData;
 
