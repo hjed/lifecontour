@@ -76,6 +76,25 @@ class SqlGearMaintenanceDataRepository(GearMaintenanceDataRepository):
         )
         return tuple(result.scalars())
 
+    async def find_unknown_gear(
+        self, journal_id: int, gear_item_ids: tuple[UUID, ...]
+    ) -> tuple[UUID, ...]:
+        """Which of the gear items the journal's owner does not have."""
+        result = await self.connection.execute(
+            text(
+                """
+                SELECT g.id
+                FROM gear_items g
+                JOIN journals j ON j.user_id = g.user_id
+                WHERE j.id = :journal_id
+                  AND g.id = ANY(:gear_item_ids)
+                """
+            ),
+            {"journal_id": journal_id, "gear_item_ids": list(gear_item_ids)},
+        )
+        owned = set(result.scalars())
+        return tuple(item for item in gear_item_ids if item not in owned)
+
     async def replace_gear_items(
         self, journal_id: int, gear_item_ids: tuple[UUID, ...]
     ) -> None:

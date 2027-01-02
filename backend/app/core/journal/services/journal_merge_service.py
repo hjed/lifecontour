@@ -46,6 +46,7 @@ from app.core.journal.models.events import (
     format_event_date_range,
 )
 from app.core.journal.models.repositories import JournalRepository
+from app.core.journal.services.journal_type_data_helpers import refuse_unknown_gear
 from app.core.journal.services.type_data_coercion import coerce_type_data_override
 from app.core.tasks.services.task_journal_merge_service import (
     TaskJournalMergeService,
@@ -877,9 +878,19 @@ class JournalMergeService:
         fitness_merge_mode: FitnessMergeMode,
         transaction: AsyncConnection,
     ) -> None:
+        maintenance_overrides = await self._type_data_overrides_for(
+            GEAR_MAINTENANCE_TABLE, overrides, transaction
+        )
+        if "gear_item_ids" in maintenance_overrides:
+            raise JournalValidationError(
+                "gear_item_ids", "Cannot be chosen in a merge; edit the merged journal"
+            )
         maintenance_repo = SqlGearMaintenanceDataRepository(transaction)
         target_gear = await maintenance_repo.list_gear_item_ids(target_id)
         source_gear = await maintenance_repo.list_gear_item_ids(source_id)
+        chosen = maintenance_overrides.get("gear_item_id")
+        if chosen is not None and chosen not in target_gear + source_gear:
+            await refuse_unknown_gear(target_id, (chosen,), maintenance_repo)
 
         table_names = set(_JOURNAL_TYPE_TABLE_MAP.values())
         for table_name in table_names:
@@ -938,9 +949,13 @@ class JournalMergeService:
                     target_gear,
                     source_gear,
                     source_wins=default_survivor is source,
-                    overrides=overrides,
+                    overrides=maintenance_overrides,
                     transaction=transaction,
                 )
+                if target_row and target_gear != (
+                    await maintenance_repo.list_gear_item_ids(target_id)
+                ):
+                    changed_fields[f"{GEAR_MAINTENANCE_TABLE}_updated"] = True
 
     async def _merge_maintained_gear(
         self,
@@ -953,15 +968,8 @@ class JournalMergeService:
         transaction: AsyncConnection,
     ) -> None:
         """Make the merged GEAR_MAINTENANCE entry list the surviving gear."""
-        type_overrides = await self._type_data_overrides_for(
-            GEAR_MAINTENANCE_TABLE, overrides, transaction
-        )
-        if "gear_item_ids" in type_overrides:
-            raise JournalValidationError(
-                "gear_item_ids", "Cannot be chosen in a merge; edit the merged journal"
-            )
-        chosen = type_overrides.get("gear_item_id")
-        if "gear_item_id" in type_overrides and chosen is None:
+        chosen = overrides.get("gear_item_id")
+        if "gear_item_id" in overrides and chosen is None:
             raise JournalValidationError("gear_item_id", "Required")
 
         await SqlGearMaintenanceDataRepository(transaction).replace_gear_items(

@@ -77,12 +77,16 @@ const MAINTENANCE_TYPES = [
 ] as const;
 
 /**
- * This editor changes one gear item. Sending back the list it loaded would
- * contradict that change, or gear added to the journal since.
+ * This editor changes one gear item. Sending back gear it only loaded would
+ * contradict that change, or a change made to the journal's gear since.
  */
-function withoutGearList(data: GearMaintenanceData): GearMaintenanceData {
+function withoutLoadedGear(
+  data: GearMaintenanceData,
+  gearItemPicked: boolean
+): GearMaintenanceData {
   const changes = { ...data };
   delete changes.gear_item_ids;
+  if (!gearItemPicked) delete changes.gear_item_id;
   return changes;
 }
 
@@ -102,6 +106,7 @@ export function GearMaintenanceTypeEditor({
     useGearItemSelectorFocus(createDialogOpen);
   const [newGearItemName, setNewGearItemName] = useState('');
   const [isCreatingGearItem, setIsCreatingGearItem] = useState(false);
+  const [gearItemPicked, setGearItemPicked] = useState(false);
 
   const queryClient = useQueryClient();
   const { data: gearItems } = useQuery({
@@ -120,7 +125,10 @@ export function GearMaintenanceTypeEditor({
     initialData: data ?? DEFAULT_DATA,
     onSave:
       onSave &&
-      ((saved: GearMaintenanceData) => onSave(withoutGearList(saved))),
+      (async (edited: GearMaintenanceData) => {
+        await onSave(withoutLoadedGear(edited, gearItemPicked));
+        setGearItemPicked(false);
+      }),
     createMode,
     onChange,
   });
@@ -128,6 +136,11 @@ export function GearMaintenanceTypeEditor({
   const selectedGearItem = gearItems?.find(
     (g: GearItem) => g.id === editData.gear_item_id
   );
+
+  const pickGearItem = (gearItemId: string | null) => {
+    setGearItemPicked(true);
+    setEditData(prev => ({ ...prev, gear_item_id: gearItemId }));
+  };
 
   const handleCreateGearItem = async () => {
     if (!newGearItemName.trim()) return;
@@ -143,7 +156,7 @@ export function GearMaintenanceTypeEditor({
         },
       });
       await invalidateAfterMutation(queryClient, { queryKey: ['gear-items'] });
-      setEditData(prev => ({ ...prev, gear_item_id: newItem.id }));
+      pickGearItem(newItem.id);
       setCreateDialogOpen(false);
       setNewGearItemName('');
       toast.success('Gear item created');
@@ -193,7 +206,10 @@ export function GearMaintenanceTypeEditor({
         summaryTestId='gear-maintenance-summary'
         onEdit={handleEdit}
         onSave={handleSave}
-        onCancel={handleCancel}
+        onCancel={() => {
+          setGearItemPicked(false);
+          handleCancel();
+        }}
       >
         <div className='space-y-4'>
           <div className='flex flex-col space-y-2'>
@@ -253,13 +269,9 @@ export function GearMaintenanceTypeEditor({
                           key={item.id}
                           value={item.name}
                           onSelect={() => {
-                            setEditData(prev => ({
-                              ...prev,
-                              gear_item_id:
-                                item.id === editData.gear_item_id
-                                  ? null
-                                  : item.id,
-                            }));
+                            pickGearItem(
+                              item.id === editData.gear_item_id ? null : item.id
+                            );
                             setOpenCombobox(false);
                           }}
                         >

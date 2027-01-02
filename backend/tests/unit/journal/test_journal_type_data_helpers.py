@@ -161,6 +161,13 @@ def _maintenance_repo(*stored: UUID) -> AsyncMock:
     repo.find_by_journal_id.return_value = GearMaintenanceData(
         journal_id=5, gear_item_ids=stored, maintenance_type="routine inspection"
     )
+    repo.find_unknown_gear.return_value = ()
+    return repo
+
+
+def _new_maintenance_repo() -> AsyncMock:
+    repo = _maintenance_repo()
+    repo.find_by_journal_id.return_value = None
     return repo
 
 
@@ -342,8 +349,7 @@ class TestUpdateGearMaintenanceGear:
 
     @pytest.mark.asyncio
     async def test_a_new_entry_may_copy_what_was_read_from_another(self) -> None:
-        repo = AsyncMock()
-        repo.find_by_journal_id.return_value = None
+        repo = _new_maintenance_repo()
 
         await _update_maintenance(
             repo,
@@ -357,9 +363,25 @@ class TestUpdateGearMaintenanceGear:
         assert repo.save.await_args.args[0].gear_item_ids == (ROPE, HARNESS)
 
     @pytest.mark.asyncio
+    async def test_a_new_entry_refuses_two_different_answers(self) -> None:
+        repo = _new_maintenance_repo()
+
+        with pytest.raises(JournalValidationError) as caught:
+            await _update_maintenance(
+                repo,
+                {
+                    "gear_item_id": str(HELMET),
+                    "gear_item_ids": [str(ROPE)],
+                    "maintenance_type": "calibration",
+                },
+            )
+
+        assert caught.value.field == "gear_item_ids"
+        repo.save.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_a_new_entry_needs_gear(self) -> None:
-        repo = AsyncMock()
-        repo.find_by_journal_id.return_value = None
+        repo = _new_maintenance_repo()
 
         with pytest.raises(JournalValidationError) as caught:
             await _update_maintenance(repo, {"maintenance_type": "calibration"})

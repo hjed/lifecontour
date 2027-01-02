@@ -188,9 +188,13 @@ describe('MergeResolutionDialog', () => {
     expect(screen.getByText(/No conflicts detected/i)).toBeInTheDocument();
     unmount();
 
-    render(renderMerge(['g2']));
+    const single = render(renderMerge(['g2']));
     expect(screen.queryByText(/No conflicts detected/i)).toBeNull();
     expect(screen.queryByText(/gear item ids/i)).toBeNull();
+    single.unmount();
+
+    render(renderMerge(['g2', 'g3']));
+    expect(screen.getByText(/No conflicts detected/i)).toBeInTheDocument();
   });
 
   describe('calendar conflicts', () => {
