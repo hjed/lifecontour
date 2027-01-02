@@ -198,14 +198,14 @@ class TaskListService:
         index: int,
         transaction: AsyncConnection,
     ) -> list[TaskList]:
-        """Move one of the owner's lists to a new place among their active lists.
+        """Move one of the owner's lists to a new place among their listed lists.
 
         Every one of the owner's lists is locked first, so a concurrent move
         waits and then builds on this one's order rather than writing back the
-        order it read before. ``index`` counts active lists only, the view a
-        person reorders; archived lists and templates keep their place relative
-        to their neighbours, and an index past the end moves the list to the bottom (see
-        :func:`reorder_task_lists`). Every list is then renumbered densely.
+        order it read before. ``index`` counts the lists the active listing
+        returns, the view a person reorders; every other list keeps its place
+        relative to its neighbours, and an index past the end moves the list to
+        the bottom (see :func:`reorder_task_lists`). Every list is then renumbered densely.
 
         Publishes no event: reordering is not part of a list's history.
 
@@ -225,13 +225,17 @@ class TaskListService:
         moved.ensure_working_list()
         moved.ensure_writable()
 
+        listed = await self._active_listing(user_id)
         await self.task_list_repo.reposition(
-            user_id, reorder_task_lists(locked, task_list_id, index)
+            user_id,
+            reorder_task_lists(
+                locked,
+                task_list_id,
+                index,
+                listed_ids=[each.id for each in listed if each.id is not None],
+            ),
         )
-        active = await self.task_list_repo.list_for_user(
-            user_id, TaskListListing(archived=TaskListArchiveFilter.ACTIVE)
-        )
-        return list(active.task_lists)
+        return await self._active_listing(user_id)
 
     @transactional
     async def archive_task_list(
@@ -426,6 +430,12 @@ class TaskListService:
         if stored is None:
             raise TaskListNotFoundError(task_list_id)
         return stored
+
+    async def _active_listing(self, user_id: str) -> list[TaskList]:
+        active = await self.task_list_repo.list_for_user(
+            user_id, TaskListListing(archived=TaskListArchiveFilter.ACTIVE)
+        )
+        return list(active.task_lists)
 
     async def _set_archived_at(
         self,

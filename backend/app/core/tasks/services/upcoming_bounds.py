@@ -5,14 +5,15 @@ from __future__ import annotations
 import datetime
 from typing import TYPE_CHECKING
 
-from core_shared.models.tasks import OVERDUE_DASHBOARD_DAYS
+from core_shared.models.tasks import OVERDUE_DASHBOARD_DAYS, upcoming_window
 
-from app.core.journal.services.journal_date_resolver import local_window
+from app.core.journal.services.journal_date_resolver import local_window, today_in
 from app.core.tasks.models.upcoming_bounds import UpcomingTaskBounds
 
 if TYPE_CHECKING:
     from zoneinfo import ZoneInfo
 
+    from core_shared.models.journals import EventDateRange
     from core_shared.models.tasks import UpcomingWindow
 
 
@@ -36,3 +37,13 @@ def upcoming_task_bounds(window: UpcomingWindow, zone: ZoneInfo) -> UpcomingTask
         first_due_date=first_overdue_day,
         last_due_date=window.last_day,
     )
+
+
+def timely_window(
+    zone: ZoneInfo, now: datetime.datetime | None = None
+) -> EventDateRange:
+    """The dashboard's upcoming window in ``zone``, as instants.
+
+    An instance list is timely once its journal starts by the window's end.
+    """
+    return upcoming_task_bounds(upcoming_window(today_in(zone, now)), zone).window
