@@ -258,6 +258,14 @@ _LISTING_ORDERS = {
     TaskListArchiveFilter.ALL: _IN_USER_ORDER,
 }
 
+_CREATION_ORDER = "ORDER BY created_at, id"
+
+_TEMPLATE_LISTING_ORDERS = {
+    **_LISTING_ORDERS,
+    TaskListArchiveFilter.ACTIVE: _CREATION_ORDER,
+    TaskListArchiveFilter.ALL: _CREATION_ORDER,
+}
+
 _NAME_CONTAINS = "AND name ILIKE :name_pattern ESCAPE '\\'"
 
 
@@ -502,7 +510,8 @@ class SqlTaskListRepository(TaskListRepository):
             text(
                 f"SELECT {_TASK_LIST_COLUMNS} FROM task_lists "
                 "WHERE user_id = :user_id AND kind = :template_kind "
-                f"{_TEMPLATE_ARCHIVE_CLAUSES[archived]} {_LISTING_ORDERS[archived]}"
+                f"{_TEMPLATE_ARCHIVE_CLAUSES[archived]} "
+                f"{_TEMPLATE_LISTING_ORDERS[archived]}"
             ),
             {"user_id": user_id, "template_kind": TaskListKind.TEMPLATE.value},
         )

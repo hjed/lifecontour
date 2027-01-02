@@ -1534,7 +1534,7 @@ class TestReassociateJournal:
 
 
 class TestListTemplates:
-    async def test_active_and_all_come_in_order_and_archived_latest_first(
+    async def test_active_and_all_come_oldest_first_and_archived_latest_first(
         self, repository: SqlTaskListRepository, async_connection: AsyncConnection
     ) -> None:
         async def saved(name: str, archived_at: datetime | None = None) -> TaskList:
@@ -1542,11 +1542,11 @@ class TestListTemplates:
                 async_connection, name, archived_at=archived_at
             )
 
-        await saved("Weekend")
+        weekend = await saved("Weekend")
         await saved("Retired last", ARCHIVED_LATER)
         await saved("Retired first", ARCHIVED_EARLIER)
-        trip = await saved("Trip")
-        await set_position(async_connection, trip, 0)
+        await saved("Trip")
+        await set_position(async_connection, weekend, 9)
 
         listed = {
             archived: [
@@ -1560,9 +1560,9 @@ class TestListTemplates:
             TaskListArchiveFilter.ARCHIVED: ["Retired last", "Retired first"],
             TaskListArchiveFilter.ALL: [
                 "Weekend",
-                "Trip",
                 "Retired last",
                 "Retired first",
+                "Trip",
             ],
         }
 

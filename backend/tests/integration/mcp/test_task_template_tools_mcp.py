@@ -166,6 +166,14 @@ class TestListTaskTemplates:
         assert "tasks" not in active["templates"][0]
         assert [each["id"] for each in archived["templates"]] == [retired.id]
 
+    async def test_none_is_an_empty_answer(
+        self, authenticated_lifespan_client: Any
+    ) -> None:
+        async with authenticated_lifespan_client() as client:
+            answer = await _answered(client, "list_task_templates")
+
+        assert answer["templates"] == []
+
     async def test_an_unknown_filter_is_refused(
         self, authenticated_lifespan_client: Any
     ) -> None:

@@ -1448,7 +1448,8 @@ class TaskListRepository(ABC):
     ) -> list[TaskList]:
         """The user's templates for one archived filter, and no other list.
 
-        Ordered as :meth:`list_for_user` orders each filter.
+        Oldest first for ``ACTIVE`` and ``ALL``, whatever their positions, and
+        most recently archived first for ``ARCHIVED``.
         """
 
     @abstractmethod

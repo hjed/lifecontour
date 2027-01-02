@@ -149,6 +149,14 @@ class TestListingTemplates:
             "Retired"
         ]
 
+    async def test_none_is_an_empty_answer(
+        self, authenticated_client: AsyncClient
+    ) -> None:
+        response = await authenticated_client.get(TEMPLATES)
+
+        assert response.status_code == 200
+        assert response.json()["data"] == []
+
     async def test_an_unknown_filter_is_refused(
         self, authenticated_client: AsyncClient
     ) -> None:
