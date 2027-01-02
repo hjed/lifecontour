@@ -27,6 +27,7 @@ from core_shared.models.tasks import (
     TaskReopenNotAcknowledgedError,
     TaskStatus,
     TaskStatusTransitionError,
+    TaskTemplateNotFoundError,
     TaskValidationError,
 )
 
@@ -252,6 +253,17 @@ class TestATemplateIsNotAWorkingList:
         assert error.status == "409"
         assert "12" in (error.detail or "")
         assert "template" in (error.detail or "")
+
+
+@pytest.mark.unit
+class TestAMissingTemplate:
+    def test_it_has_its_own_code_and_names_the_id(self) -> None:
+        response = create_domain_error_response(TaskTemplateNotFoundError(12))
+
+        error = response.errors[0]
+        assert error.code == "TASK_TEMPLATE_NOT_FOUND"
+        assert error.status == "404"
+        assert error.detail == "Task template with ID 12 not found"
 
 
 @pytest.mark.unit

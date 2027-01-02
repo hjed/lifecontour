@@ -29,6 +29,7 @@ from core_shared.models.history import Provenance
 from core_shared.models.journals import EventDateRange, Journal
 from core_shared.models.journals.event_state import EventState
 from core_shared.models.tasks import (
+    SeriesAttachment,
     TaskIcon,
     TaskList,
     TaskListKind,
@@ -876,6 +877,7 @@ async def seed_task_list(
     associated_journal_id: int | None = None,
     kind: TaskListKind = TaskListKind.ORDINARY,
     copied_from_template_id: int | None = None,
+    series_attachment: SeriesAttachment | None = None,
 ) -> TaskList:
     """Insert a task list through the repository and return it as persisted.
 
@@ -893,6 +895,7 @@ async def seed_task_list(
             associated_journal_id=associated_journal_id,
             kind=kind,
             copied_from_template_id=copied_from_template_id,
+            series_attachment=series_attachment,
         )
     )
 

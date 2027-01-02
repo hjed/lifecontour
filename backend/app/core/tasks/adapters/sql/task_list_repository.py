@@ -187,6 +187,16 @@ _REPOSITION = text(
     """
 )
 
+_COUNT_COPIES_BY_TEMPLATE = text(
+    """
+    SELECT copied_from_template_id, COUNT(*) AS copy_count
+    FROM task_lists
+    WHERE copied_from_template_id = ANY(CAST(:template_ids AS integer[]))
+      AND user_id = :user_id
+    GROUP BY copied_from_template_id
+    """
+)
+
 # Each template's next copy. The journal order is settled by the lists' own, so
 # two copies on one journal still give one answer.
 _NEXT_COPIES = """
@@ -478,6 +488,18 @@ class SqlTaskListRepository(TaskListRepository):
             _FIND_FOR_TASKS, {"task_ids": list(task_ids), "user_id": user_id}
         )
         return {row.task_id: _row_to_task_list(row) for row in result.fetchall()}
+
+    async def count_copies_by_template(
+        self, template_ids: Sequence[int], user_id: str
+    ) -> dict[int, int]:
+        """How many of the user's lists were copied from each template."""
+        if not template_ids:
+            return {}
+        result = await self.conn.execute(
+            _COUNT_COPIES_BY_TEMPLATE,
+            {"template_ids": list(template_ids), "user_id": user_id},
+        )
+        return {int(row.copied_from_template_id): int(row.copy_count) for row in result}
 
     async def list_for_user(
         self,

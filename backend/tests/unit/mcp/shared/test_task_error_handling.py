@@ -25,6 +25,7 @@ from core_shared.models.tasks import (
     TaskNotFoundError,
     TaskStatus,
     TaskStatusTransitionError,
+    TaskTemplateNotFoundError,
     TaskValidationError,
 )
 
@@ -117,6 +118,12 @@ class TestTaskErrorsReachTheClient:
 
         assert response["error"] == "Task error"
         assert "template" in response["message"]
+
+    async def test_a_missing_template_is_not_found(self) -> None:
+        response = await _render(TaskTemplateNotFoundError(12))
+
+        assert response["error"] == "Not found"
+        assert "Task template with ID 12" in response["message"]
 
     async def test_a_list_that_changed_under_a_reorder_says_to_read_it_again(
         self,

@@ -1491,6 +1491,15 @@ class JournalSeriesRepository(ABC):
         pass
 
     @abstractmethod
+    async def find_names_by_ids(
+        self, series_ids: Sequence[UUID], user_id: str
+    ) -> dict[UUID, str]:
+        """The names of the user's series among ``series_ids``, keyed by id.
+
+        An id that is missing or another user's is absent.
+        """
+
+    @abstractmethod
     async def find_all(self, user_id: str) -> list[JournalSeries]:
         """Get all series for a user, ordered by name."""
         pass

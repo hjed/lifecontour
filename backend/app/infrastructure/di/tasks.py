@@ -31,6 +31,7 @@ from app.core.tasks.services.task_list_read_service import TaskListReadService
 from app.core.tasks.services.task_list_service import TaskListService
 from app.core.tasks.services.task_read_service import TaskReadService
 from app.core.tasks.services.task_service import TaskService
+from app.core.tasks.services.task_template_read_service import TaskTemplateReadService
 from app.infrastructure.events.outbox_event_publisher import OutboxEventPublisher
 
 
@@ -115,6 +116,22 @@ class TaskProvider(Provider):
             journal_repo=journal_repo,
             calendar_info_repo=calendar_info_repo,
             date_resolver=date_resolver,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def task_template_read_service(
+        self,
+        task_list_repo: TaskListRepository,
+        task_repo: TaskRepository,
+        contact_repo: ContactRepository,
+        series_repo: JournalSeriesRepository,
+    ) -> TaskTemplateReadService:
+        """Provide the template read service, which writes nothing."""
+        return TaskTemplateReadService(
+            task_list_repo=task_list_repo,
+            task_repo=task_repo,
+            contact_repo=contact_repo,
+            series_repo=series_repo,
         )
 
     @provide(scope=Scope.REQUEST)

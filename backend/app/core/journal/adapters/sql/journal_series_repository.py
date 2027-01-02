@@ -31,6 +31,14 @@ _FIND_AND_HOLD = text(
     """
 )
 
+_FIND_NAMES = text(
+    """
+    SELECT id, name
+    FROM journal_series
+    WHERE id = ANY(:series_ids) AND user_id = :user_id
+    """
+)
+
 _CANDIDATE_NOT_CANCELLED = """
     NOT EXISTS (
         SELECT 1 FROM journal_calendar_info info
@@ -159,6 +167,17 @@ class SqlJournalSeriesRepository(JournalSeriesRepository):
         )
         next_id: int | None = result.scalar_one_or_none()
         return next_id
+
+    async def find_names_by_ids(
+        self, series_ids: Sequence[UUID], user_id: str
+    ) -> dict[UUID, str]:
+        """The names of the user's series among ``series_ids``, keyed by id."""
+        if not series_ids:
+            return {}
+        result = await self.conn.execute(
+            _FIND_NAMES, {"series_ids": list(series_ids), "user_id": user_id}
+        )
+        return {row.id: row.name for row in result}
 
     async def find_all(self, user_id: str) -> list[JournalSeries]:
         """Get all series for a user, ordered by name."""

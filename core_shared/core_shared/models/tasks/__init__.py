@@ -21,6 +21,7 @@ from .exceptions import (
     TaskNotFoundError,
     TaskReopenNotAcknowledgedError,
     TaskStatusTransitionError,
+    TaskTemplateNotFoundError,
     TaskValidationError,
 )
 from .journal_detachment import TaskJournalDetachment
@@ -85,6 +86,7 @@ from .task_recurrence import (
     TaskRecurrence,
 )
 from .task_status import TaskStatus, is_status_transition_allowed
+from .template import AttachedSeries, TemplateTask, TemplateView, TemplateWithTasks
 from .upcoming import (
     DEFAULT_UPCOMING_DAYS_AHEAD,
     MAX_UPCOMING_DAYS_AHEAD,
@@ -98,6 +100,7 @@ from .upcoming import (
 
 __all__ = [
     "AssociatedListTasks",
+    "AttachedSeries",
     "DEFAULT_UPCOMING_DAYS_AHEAD",
     "MAX_TASK_LIST_NAME_LENGTH",
     "MAX_UPCOMING_DAYS_AHEAD",
@@ -159,7 +162,11 @@ __all__ = [
     "TaskReopenNotAcknowledgedError",
     "TaskStatus",
     "TaskStatusTransitionError",
+    "TaskTemplateNotFoundError",
     "TaskValidationError",
+    "TemplateTask",
+    "TemplateView",
+    "TemplateWithTasks",
     "UpcomingTasks",
     "UpcomingWindow",
     "build_task_read_model",

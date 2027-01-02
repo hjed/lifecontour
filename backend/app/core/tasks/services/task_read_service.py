@@ -31,7 +31,6 @@ from core_shared.models.tasks import (
     DEFAULT_UPCOMING_DAYS_AHEAD,
     AssociatedListTasks,
     JournalTaskGroups,
-    TaskContactRef,
     TaskJournalAnchor,
     TaskJournalRef,
     TaskListNotFoundError,
@@ -55,9 +54,7 @@ from app.core.journal.services.journal_date_resolver import (
     journal_last_day,
     today_in,
 )
-from app.core.journal.services.journal_enrichment_service import (
-    contact_display_name,
-)
+from app.core.tasks.services.contact_refs import resolve_contact_refs
 from app.core.tasks.services.journal_refs import resolve_journal_refs
 from app.core.tasks.services.upcoming_bounds import upcoming_task_bounds
 
@@ -995,13 +992,14 @@ class TaskReadService:
             ),
             timezone,
         )
-        contact_refs = await self._contact_refs_by_id(
+        contact_refs = await resolve_contact_refs(
+            self.contact_repo,
+            user_id,
             _ordered_unique(
                 contact_id
                 for task in tasks
                 for contact_id in contacts.get(task.id or 0, [])
             ),
-            user_id=user_id,
         )
         list_refs = {
             list_id: _to_list_ref(list_id, task_list)
@@ -1133,36 +1131,3 @@ class TaskReadService:
         if ref is None:
             raise JournalNotFoundError(journal_id)
         return ref
-
-    async def _contact_refs_by_id(
-        self, contact_ids: Sequence[int], *, user_id: str
-    ) -> dict[int, TaskContactRef]:
-        """Every contact across every task, keyed by id, from one name lookup.
-
-        Keyed rather than ordered because the order belongs to each *task's*
-        links, not to this set: a listing de-duplicates the ids across tasks to
-        ask once, then re-reads each task's own link order out of this mapping.
-
-        An id with no row is simply absent: ``task_contacts`` cascades from the
-        contact side, so a deleted contact takes its link with it and this is
-        only reachable through a race. Another user's contact is absent too:
-        the lookup is owner-scoped.
-        """
-        if not contact_ids:
-            return {}
-
-        names = await self.contact_repo.find_names_by_ids(
-            list(contact_ids), user_id=user_id
-        )
-        refs: dict[int, TaskContactRef] = {}
-        for contact_id in contact_ids:
-            found = names.get(contact_id)
-            if found is None:
-                continue
-            first_name, last_name, photo_url = found
-            refs[contact_id] = TaskContactRef(
-                id=contact_id,
-                display_name=contact_display_name(first_name, last_name, contact_id),
-                photo_url=photo_url,
-            )
-        return refs
