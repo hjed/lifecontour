@@ -730,13 +730,13 @@ def _journal_deleted_event(*imported: str) -> StreamEvent:
 
 
 @pytest.mark.asyncio
-async def test_handle_journal_deleted_deletes_an_imported_record(
+async def test_handle_journal_deleted_deletes_every_imported_record(
     mock_stream_client: AsyncMock,
     mock_session_factory: MagicMock,
 ) -> None:
-    """An imported journal's record is reached through the event, not a sync row.
+    """An imported journal's records are reached through the event, not sync rows.
 
-    Its row names no journal, so the handler's "did this journal put anything
+    Their rows name no journal, so the handler's "did this journal put anything
     in Snipe-IT?" query finds nothing and used to return before doing anything.
     """
     consumer = SnipeItWorkerStreamConsumer(
@@ -754,11 +754,14 @@ async def test_handle_journal_deleted_deletes_an_imported_record(
         patch("worker._get_auth_data", return_value={"mock": "auth"}),
         patch("worker._create_sync_service", return_value=mock_sync_service),
     ):
-        await consumer._handle_event(_journal_deleted_event("snipeit_maint:17"))
+        await consumer._handle_event(
+            _journal_deleted_event("snipeit_maint:17", "snipeit_maint:18")
+        )
 
-    mock_sync_service.delete_maintenance_record.assert_called_once()
-    call = mock_sync_service.delete_maintenance_record.call_args
-    assert call.kwargs["external_id"] == "snipeit_maint:17"
+    assert [
+        call.kwargs["external_id"]
+        for call in mock_sync_service.delete_maintenance_record.call_args_list
+    ] == ["snipeit_maint:17", "snipeit_maint:18"]
     mock_sync_service.delete_pushed_maintenance.assert_not_called()
     mock_sync_service._api_client.close.assert_called_once()
 

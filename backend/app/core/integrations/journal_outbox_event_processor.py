@@ -59,6 +59,9 @@ from core_shared.models.participant_email import (
 )
 from core_shared.models.route import Route
 from core_shared.models.strava_athlete_mapping import StravaAthleteMapping
+from core_shared.repositories.maintenance_record_repository import (
+    MaintenanceRecordRepository,
+)
 from core_shared.repositories.merged_alias_repository import (
     MergedAlias,
     MergedAliasRepository,
@@ -682,6 +685,7 @@ class JournalOutboxEventProcessor:
 
         # Save fitness data and journal types if present (Strava-sourced events)
         await self._persist_fitness_and_types(created_journal.id, journal_data)
+        await self._note_maintained_gear(created_journal.id, payload)
 
         # Save GPX route if present (Strava-sourced events with GPS data)
         await self._persist_route_from_gpx(created_journal.id, journal_data)
@@ -1168,6 +1172,7 @@ class JournalOutboxEventProcessor:
 
         # Update fitness data and journal types if present (Strava-sourced events)
         await self._persist_fitness_and_types(existing_journal_id, journal_data)
+        await self._note_maintained_gear(existing_journal_id, payload)
 
         # Update GPX route if present (Strava-sourced events with GPS data)
         await self._persist_route_from_gpx(existing_journal_id, journal_data)
@@ -2575,6 +2580,25 @@ class JournalOutboxEventProcessor:
             indoor=indoor,
         )
 
+    async def _note_maintained_gear(
+        self, journal_id: int, payload: JournalSyncEventData
+    ) -> None:
+        """Note on a maintenance's sync row that its journal lists its gear.
+
+        Only an item its journal listed can be one the user removed from it.
+        """
+        maintenance = payload.journal_data.get("gear_maintenance_data")
+        if payload.integration_source != "snipeit_maintenance" or not isinstance(
+            maintenance, dict
+        ):
+            return
+        await MaintenanceRecordRepository(self.connection).note_listed_gear(
+            payload.external_event_id,
+            str(maintenance.get("gear_item_id")),
+            journal_id,
+            user_id=payload.journal_data["user_id"],
+        )
+
     async def _persist_gear_maintenance_data(
         self, journal_id: int, journal_data: dict[str, Any]
     ) -> None:
@@ -2645,6 +2669,12 @@ class JournalOutboxEventProcessor:
             return
 
         await repo.save(gear_maintenance)
+        if stored:
+            await MaintenanceRecordRepository(self.connection).forget_listed_gear(
+                journal_id,
+                set(stored.gear_item_ids) - set(gear_maintenance.gear_item_ids),
+                user_id=journal_data["user_id"],
+            )
         logger.info(
             "Saved gear maintenance data for journal",
             journal_id=journal_id,

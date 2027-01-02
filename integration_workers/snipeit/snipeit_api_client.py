@@ -58,6 +58,13 @@ class SnipeItAPIError(Exception):
         self.status_code = status_code
 
 
+def _says_not_found(data: dict[str, Any]) -> bool:
+    """Whether an HTTP 200 body is Snipe-IT's answer for a record it has not got."""
+    return data.get("status") == "error" and str(
+        data.get("messages", "")
+    ).lower().endswith("not found")
+
+
 class SnipeItAPIClient:
     """Async client for Snipe-IT API v1.
 
@@ -259,11 +266,10 @@ class SnipeItAPIClient:
         """
         data: dict[str, Any] = await self._get(f"maintenances/{maintenance_id}")
         if data.get("status") == "error":
-            messages = str(data.get("messages", ""))
-            gone = messages.lower().endswith("not found")
             raise SnipeItAPIError(
-                f"Snipe-IT GET /maintenances/{maintenance_id} failed: {messages}",
-                status_code=404 if gone else 200,
+                f"Snipe-IT GET /maintenances/{maintenance_id} failed: "
+                f"{data.get('messages')}",
+                status_code=404 if _says_not_found(data) else 200,
             )
         return data
 
@@ -514,6 +520,8 @@ class SnipeItAPIClient:
                 return False
             raise
 
+        if _says_not_found(data):
+            return False
         if data.get("status") != "success":
             messages = data.get("messages", "Unknown error")
             raise SnipeItAPIError(

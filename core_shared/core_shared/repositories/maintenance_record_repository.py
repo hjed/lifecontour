@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Final, Literal
 from uuid import UUID
@@ -18,6 +18,11 @@ RECORD_GEAR_ITEM_KEY: Final = "gear_item_id"
 # ``reference_data`` key of the gear item the last pull found the record on. Its
 # journal follows a move only once the pull's event is applied.
 RECORD_PULLED_GEAR_ITEM_KEY: Final = "pulled_gear_item_id"
+
+# ``reference_data`` key naming the journal that listed the row's gear item. Only
+# that journal can have removed it: one a merge gave the record to may never have
+# had the item.
+RECORD_LISTED_BY_KEY: Final = "listed_by_journal_id"
 
 # ``reference_data`` key naming the journal whose edits a record held as an alias
 # takes. One a merge absorbed has details from before the merge: until this names
@@ -99,6 +104,108 @@ class MaintenanceRecordRepository:
             {"user_id": user_id, "asset_id": str(asset_id)},
         )
         return gear_item_id
+
+    async def note_listed_gear(
+        self, external_id: str, gear_item_id: str, journal_id: int, *, user_id: str
+    ) -> None:
+        """Record the gear item a record is for, if the journal lists it."""
+        await self._conn.execute(
+            text("""
+                UPDATE sync_metadata m
+                SET reference_data = (
+                    CASE WHEN m.reference_data IS JSON OBJECT
+                         THEN m.reference_data::jsonb
+                         ELSE '{}'::jsonb
+                    END || jsonb_build_object(
+                        CAST(:key AS text), CAST(:gear_item_id AS text),
+                        CAST(:listed_by_key AS text), item.journal_id
+                    )
+                )::text
+                FROM journal_gear_maintenance_items item
+                JOIN journals j ON j.id = item.journal_id
+                WHERE m.user_id = :user_id
+                  AND m.integration_source = 'snipeit_maintenance'
+                  AND m.external_id = :external_id
+                  AND j.user_id = m.user_id
+                  AND item.journal_id = :journal_id
+                  AND CAST(item.gear_item_id AS text) = :gear_item_id
+            """),
+            {
+                "user_id": user_id,
+                "external_id": external_id,
+                "gear_item_id": gear_item_id,
+                "journal_id": journal_id,
+                "key": RECORD_GEAR_ITEM_KEY,
+                "listed_by_key": RECORD_LISTED_BY_KEY,
+            },
+        )
+
+    async def hand_over_listed_gear(
+        self,
+        from_journal_id: int,
+        to_journal_id: int,
+        gear_item_ids: Collection[UUID],
+        *,
+        user_id: str,
+    ) -> None:
+        """Have records of these items name the journal a merge moved them to."""
+        await self._conn.execute(
+            text("""
+                UPDATE sync_metadata
+                SET reference_data = (
+                    reference_data::jsonb || jsonb_build_object(
+                        CAST(:listed_by_key AS text), CAST(:to_journal_id AS integer)
+                    )
+                )::text
+                WHERE user_id = :user_id
+                  AND integration_source = 'snipeit_maintenance'
+                  AND CASE WHEN reference_data IS JSON OBJECT
+                           THEN reference_data::jsonb
+                                    ->> CAST(:listed_by_key AS text) = :from_journal_id
+                                AND reference_data::jsonb ->> CAST(:key AS text)
+                                    = ANY(CAST(:gear_item_ids AS text[]))
+                      END
+            """),
+            {
+                "user_id": user_id,
+                "from_journal_id": str(from_journal_id),
+                "to_journal_id": to_journal_id,
+                "gear_item_ids": [str(item) for item in gear_item_ids],
+                "key": RECORD_GEAR_ITEM_KEY,
+                "listed_by_key": RECORD_LISTED_BY_KEY,
+            },
+        )
+
+    async def forget_listed_gear(
+        self, journal_id: int, gear_item_ids: Collection[UUID], *, user_id: str
+    ) -> None:
+        """Stop records of these items naming a journal as having listed them.
+
+        For items that left a journal without the user removing them.
+        """
+        await self._conn.execute(
+            text("""
+                UPDATE sync_metadata
+                SET reference_data = (
+                    reference_data::jsonb - CAST(:listed_by_key AS text)
+                )::text
+                WHERE user_id = :user_id
+                  AND integration_source = 'snipeit_maintenance'
+                  AND CASE WHEN reference_data IS JSON OBJECT
+                           THEN reference_data::jsonb
+                                    ->> CAST(:listed_by_key AS text) = :journal_id
+                                AND reference_data::jsonb ->> CAST(:key AS text)
+                                    = ANY(CAST(:gear_item_ids AS text[]))
+                      END
+            """),
+            {
+                "user_id": user_id,
+                "journal_id": str(journal_id),
+                "gear_item_ids": [str(item) for item in gear_item_ids],
+                "key": RECORD_GEAR_ITEM_KEY,
+                "listed_by_key": RECORD_LISTED_BY_KEY,
+            },
+        )
 
     async def find_link(
         self, journal_id: int, *, user_id: str, calendar_id: str
@@ -186,7 +293,7 @@ class MaintenanceRecordRepository:
         self, asset_by_maintenance: Mapping[int, int], *, user_id: str, calendar_id: str
     ) -> int:
         """Record the gear item of each listed record whose row names none of its
-        journal's gear.
+        journal's gear, and that the journal lists it.
 
         Only an item the journal lists is recorded. A record on other gear was
         moved in Snipe-IT, or its item was removed from the journal; its row
@@ -250,27 +357,42 @@ class MaintenanceRecordRepository:
                     FROM holder
                     JOIN journal_gear_maintenance_items item
                       ON item.journal_id = holder.journal_id
+                ),
+                settled AS (
+                    SELECT record.id, holder.journal_id,
+                           record.reference_data,
+                           (
+                               SELECT held.gear_item_id FROM held
+                               WHERE held.id = record.id
+                                 AND held.gear_item_id IN (
+                                     record.reference_data ->> CAST(:key AS text),
+                                     record.gear_item_id
+                                 )
+                               ORDER BY held.gear_item_id
+                                   = record.reference_data ->> CAST(:key AS text)
+                                   DESC NULLS LAST
+                               LIMIT 1
+                           ) AS gear_item_id
+                    FROM record
+                    JOIN holder ON holder.id = record.id
                 )
                 UPDATE sync_metadata m
                 SET reference_data = (
                     CASE WHEN m.reference_data IS JSON OBJECT
                          THEN m.reference_data::jsonb
                          ELSE '{}'::jsonb
-                    END || jsonb_build_object(CAST(:key AS text), record.gear_item_id)
+                    END || jsonb_build_object(
+                        CAST(:key AS text), settled.gear_item_id,
+                        CAST(:listed_by_key AS text), settled.journal_id
+                    )
                 )::text
-                FROM record
-                WHERE m.id = record.id
-                  AND EXISTS (
-                      SELECT 1 FROM held
-                      WHERE held.id = record.id
-                        AND held.gear_item_id = record.gear_item_id
-                  )
-                  AND NOT EXISTS (
-                      SELECT 1 FROM held
-                      WHERE held.id = record.id
-                        AND held.gear_item_id
-                            = record.reference_data ->> CAST(:key AS text)
-                  )
+                FROM settled
+                WHERE m.id = settled.id
+                  AND settled.gear_item_id IS NOT NULL
+                  AND (settled.reference_data ->> CAST(:key AS text),
+                       settled.reference_data ->> CAST(:listed_by_key AS text))
+                      IS DISTINCT FROM
+                      (settled.gear_item_id, CAST(settled.journal_id AS text))
                 RETURNING m.id
             """),
             {
@@ -279,6 +401,7 @@ class MaintenanceRecordRepository:
                 "user_id": user_id,
                 "calendar_id": UUID(calendar_id),
                 "key": RECORD_GEAR_ITEM_KEY,
+                "listed_by_key": RECORD_LISTED_BY_KEY,
             },
         )
         return len(result.fetchall())

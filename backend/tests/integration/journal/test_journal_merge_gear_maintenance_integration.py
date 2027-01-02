@@ -1,5 +1,6 @@
 """Merging two GEAR_MAINTENANCE journals never drops gear from a longer list."""
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -180,6 +181,91 @@ class TestMergeGearMaintenance:
         await merge_service.merge_journals(target_id, source_id, clean_database)
 
         assert await self._gear_of(clean_database, target_id) == (harness,)
+
+    async def _record_listed_by(
+        self,
+        connection: AsyncConnection,
+        journal_id: int,
+        maintenance_id: int,
+        gear_item_id: UUID,
+    ) -> None:
+        await connection.execute(
+            text("""
+                INSERT INTO sync_metadata
+                    (user_id, integration_source, external_id, last_synced_at,
+                     version_hash, sync_status, retry_count, reference_data,
+                     created_at, updated_at)
+                VALUES (:user_id, 'snipeit_maintenance', :external_id, now(), 'h',
+                        'success', 0, :reference_data, now(), now())
+            """),
+            {
+                "user_id": USER_ID,
+                "external_id": f"snipeit_maint:{maintenance_id}",
+                "reference_data": json.dumps(
+                    {
+                        "gear_item_id": str(gear_item_id),
+                        "listed_by_journal_id": journal_id,
+                    }
+                ),
+            },
+        )
+
+    async def _listings(self, connection: AsyncConnection) -> list[dict[str, Any]]:
+        references = await connection.execute(
+            text("""
+                SELECT reference_data FROM sync_metadata
+                WHERE integration_source = 'snipeit_maintenance'
+                ORDER BY external_id
+            """)
+        )
+        return [json.loads(row.reference_data) for row in references]
+
+    async def test_gear_the_merge_drops_is_not_gear_the_user_removed(
+        self,
+        merge_service: JournalMergeService,
+        gear: list[UUID],
+        clean_database: AsyncConnection,
+    ) -> None:
+        """The helmet the user did remove, before the merge."""
+        rope, harness, helmet, _ = gear
+        target_id = await self._journal(clean_database, rope)
+        source_id = await self._journal(clean_database, harness)
+        await self._record_listed_by(clean_database, target_id, 8, rope)
+        await self._record_listed_by(clean_database, target_id, 9, helmet)
+
+        await merge_service.merge_journals(
+            target_id, source_id, clean_database, overrides=_choosing(harness)
+        )
+
+        assert await self._gear_of(clean_database, target_id) == (harness,)
+        assert await self._listings(clean_database) == [
+            {"gear_item_id": str(rope)},
+            {"gear_item_id": str(helmet), "listed_by_journal_id": target_id},
+        ]
+
+    @pytest.mark.parametrize("target_has_gear", [True, False])
+    async def test_gear_the_merge_keeps_is_gear_the_merged_journal_listed(
+        self,
+        merge_service: JournalMergeService,
+        gear: list[UUID],
+        clean_database: AsyncConnection,
+        target_has_gear: bool,
+    ) -> None:
+        """So it can be removed before the worker has next seen the journal."""
+        rope, harness, helmet, axe = gear
+        target_id = await self._journal(
+            clean_database, *(rope, harness) * target_has_gear
+        )
+        source_id = await self._journal(clean_database, helmet)
+        await self._record_listed_by(clean_database, source_id, 8, helmet)
+        await self._record_listed_by(clean_database, source_id, 9, axe)
+
+        await merge_service.merge_journals(target_id, source_id, clean_database)
+
+        assert await self._listings(clean_database) == [
+            {"gear_item_id": str(helmet), "listed_by_journal_id": target_id},
+            {"gear_item_id": str(axe), "listed_by_journal_id": source_id},
+        ]
 
     async def test_choosing_no_gear_is_refused(
         self,

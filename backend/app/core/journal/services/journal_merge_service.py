@@ -20,6 +20,9 @@ from core_shared.models.journals.exceptions import (
     JournalMergeConflictError,
     JournalValidationError,
 )
+from core_shared.repositories.maintenance_record_repository import (
+    MaintenanceRecordRepository,
+)
 from core_shared.repositories.merged_alias_repository import (
     ExternalRecord,
     MergedAliasRepository,
@@ -968,10 +971,21 @@ class JournalMergeService:
                     overrides=maintenance_overrides,
                     transaction=transaction,
                 )
-                if target_row and target_gear != (
-                    await maintenance_repo.list_gear_item_ids(target_id)
-                ):
+                merged_gear = await maintenance_repo.list_gear_item_ids(target_id)
+                if target_row and target_gear != merged_gear:
                     changed_fields[f"{GEAR_MAINTENANCE_TABLE}_updated"] = True
+                maintenance_records = MaintenanceRecordRepository(transaction)
+                await maintenance_records.forget_listed_gear(
+                    target_id,
+                    set(target_gear) - set(merged_gear),
+                    user_id=default_survivor.user_id,
+                )
+                await maintenance_records.hand_over_listed_gear(
+                    source_id,
+                    target_id,
+                    merged_gear,
+                    user_id=default_survivor.user_id,
+                )
 
     async def _merge_maintained_gear(
         self,

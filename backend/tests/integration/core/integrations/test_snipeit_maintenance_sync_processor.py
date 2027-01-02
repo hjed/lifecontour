@@ -598,6 +598,58 @@ class TestUpdatesKeepTheGearList:
         assert await _listed_gear(async_connection, journal_id) == [moved_to]
 
 
+@pytest.mark.integration
+async def test_the_journal_listing_a_records_gear_is_noted_as_it_is_saved(
+    async_connection: AsyncConnection,
+) -> None:
+    """Without it the worker could not tell the user removed the item, and another
+    record of an item Snipe-IT moved the journal off would read as removed."""
+
+    async def noted(maintenance_id: int = 17) -> Any:
+        reference = await async_connection.scalar(
+            text("""
+                SELECT reference_data FROM sync_metadata
+                WHERE external_id = :external_id
+            """),
+            {"external_id": f"snipeit_maint:{maintenance_id}"},
+        )
+        return json.loads(reference)
+
+    rope, harness = [await _create_gear_item(async_connection) for _ in range(2)]
+    processor = build_processor(async_connection)
+    created = await _send(
+        processor, async_connection, _maintenance_event(rope, maintenance_id=17)
+    )
+    journal_id = int(created["journal_id"])
+    listed = {"gear_item_id": rope, "listed_by_journal_id": journal_id}
+    assert listed.items() <= (await noted()).items()
+    await async_connection.execute(
+        text("""
+            INSERT INTO sync_metadata
+                (user_id, integration_source, external_id, last_synced_at,
+                 version_hash, sync_status, retry_count, reference_data,
+                 created_at, updated_at)
+            VALUES (:user_id, 'snipeit_maintenance', 'snipeit_maint:18', now(),
+                    'h', 'success', 0, :reference_data, now(), now())
+        """),
+        {"user_id": USER_ID, "reference_data": json.dumps(listed)},
+    )
+
+    await _send(
+        processor,
+        async_connection,
+        _maintenance_event(
+            harness,
+            maintenance_id=17,
+            existing_journal_id=journal_id,
+            previous_gear_item_id=rope,
+        ),
+    )
+
+    assert (await noted())["gear_item_id"] == harness
+    assert await noted(18) == {"gear_item_id": rope}
+
+
 async def _journal_titles(connection: AsyncConnection) -> list[str]:
     """The titles of every journal imported from a Snipe-IT maintenance."""
     result = await connection.execute(

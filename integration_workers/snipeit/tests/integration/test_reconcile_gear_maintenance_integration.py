@@ -856,3 +856,22 @@ class TestHeldRecordsAreKeptAndSettled:
         )
 
         assert unsettled == set()
+
+    async def test_a_deletion_event_leaves_a_record_a_live_journal_holds(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        """A late deletion event for the journal it was merged from names it."""
+        journal_id = await _journal(async_connection, gear[51])
+        await _seed_alias(async_connection, journal_id, 9, gear[51])
+
+        deleted = await snipeit_sync_service.delete_maintenance_record(
+            external_id="snipeit_maint:9",
+            session_factory=_joined_session_factory(async_connection),
+        )
+
+        assert deleted is False
+        assert mock_transport.requests == []
