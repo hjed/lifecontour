@@ -115,14 +115,29 @@ class TestGetTaskTemplate:
     ) -> None:
         working_id = await seed_task_list_id(clean_database)
         theirs = await seed_template(clean_database, user_id=OTHER_USER_ID)
+        missing_id = theirs.task_list_id + 1000
 
         async with authenticated_lifespan_client() as client:
-            refusals = [
-                await _refused(client, "get_task_template", template_id=template_id)
-                for template_id in (working_id, theirs.task_list_id)
+            working, foreign, missing = [
+                {
+                    **refusal,
+                    "message": refusal["message"].replace(str(template_id), "<id>"),
+                }
+                for template_id in (working_id, theirs.task_list_id, missing_id)
+                for refusal in [
+                    await _refused(client, "get_task_template", template_id=template_id)
+                ]
             ]
 
-        assert [(each["error"], each["message"]) for each in refusals] == [
-            ("Not found", f"Task template with ID {template_id} not found")
-            for template_id in (working_id, theirs.task_list_id)
-        ]
+        assert missing["error"] == "Not found"
+        assert missing["message"] == "Task template with ID <id> not found"
+        assert working == foreign == missing
+
+    @pytest.mark.parametrize("value", [True, "1", 1.0], ids=repr)
+    async def test_an_id_that_is_not_a_json_integer_is_refused(
+        self, authenticated_lifespan_client: Any, value: object
+    ) -> None:
+        async with authenticated_lifespan_client() as client:
+            response = await _call(client, "get_task_template", template_id=value)
+
+        assert "must be a JSON integer" in response
