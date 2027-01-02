@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from core_shared.models.journals import EventDateRange
+from core_shared.models.journals.event_state import EventState
 from core_shared.models.tasks import (
     RegenerationMode,
     SeriesAttachment,
@@ -186,9 +187,32 @@ _REPOSITION = text(
     """
 )
 
+# Each template's next copy. The journal order is settled by the lists' own, so
+# two copies on one journal still give one answer.
+_NEXT_COPIES = """
+    SELECT DISTINCT ON (copies.copied_from_template_id) copies.id
+    FROM task_lists AS copies
+    JOIN journals
+      ON journals.id = copies.associated_journal_id
+     AND journals.user_id = copies.user_id
+    WHERE copies.user_id = :user_id
+      AND copies.kind = :instance_kind
+      AND copies.copied_from_template_id IS NOT NULL
+      AND copies.archived_at IS NULL
+      AND NOT copies.auto_archived
+      AND journals.event_date_range_start >= :timely_from
+      AND NOT EXISTS (
+          SELECT 1
+          FROM journal_calendar_info
+          WHERE journal_calendar_info.journal_id = journals.id
+            AND journal_calendar_info.event_state = :cancelled
+      )
+    ORDER BY copies.copied_from_template_id, journals.event_date_range_start,
+             copies.position, copies.id
+"""
+
 # No lower bound: a list whose journal has passed stays until it is archived.
 _TIMELY = """
-    AND (
         kind <> :instance_kind
         OR auto_archived
         OR associated_journal_id IS NULL
@@ -199,14 +223,17 @@ _TIMELY = """
               AND journals.user_id = task_lists.user_id
               AND journals.event_date_range_start <= :timely_until
         )
-    )
 """
 
 _ARCHIVE_CLAUSES = {
-    TaskListArchiveFilter.ACTIVE: f"AND archived_at IS NULL {_TIMELY}",
+    TaskListArchiveFilter.ACTIVE: f"AND archived_at IS NULL AND ({_TIMELY})",
     TaskListArchiveFilter.ARCHIVED: "AND archived_at IS NOT NULL",
     TaskListArchiveFilter.ALL: "",
 }
+
+_ACTIVE_WITH_NEXT_COPIES = (
+    f"AND archived_at IS NULL AND ({_TIMELY} OR id IN ({_NEXT_COPIES}))"
+)
 
 # Archived lists come most recently archived first, the order the archived page
 # groups by; the id breaks a tie on the instant, so pages never overlap.
@@ -465,10 +492,16 @@ class SqlTaskListRepository(TaskListRepository):
         paged one counts separately, because a page past the end has no row to
         carry a window total and must still report one.
         """
-        where = (
-            "WHERE user_id = :user_id AND kind <> :template_kind "
-            f"{_ARCHIVE_CLAUSES[listing.archived]}"
+        with_next_copies = (
+            listing.include_next_copies
+            and listing.archived is TaskListArchiveFilter.ACTIVE
         )
+        archive_clause = (
+            _ACTIVE_WITH_NEXT_COPIES
+            if with_next_copies
+            else _ARCHIVE_CLAUSES[listing.archived]
+        )
+        where = f"WHERE user_id = :user_id AND kind <> :template_kind {archive_clause}"
         params: dict[str, Any] = {
             "user_id": user_id,
             "template_kind": TaskListKind.TEMPLATE.value,
@@ -476,6 +509,9 @@ class SqlTaskListRepository(TaskListRepository):
         if listing.archived is TaskListArchiveFilter.ACTIVE:
             params["instance_kind"] = TaskListKind.INSTANCE.value
             params["timely_until"] = timely_window.end
+        if with_next_copies:
+            params["timely_from"] = timely_window.start
+            params["cancelled"] = EventState.CANCELLED.value
         if listing.name_contains is not None:
             where = f"{where} {_NAME_CONTAINS}"
             params["name_pattern"] = _contains_pattern(listing.name_contains)

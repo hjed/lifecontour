@@ -856,6 +856,39 @@ describe('TaskDetailsSheet', () => {
       ).toEqual(['Groceries', 'Packing', 'No list (journal task)']);
     });
 
+    it('offers next copies, telling lists with one name apart', async () => {
+      const { user } = setup(DATED, {
+        listing: {
+          data: [
+            createMockTaskListSummary({
+              id: '8',
+              name: 'Packing',
+              associated_journal: createMockTaskJournalRef({
+                title: 'Hut trip',
+                date: '2027-01-09',
+              }),
+            }),
+          ],
+        },
+      });
+      await open(user);
+
+      await waitFor(() => expect(listField()).toBeEnabled());
+      expect(listField()).toHaveTextContent('Packing — current list');
+      await user.click(listField());
+      expect(
+        screen.getAllByRole('option').map(option => option.textContent)
+      ).toEqual([
+        'Packing — Hut trip · Sat 9 Jan',
+        'Packing — current list',
+        'No list (journal task)',
+      ]);
+      expect(mockFetch).toHaveBeenCalledWith(
+        '/api/task-lists?archived=active&include_next_copies=true',
+        expect.anything()
+      );
+    });
+
     it('puts a journal-only task on a list, offering it no due', async () => {
       const { user, writes, moves } = setup(
         createMockTaskRead({

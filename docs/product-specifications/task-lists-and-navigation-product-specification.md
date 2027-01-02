@@ -328,7 +328,7 @@ stateDiagram-v2
     Kept --> Archived: user archives
 ```
 
-**Visibility.** Instance lists always appear on their journal's page. They appear in the sidebar and on `/tasks` only while *timely* — from when their journal enters the dashboard's upcoming window until they are archived. This keeps a weekly series synced six months ahead from filling the sidebar with twenty-six lists.
+**Visibility.** Instance lists always appear on their journal's page. They appear in the sidebar and on `/tasks` only while *timely* — from when their journal enters the dashboard's upcoming window until they are archived. This keeps a weekly series synced six months ahead from filling the sidebar with twenty-six lists. Where the user chooses a list — for a task, or to link to a journal — each template's next copy is offered as well, however far off: the earliest one whose journal is today or later and not cancelled. Lists offered under the same name show their journal beside it.
 
 **Auto-archive.** An instance list archives itself once its journal is over and either every task is done or cancelled, or seven days have gone by. This happens at most once per instance list: if the user unarchives it, it stays in the sidebar like an ordinary list until archived by hand. An instance list is also archived when its journal leaves the series or the series is deleted (see *Series changes*), and that counts as the once. Ordinary lists never auto-archive.
 

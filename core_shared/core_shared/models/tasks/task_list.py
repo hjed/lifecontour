@@ -297,11 +297,14 @@ class TaskListListing:
             Trimmed on construction; blank, or longer than any list name can
             be, is refused.
         page: The page to return, or ``None`` for every matching list
+        include_next_copies: Whether ``ACTIVE`` also returns each template's next
+            copy when it is not timely yet. The other filters ignore it.
     """
 
     archived: TaskListArchiveFilter
     name_contains: str | None = None
     page: TaskListPageWindow | None = None
+    include_next_copies: bool = False
 
     def __post_init__(self) -> None:
         if self.name_contains is None:

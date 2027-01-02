@@ -33,6 +33,11 @@ export interface TaskListListingParams {
   archived: TaskListArchiveFilter;
   /** Only lists whose name contains this, ignoring case; trimmed, and left out when blank. */
   name?: string;
+  /**
+   * With `active`, also each template's next copy though its journal is still
+   * far off. For choosing a list, never for showing or ordering them.
+   */
+  include_next_copies?: true;
 }
 
 /** What the archived lists page asks for, a page at a time. */

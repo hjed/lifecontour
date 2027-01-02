@@ -29,10 +29,7 @@ import { PanelRightOpen, XIcon } from 'lucide-react';
 import { z } from 'zod';
 
 import { ListTaskDueField } from '@/components/tasks/ListTaskDueField';
-import {
-  TaskPlacementField,
-  type ListOption,
-} from '@/components/tasks/TaskListChoiceField';
+import { TaskPlacementField } from '@/components/tasks/TaskListChoiceField';
 import {
   chosenContactSchema,
   TaskContactsField,
@@ -77,9 +74,9 @@ import {
   taskListRelocation,
   type TaskDetailsValues,
 } from '@/lib/task-details';
+import { taskListOptions } from '@/lib/task-list-options';
 import { TASK_ICONS } from '@/types/task-icons';
 import { TaskStatus, type TaskReadAttributes } from '@/types/tasks';
-import type { TaskListRef } from '@/types/task-lists';
 
 /** The due is hidden and never sent while No list is chosen, so only a task staying on a list must finish giving one. */
 const taskDetailsSchema = z
@@ -184,21 +181,6 @@ export function TaskDetailsSheet({ task, disabled }: TaskDetailsSheetProps) {
   );
 }
 
-/**
- * The lists the task can go on: the user's active lists in their order, and
- * the task's own list even when the listing lacks it, so the Select always
- * has an option for the value it opened on.
- */
-function listOptions(
-  listed: readonly ListOption[] | undefined,
-  own: TaskListRef | null
-): readonly ListOption[] | undefined {
-  if (!listed || !own || listed.some(list => list.id === String(own.id))) {
-    return listed;
-  }
-  return [...listed, { id: String(own.id), name: own.name }];
-}
-
 /** A Save held while the user confirms it, with the status it closes on. */
 interface PendingSave {
   readonly values: TaskDetailsValues;
@@ -237,14 +219,11 @@ function TaskDetailsForm({
   const list = useWatch({ control: form.control, name: 'list' });
   const showDue = onList && list.kind === 'existing';
 
-  const listing = useTaskLists();
-  const lists = listOptions(
-    listing.data?.data.map(listed => ({
-      id: listed.id,
-      name: listed.attributes.name,
-    })) ?? (listing.isError ? [] : undefined),
-    task_list
-  );
+  const listing = useTaskLists({ include_next_copies: true });
+  const lists =
+    listing.data || listing.isError
+      ? taskListOptions(listing.data?.data ?? [], task_list)
+      : undefined;
 
   const { busy } = writes;
   const focusDue = () => document.getElementById(dueInputId)?.focus();

@@ -54,6 +54,15 @@ async def test_the_default_listing_returns_the_timely_one_only(
     assert everything == [copies.hidden_id, copies.timely_id]
 
 
+async def test_next_copies_are_returned_when_asked_for(
+    authenticated_lifespan_client: Any, copies: SeededCopies
+) -> None:
+    async with authenticated_lifespan_client() as client:
+        listed = await _list_ids(client, "list_task_lists", include_next_copies=True)
+
+    assert listed == [copies.hidden_id, copies.timely_id]
+
+
 async def test_a_move_answers_the_listing(
     authenticated_lifespan_client: Any, copies: SeededCopies
 ) -> None:

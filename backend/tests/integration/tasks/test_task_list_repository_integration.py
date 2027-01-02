@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 import pytest_asyncio
+from core_shared.models.journals.event_state import EventState
 from core_shared.models.tasks import (
     RegenerationMode,
     SeriesAttachment,
@@ -51,6 +52,7 @@ from tests.integration.tasks.task_seeding import (
     USER_ID,
     create_list_task,
     make_task_container,
+    mark_journal_as_event,
     seed_series,
 )
 
@@ -1554,6 +1556,7 @@ async def save_copy(
     user_id: str = USER_ID,
     archived_at: datetime | None = None,
     auto_archived: bool = False,
+    template: TaskList | None = None,
 ) -> TaskList:
     """Insert a list on a journal, an instance unless ``kind`` says otherwise."""
     return await repository.save(
@@ -1562,6 +1565,7 @@ async def save_copy(
             name=name,
             kind=kind,
             associated_journal_id=journal_id,
+            copied_from_template_id=template.id if template else None,
             archived_at=archived_at,
             auto_archived=auto_archived,
         )
@@ -1655,3 +1659,171 @@ class TestInstanceListsAreListedWhileTimely:
         await save_copy(repository, theirs, user_id=OTHER_USER_ID)
 
         assert await list_lists(repository) == []
+
+
+class TestNextCopies:
+    """``include_next_copies`` adds each template's next copy to ``ACTIVE``."""
+
+    async def _listed(
+        self,
+        repository: SqlTaskListRepository,
+        *,
+        name: str | None = None,
+        page: TaskListPageWindow | None = None,
+    ) -> TaskListPage:
+        return await repository.list_for_user(
+            USER_ID,
+            TaskListListing(
+                archived=TaskListArchiveFilter.ACTIVE,
+                name_contains=name,
+                page=page,
+                include_next_copies=True,
+            ),
+            timely_window=WINDOW,
+        )
+
+    async def _copies(
+        self,
+        repository: SqlTaskListRepository,
+        conn: AsyncConnection,
+        template: TaskList,
+        *starts: datetime,
+    ) -> list[TaskList]:
+        return [
+            await save_copy(
+                repository, await insert_journal(conn, start=start), template=template
+            )
+            for start in starts
+        ]
+
+    async def test_each_templates_earliest_copy_is_offered(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        weekly, monthly = [await save_template(repository) for _ in range(2)]
+        _, weekly_next = await self._copies(
+            repository, async_connection, weekly, FAR_OFF + timedelta(days=7), FAR_OFF
+        )
+        monthly_next, _ = await self._copies(
+            repository,
+            async_connection,
+            monthly,
+            FAR_OFF + timedelta(days=30),
+            FAR_OFF + timedelta(days=60),
+        )
+
+        listed = await self._listed(repository)
+
+        assert listed == TaskListPage(task_lists=(weekly_next, monthly_next), total=2)
+
+    async def test_a_cancelled_or_archived_one_is_passed_over(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        template = await save_template(repository)
+        cancelled, archived, following = await self._copies(
+            repository,
+            async_connection,
+            template,
+            FAR_OFF,
+            FAR_OFF + timedelta(days=1),
+            FAR_OFF + timedelta(days=2),
+        )
+        assert cancelled.associated_journal_id is not None
+        await mark_journal_as_event(
+            async_connection,
+            cancelled.associated_journal_id,
+            event_state=EventState.CANCELLED,
+        )
+        await repository.save(replace(archived, archived_at=ARCHIVED_LATER))
+
+        assert (await self._listed(repository)).task_lists == (following,)
+
+    async def test_a_timely_one_is_the_next_copy(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        template = await save_template(repository)
+        today, _ = await self._copies(
+            repository, async_connection, template, WINDOW.start, FAR_OFF
+        )
+
+        assert (await self._listed(repository)).task_lists == (today,)
+
+    async def test_a_past_one_still_listed_is_not(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        template = await save_template(repository)
+        past, following = await self._copies(
+            repository,
+            async_connection,
+            template,
+            WINDOW.start - timedelta(microseconds=1),
+            FAR_OFF,
+        )
+
+        assert (await self._listed(repository)).task_lists == (past, following)
+
+    async def test_one_the_system_archived_once_is_not(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        template = await save_template(repository)
+        kept, following = await self._copies(
+            repository,
+            async_connection,
+            template,
+            FAR_OFF,
+            FAR_OFF + timedelta(days=7),
+        )
+        kept = await repository.save(replace(kept, auto_archived=True))
+
+        assert (await self._listed(repository)).task_lists == (kept, following)
+
+    async def test_one_start_time_is_settled_by_position(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        template = await save_template(repository)
+        first, second = await self._copies(
+            repository, async_connection, template, FAR_OFF, FAR_OFF
+        )
+        await set_position(async_connection, first, 5)
+
+        listed = await self._listed(repository)
+
+        assert ids(list(listed.task_lists)) == [second.id]
+
+    async def test_a_name_filter_does_not_change_which_copy_is_next(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        template = await save_template(repository)
+        renamed, _ = await self._copies(
+            repository,
+            async_connection,
+            template,
+            FAR_OFF,
+            FAR_OFF + timedelta(days=7),
+        )
+        renamed = await repository.save(replace(renamed, name="Quarterly review"))
+        page = TaskListPageWindow(limit=5, offset=0)
+
+        by_old_name = await self._listed(repository, name="prep", page=page)
+        by_new_name = await self._listed(repository, name="review", page=page)
+
+        assert by_old_name == TaskListPage(task_lists=(), total=0)
+        assert by_new_name == TaskListPage(task_lists=(renamed,), total=1)
+
+    async def test_a_copy_whose_template_was_deleted_is_not_offered(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        await save_copy(repository, await insert_journal(async_connection))
+
+        assert (await self._listed(repository)).task_lists == ()
+
+    async def test_another_owners_copy_is_neither_returned_nor_considered(
+        self, repository: SqlTaskListRepository, async_connection: AsyncConnection
+    ) -> None:
+        template = await save_template(repository)
+        theirs = await insert_journal(
+            async_connection, start=WINDOW.start, user_id=OTHER_USER_ID
+        )
+        await save_copy(repository, theirs, user_id=OTHER_USER_ID, template=template)
+        (mine,) = await self._copies(repository, async_connection, template, FAR_OFF)
+
+        assert (await self._listed(repository)).task_lists == (mine,)

@@ -312,6 +312,24 @@ describe('reads', () => {
     expect(result.current.data?.data[0].attributes.open_task_count).toBe(2);
   });
 
+  it('asks for next copies under a key of their own', async () => {
+    const { wrapper, queryClient } = setup();
+    mockFetch.mockResolvedValueOnce(mockApiResponse(listing()));
+
+    const { result } = renderHook(
+      () => useTaskLists({ include_next_copies: true }),
+      { wrapper }
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(lastRequest().url).toBe(
+      '/api/task-lists?archived=active&include_next_copies=true'
+    );
+    expect(
+      queryClient.getQueryData(taskListKeys.listing({ archived: 'active' }))
+    ).toBeUndefined();
+  });
+
   it('filters by name, unpaged, under its own key', async () => {
     const { wrapper, queryClient } = setup();
     mockFetch.mockResolvedValueOnce(mockApiResponse(listing()));
@@ -1048,6 +1066,41 @@ describe('useMoveTaskList', () => {
     );
     expect(lastRequest().url).toBe('/api/task-lists?archived=active&name=trip');
     // The move's own answer is the active order, so that listing is not re-read.
+    expect(
+      mockFetch.mock.calls.filter(
+        ([url]) => String(url) === '/api/task-lists?archived=active'
+      )
+    ).toHaveLength(0);
+  });
+
+  it("re-reads the pickers' listing, and not the sidebar's", async () => {
+    const { queryClient, wrapper } = setup();
+    seedActive(queryClient);
+    queryClient.setQueryData(
+      taskListKeys.listing({ archived: 'active', include_next_copies: true }),
+      listing(summary('1', 'Packing trip', 3), summary('3', 'Trip', 5))
+    );
+    mockFetch
+      .mockResolvedValueOnce(moveAnswer('2', '3', '1'))
+      .mockResolvedValueOnce(
+        mockApiResponse(
+          listing(summary('3', 'Trip', 5), summary('1', 'Packing trip', 3))
+        )
+      );
+    const offered = renderHook(
+      () => useTaskLists({ include_next_copies: true }),
+      { wrapper }
+    );
+
+    const { result } = renderHook(() => useMoveTaskList(), { wrapper });
+    await act(() => result.current.mutateAsync({ listId: '1', index: 2 }));
+
+    await waitFor(() =>
+      expect(offered.result.current.data?.data.map(entry => entry.id)).toEqual([
+        '3',
+        '1',
+      ])
+    );
     expect(
       mockFetch.mock.calls.filter(
         ([url]) => String(url) === '/api/task-lists?archived=active'

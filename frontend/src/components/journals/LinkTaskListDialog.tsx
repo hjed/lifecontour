@@ -23,6 +23,7 @@ import {
 } from '@/lib/api/task-lists';
 import { TaskApiError } from '@/lib/api/tasks';
 import { journalRefWording } from '@/lib/task-display';
+import { taskListOptions } from '@/lib/task-list-options';
 
 const PHONE_TARGET = 'max-sm:h-11';
 
@@ -81,7 +82,7 @@ function LinkTaskListForm({
 }) {
   const inputId = `${useId()}-list`;
   const form = useForm<{ listId: string }>({ defaultValues: { listId: '' } });
-  const listing = useTaskLists();
+  const listing = useTaskLists({ include_next_copies: true });
   const offered = listing.data?.data.filter(
     list => list.attributes.associated_journal_id !== Number(journalId)
   );
@@ -139,10 +140,7 @@ function LinkTaskListForm({
           render={({ field }) => (
             <ListSelectField
               inputId={inputId}
-              lists={lists?.map(list => ({
-                id: list.id,
-                name: list.attributes.name,
-              }))}
+              lists={lists && taskListOptions(lists)}
               selected={chosen?.id ?? ''}
               onSelect={field.onChange}
               disabled={busy}

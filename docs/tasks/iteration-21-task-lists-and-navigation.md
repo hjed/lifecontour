@@ -6033,29 +6033,34 @@ no UI, and nothing makes a template yet.
   journals and recurrence stay refused. `GET /api/tasks/{id}` still answers a template task with a
   status, so decide its shape there.
 
-#### Phase 3: Timely visibility of instance lists
+#### Phase 3: Timely visibility of instance lists ✅ DONE
 
-**Status:** 🚧 In progress — a three-PR native stack: the move index, the visibility rule, and the next
-copy in the pickers.
+**Status:** Delivered as a three-PR native stack: the move index, the visibility rule, and the next copy
+in the pickers.
 **Prerequisites:** Phase 2.
-**Estimated diff:** ~90 production → **~560 tracked** (×6)
+**Estimated diff:** ~90 production → **~560 tracked** (×6) · **Actual:** ~1,670 tracked (~240, ~730
+and ~700); the pickers were added by the user's decision
 
 **Acceptance Criteria:**
 
 - [x] Listed for the sidebar and `/tasks` only from their journal entering the window until archived.
 - [x] Lands before any copy can be made, so copies never flood the sidebar.
-- [ ] The task and *Link a list* pickers also offer each template's next copy (user decision).
+- [x] The task and *Link a list* pickers also offer each template's next copy (user decision).
 
 **Delivered:**
 - `list_for_user` leaves an instance list out of `ACTIVE` until its journal starts by the end of the
   dashboard's upcoming window. One with no journal, or with `auto_archived` set, is always listed.
 - `timely_window`, that window as instants in the user's timezone.
 - `reorder_task_lists` takes the ids the listing returned, so a move counts exactly the lists shown.
+- `include_next_copies` on REST and MCP adds, per template, the earliest unarchived copy whose journal
+  is today or later and not cancelled. The New task, task panel and *Link a list* pickers ask for it.
+- `taskListOptions` shows the journal beside lists offered under one name.
 
 **Tests:** unit `test_task_list_order.py`, `test_upcoming_task_bounds.py` and
 `test_task_list_read_service.py`; integration `test_task_list_repository_integration.py`,
 `test_timely_instance_lists_integration.py`, `test_timely_instance_list_endpoints.py` and
-`test_timely_instance_list_tools_mcp.py`.
+`test_timely_instance_list_tools_mcp.py`; jest `task-list-options.test.ts`, `task-lists.test.ts` and the
+pickers' own; E2E `new-dialog.spec.ts` tells two lists with one name apart in New task.
 
 **Decisions (recorded during implementation):**
 - **A copy is archived when its journal leaves the series or the series is deleted** (user decision),
@@ -6072,7 +6077,7 @@ copy in the pickers.
   one's copy; Phase 14 finds them before it detaches the templates. A copy the user had already archived
   gets the marker and keeps its `archived_at`. One that already has the marker and was unarchived is left
   alone. A journal that rejoins keeps its archived copy and gets no second one.
-- *Phase 21:* New task opened from a hidden list's own page must still offer that list.
+- *Phase 21:* the pickers already offer next copies. New task opened from a hidden list's own page must still offer that list.
 
 #### Phase 4: Create and read templates
 

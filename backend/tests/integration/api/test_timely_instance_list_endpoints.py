@@ -43,6 +43,26 @@ async def test_all_returns_the_hidden_one_too(
     assert listed == [copies.hidden_id, copies.timely_id]
 
 
+async def test_next_copies_are_returned_when_asked_for(
+    authenticated_client: AsyncClient, copies: SeededCopies
+) -> None:
+    listed = await _listed_ids(authenticated_client, include_next_copies="true")
+
+    assert listed == [copies.hidden_id, copies.timely_id]
+
+
+async def test_a_pages_links_keep_asking_for_next_copies(
+    authenticated_client: AsyncClient, copies: SeededCopies
+) -> None:
+    response = await authenticated_client.get(
+        "/api/task-lists", params={"include_next_copies": "true", "limit": "1"}
+    )
+
+    body = response.json()
+    assert body["meta"]["total_count"] == 2
+    assert "include_next_copies=true" in body["links"]["next"]
+
+
 async def test_a_move_answers_the_listing(
     authenticated_client: AsyncClient, copies: SeededCopies
 ) -> None:
