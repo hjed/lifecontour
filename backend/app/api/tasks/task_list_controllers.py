@@ -540,9 +540,10 @@ async def unarchive_task_list(
 ) -> TaskListResponse:
     """Unarchive one of your lists, back in its old place and writable again.
 
-    A copy of a series' template that you archived yourself is listed again once
-    its journal is at most seven days ahead. Takes no body. Unarchiving a list that is not archived answers it unchanged
-    and records nothing.
+    A copy of a series' template whose journal is more than seven days ahead is
+    listed again only from seven days before it, unless the system has archived
+    that copy before. Takes no body. Unarchiving a list that is not archived
+    answers it unchanged and records nothing.
 
     Raises:
         400: An out-of-range id.

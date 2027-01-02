@@ -603,11 +603,12 @@ async def unarchive_task_list(
     Unarchive one of the user's task lists, restoring it.
 
     The list returns to the active listing in the place it had before it was
-    archived, and can be changed again; a copy of a series' template that the
-    user archived returns there once its journal is at most seven days ahead. Use list_task_lists with
-    archived='archived' to find an archived list's id. Unarchiving a list that
-    is not archived changes nothing. A list that does not exist or belongs to
-    someone else is reported as not found.
+    archived, and can be changed again. A copy of a series' template whose
+    journal is more than seven days ahead returns there only from seven days
+    before it, unless the system has archived that copy before. Use
+    list_task_lists with archived='archived' to find an archived list's id.
+    Unarchiving a list that is not archived changes nothing. A list that does
+    not exist or belongs to someone else is reported as not found.
     """
     user_id = await get_current_user_id()
     unarchived = await task_list_service.unarchive_task_list(
