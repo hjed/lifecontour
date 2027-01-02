@@ -7,11 +7,19 @@ the outdoor activity templates.
 
 from typing import Annotated, Any
 
-from core_shared.models.tasks import AttachedSeries, TaskListArchiveFilter, TemplateView
+from core_shared.models.history import Provenance
+from core_shared.models.tasks import (
+    AttachedSeries,
+    TaskIcon,
+    TaskListArchiveFilter,
+    TemplateView,
+)
 from fastmcp.tools import tool
 from pydantic import Field
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.api.common.identifiers import INT32_MAX
+from app.core.tasks.services.task_list_service import TaskListService
 from app.core.tasks.services.task_template_read_service import TaskTemplateReadService
 from app.mcp.domains.tasks.read_models import contact_mcp
 from app.mcp.domains.tasks.task_template_schemas import (
@@ -21,11 +29,13 @@ from app.mcp.domains.tasks.task_template_schemas import (
     TaskTemplateWithTasksMCP,
     TemplateTaskMCP,
 )
-from app.mcp.shared.annotations import READ_ONLY
+from app.mcp.shared.annotations import ADDITIVE_WRITE, READ_ONLY
 from app.mcp.shared.arguments import JsonIntOnly
 from app.mcp.shared.decorators import mcp_unified_error_handler
 from app.mcp.shared.dependencies import (
+    get_async_connection,
     get_current_user_id,
+    get_task_list_service,
     get_task_template_read_service,
     mcp_depends,
 )
@@ -56,6 +66,48 @@ def _template_fields(view: TemplateView) -> dict[str, Any]:
         "created_at": template.created_at.isoformat() if template.created_at else None,
         "updated_at": template.updated_at.isoformat() if template.updated_at else None,
     }
+
+
+@tool(annotations=ADDITIVE_WRITE)
+@mcp_unified_error_handler("create_task_template", "task template")
+async def create_task_template(
+    name: Annotated[
+        str,
+        Field(
+            description="The template's name, as plain text. Required and non-blank."
+        ),
+    ],
+    icon: Annotated[
+        TaskIcon | None,
+        Field(description="Optional icon, from the fixed set of keys."),
+    ] = None,
+    db_connection: AsyncConnection = mcp_depends(get_async_connection),
+    task_list_service: TaskListService = mcp_depends(get_task_list_service),
+    template_read_service: TaskTemplateReadService = mcp_depends(
+        get_task_template_read_service
+    ),
+) -> TaskTemplateMCP:
+    """
+    Create a task template: a reusable list of tasks for task lists to be copied
+    from, such as a packing list. It starts with no tasks and attached to no
+    series.
+
+    For a list of tasks to do now, use create_task_list. For an outdoor activity
+    template, use create_template. A blank or overlong name is refused naming the
+    field.
+    """
+    user_id = await get_current_user_id()
+    created = await task_list_service.create_template(
+        user_id=user_id,
+        name=name,
+        icon=icon,
+        transaction=db_connection,
+        source=Provenance.MCP,
+        changed_by="mcp",
+    )
+    return TaskTemplateMCP(
+        **_template_fields(await template_read_service.view(user_id, created))
+    )
 
 
 @tool(annotations=READ_ONLY)

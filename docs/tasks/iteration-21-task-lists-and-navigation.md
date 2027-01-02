@@ -6124,17 +6124,51 @@ pickers' own; E2E `new-dialog.spec.ts` tells two lists with one name apart in Ne
   alone. A journal that rejoins keeps its archived copy and gets no second one.
 - *Phase 21:* the pickers already offer next copies. New task opened from a hidden list's own page must still offer that list.
 
-#### Phase 4: Create and read templates
+#### Phase 4: Create and read templates ✅ DONE
 
+**Status:** Delivered as a four-PR native stack: the domain read, reading one template, listing them,
+and creating one. The reads land first, so a template can be made only once it can be found.
 **Prerequisites:** Phase 2.
-**Estimated diff:** ~160 production → **~1,500 tracked** · one capability on REST and MCP together
+**Estimated diff:** ~160 production → **~1,500 tracked** · **Actual:** ~2,200 tracked (~640, ~760, ~350 and ~430): three
+capabilities, each on two surfaces
 
 **Acceptance Criteria:**
 
-- [ ] Create a template with no tasks, with a name and an optional icon.
-- [ ] List the user's templates with an archived filter, each with its task count and attached series; read one template with its tasks.
-- [ ] This is the read the Templates page and an agent use to find templates, since working-list reads never return them.
-- [ ] The REST endpoint and the MCP tool ship together, each with its own rejection and second-user isolation tests.
+- [x] Create a template with no tasks, with a name and an optional icon.
+- [x] List the user's templates with an archived filter, each with its task count and attached series; read one template with its tasks.
+- [x] This is the read the Templates page and an agent use to find templates, since working-list reads never return them.
+- [x] The REST endpoint and the MCP tool ship together, each with its own rejection and second-user isolation tests.
+
+**Delivered:**
+- `/api/task-templates` (create, list, read one) and `create_task_template`, `list_task_templates` and
+  `get_task_template`. The contract is in
+  [API Design → Task Template Endpoints](../architecture/api-design.md#task-template-endpoints).
+- `TaskTemplateReadService`, `TemplateView`, `TemplateWithTasks`, `TemplateTask` and
+  `TaskTemplateNotFoundError` (404 `TASK_TEMPLATE_NOT_FOUND`); `TaskListService.create_template`.
+- `copy_count` on every answer: the lists copied from the template, ordinary and instance, archived
+  included (user decision). It reads 0 until Phase 8 or 9 makes a copy.
+- `resolve_contact_refs`, shared by the task and template reads.
+
+**Tests:** unit `test_template_view.py`, `test_task_template_tools_schema.py`, `test_task_error_mapping.py`;
+integration `test_task_template_read_service_integration.py`, `test_task_template_endpoints.py`,
+`test_task_template_tools_mcp.py`, `test_task_list_repository_integration.py::TestListTemplates` and
+`test_task_list_service_integration.py::TestCreateTemplate`. `test_task_list_ownership.py` now also
+requires a cross-user test for every `/api/task-templates/{template_id}` route. No E2E: no UI.
+
+**Decisions (recorded during implementation):**
+- **Its own resource, named `task-templates`**, because `activity-templates` and the `*_template` MCP
+  tools already exist for outdoor activities.
+- **A template's task has its own shape** with no status, date, journal or recurrence.
+- **Creating a template publishes `TaskListCreated`**, whose payload does not say it is a template.
+- **The listing is unpaged, with no name filter**, and `position` is not returned.
+
+**Notes for later phases:**
+- *Phases 5, 6, 7, 8 and 16:* answer a template through `TaskTemplateReadService.view`.
+- *Phase 6:* rename, archive, unarchive and delete on `/api/task-lists/{id}` now reach real templates,
+  still unguarded and answering in the list shape. A template's history is readable at its list id.
+- *Phases 8 and 9:* setting `copied_from_template_id` is all `copy_count` needs. Phase 8 adds "last for
+  *journal*", which the *Templates* artboard shows beside it.
+- *ITER21-008 Phase 3:* the indexer must read the stored list's `kind`, or it will index templates.
 
 #### Phase 5: Create a template from a list
 
@@ -6177,6 +6211,7 @@ pickers' own; E2E `new-dialog.spec.ts` tells two lists with one name apart in Ne
 **Acceptance Criteria:**
 
 - [ ] Creates an ordinary list, optionally associated with a journal.
+- [ ] A template's answers say which journal it was last used for, beside its `copy_count`.
 - [ ] The REST endpoint and the MCP tool ship together, each with its own rejection and second-user isolation tests.
 
 #### Phase 9: Copies for each journal, when it is created

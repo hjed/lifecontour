@@ -932,7 +932,7 @@ async def seed_template_list(
 async def seed_template(
     conn: AsyncConnection, *, user_id: str = USER_ID
 ) -> SeededTemplate:
-    """Seed a template as rows: no product write can make one, nor add to it."""
+    """Seed a template as rows: no product write can put a task on one."""
     template = await seed_task_list(
         conn, "Trip checklist", user_id=user_id, kind=TaskListKind.TEMPLATE
     )

@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from core_shared.models.tasks import RegenerationMode, TaskListArchiveFilter
+from core_shared.models.tasks import RegenerationMode, TaskIcon, TaskListArchiveFilter
 from fastmcp import Client, FastMCP
 
 from app.api.common.identifiers import INT32_MAX
@@ -53,3 +53,13 @@ class TestListTaskTemplates:
         (archived,) = schema["properties"].values()
         assert archived["enum"] == [each.value for each in TaskListArchiveFilter]
         assert archived["default"] == "active"
+
+
+class TestCreateTaskTemplate:
+    async def test_it_takes_a_name_and_an_icon_from_the_fixed_set(self) -> None:
+        schema = (await _tool("create_task_template")).input_schema
+
+        assert set(schema["properties"]) == {"name", "icon"}
+        assert schema["required"] == ["name"]
+        icon, _null = schema["properties"]["icon"]["anyOf"]
+        assert icon["enum"] == [each.value for each in TaskIcon]
