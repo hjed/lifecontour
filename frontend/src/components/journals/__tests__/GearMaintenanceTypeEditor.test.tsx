@@ -18,7 +18,7 @@ jest.mock('sonner', () => ({
 }));
 
 describe('GearMaintenanceTypeEditor', () => {
-  it('saves the chosen gear without the list it loaded', async () => {
+  const renderEditor = () => {
     (gearItemsApi.getGearItems as jest.Mock).mockResolvedValue([
       { id: 'g1', name: 'Rope' },
       { id: 'g2', name: 'Harness' },
@@ -36,6 +36,12 @@ describe('GearMaintenanceTypeEditor', () => {
       />
     );
 
+    return { onSave, user };
+  };
+
+  it('saves the chosen gear without the list it loaded', async () => {
+    const { onSave, user } = renderEditor();
+
     await user.click(screen.getByRole('button', { name: /edit/i }));
     await user.click(screen.getByTestId('gear-item-selector'));
     await user.click(await screen.findByRole('option', { name: 'Harness' }));
@@ -44,6 +50,19 @@ describe('GearMaintenanceTypeEditor', () => {
     expect(onSave).toHaveBeenCalledWith({
       gear_item_id: 'g2',
       maintenance_type: 'calibration',
+    });
+  });
+
+  it('sends no gear when only other details changed', async () => {
+    const { onSave, user } = renderEditor();
+
+    await user.click(screen.getByRole('button', { name: /edit/i }));
+    await user.click(screen.getByLabelText('Climbing'));
+    await user.click(screen.getByRole('button', { name: /save/i }));
+
+    expect(onSave).toHaveBeenCalledWith({
+      maintenance_type: 'calibration',
+      activity_types: ['climbing'],
     });
   });
 });

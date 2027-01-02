@@ -12,6 +12,7 @@ from core_shared.models.journals import (
     Journal,
 )
 from core_shared.models.journals.exceptions import JournalValidationError
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.journal.adapters.sql.gear_item_repository import SqlGearItemRepository
@@ -97,6 +98,13 @@ class TestMergeGearMaintenance:
             harness,
             helmet,
         )
+        changed = await clean_database.execute(
+            text("""
+                SELECT event_data::jsonb -> 'changed_fields' FROM outbox_events
+                WHERE event_type = 'JournalUpdated'
+            """)
+        )
+        assert "journal_gear_maintenance_data_updated" in changed.scalar_one()
 
     @pytest.mark.parametrize("target_has_gear", [True, False])
     async def test_chosen_gear_leads_the_list_of_both(
@@ -187,15 +195,31 @@ class TestMergeGearMaintenance:
                 target_id, source_id, clean_database, overrides=_choosing(None)
             )
 
-    async def test_choosing_a_whole_list_is_refused(
+    async def test_choosing_gear_the_user_does_not_have_is_refused(
         self,
         merge_service: JournalMergeService,
         gear: list[UUID],
         clean_database: AsyncConnection,
     ) -> None:
-        """Accepting the override without applying it would lose gear unnoticed."""
         target_id = await self._journal(clean_database, gear[0])
         source_id = await self._journal(clean_database, gear[1])
+
+        with pytest.raises(JournalValidationError, match="Unknown gear item"):
+            await merge_service.merge_journals(
+                target_id, source_id, clean_database, overrides=_choosing(uuid4())
+            )
+
+    @pytest.mark.parametrize("source_has_gear", [True, False])
+    async def test_choosing_a_whole_list_is_refused(
+        self,
+        merge_service: JournalMergeService,
+        gear: list[UUID],
+        clean_database: AsyncConnection,
+        source_has_gear: bool,
+    ) -> None:
+        """Accepting the override without applying it would lose gear unnoticed."""
+        target_id = await self._journal(clean_database, gear[0])
+        source_id = await self._journal(clean_database, *((gear[1],) * source_has_gear))
 
         with pytest.raises(JournalValidationError, match="gear_item_ids"):
             await merge_service.merge_journals(

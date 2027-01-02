@@ -2982,6 +2982,22 @@ class GearMaintenanceDataRepository(ABC):
         pass
 
     @abstractmethod
+    async def find_unknown_gear(
+        self, journal_id: int, gear_item_ids: tuple[UUID, ...]
+    ) -> tuple[UUID, ...]:
+        """
+        Find which gear items the journal's owner does not have.
+
+        Args:
+            journal_id: The journal that is to list the gear
+            gear_item_ids: The gear items to look up
+
+        Returns:
+            Those that do not exist or belong to another user, in order
+        """
+        pass
+
+    @abstractmethod
     async def save(self, data: GearMaintenanceData) -> GearMaintenanceData:
         """
         Save gear maintenance data (insert or update).

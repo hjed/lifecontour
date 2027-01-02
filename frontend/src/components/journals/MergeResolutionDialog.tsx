@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import type {
   FitnessData,
   FitnessMergeMode,
+  GearMaintenanceData,
   JournalResource,
   MergeOverrides,
 } from '@/types/journals';
@@ -409,9 +410,24 @@ const TYPES_MERGED_WITHOUT_CONFLICT: ReadonlySet<string> = new Set([
   'gear_usage',
 ]);
 
-/** Gear maintained is compared by its first item, the field a merge accepts. */
-const isListOfMaintainedGear = (typeKey: string, fieldKey: string): boolean =>
-  typeKey.toLowerCase() === 'gear_maintenance' && fieldKey === 'gear_item_ids';
+/**
+ * A merge keeps one gear item when each journal maintains one, and asks by its
+ * `gear_item_id`. Once either lists several it keeps them all.
+ */
+const isMaintainedGearKeptWithoutAsking = (
+  typeKey: string,
+  fieldKey: string,
+  ...entries: object[]
+): boolean => {
+  if (typeKey.toLowerCase() !== 'gear_maintenance') return false;
+  if (fieldKey === 'gear_item_ids') return true;
+  return (
+    fieldKey === 'gear_item_id' &&
+    entries.some(
+      entry => ((entry as GearMaintenanceData).gear_item_ids?.length ?? 0) > 1
+    )
+  );
+};
 
 export function MergeResolutionDialog({
   targetJournal,
@@ -514,7 +530,15 @@ export function MergeResolutionDialog({
 
         if (targetObj && sourceObj) {
           Object.keys(sourceObj).forEach(fieldKey => {
-            if (isListOfMaintainedGear(typeKey, fieldKey)) return;
+            if (
+              isMaintainedGearKeptWithoutAsking(
+                typeKey,
+                fieldKey,
+                targetObj,
+                sourceObj
+              )
+            )
+              return;
             const sVal = (sourceObj as Record<string, unknown>)[fieldKey];
             const tVal = (targetObj as Record<string, unknown>)[fieldKey];
             if (

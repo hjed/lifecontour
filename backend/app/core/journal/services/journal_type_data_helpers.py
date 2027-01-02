@@ -1001,15 +1001,15 @@ def _maintained_gear_after(
     if "gear_item_id" in attrs and single is None and stored:
         raise JournalValidationError("gear_item_id", "Required")
     if single is not None:
-        if listed is not None and listed != current:
+        item = _parse_gear_item_id(single, "gear_item_id")
+        disagree = listed != current if stored is not None else item not in current[:1]
+        if listed is not None and disagree:
             raise JournalValidationError(
                 "gear_item_ids",
                 "Cannot be changed while gear_item_id is also sent; "
                 "leave gear_item_id out",
             )
-        gear = _with_single_gear_item(
-            current, _parse_gear_item_id(single, "gear_item_id")
-        )
+        gear = _with_single_gear_item(current, item)
     elif listed is not None:
         gear = listed
     else:
@@ -1024,6 +1024,21 @@ def _maintained_gear_after(
             "gear_item_ids", "At least one gear item is required"
         )
     return gear
+
+
+async def refuse_unknown_gear(
+    journal_id: int,
+    gear_item_ids: tuple[UUID, ...],
+    gear_maintenance_data_repo: GearMaintenanceDataRepository,
+) -> None:
+    """Refuse gear items the journal's owner does not have."""
+    unknown = await gear_maintenance_data_repo.find_unknown_gear(
+        journal_id, gear_item_ids
+    )
+    if unknown:
+        raise JournalValidationError(
+            "gear_item_ids", f"Unknown gear item: {', '.join(map(str, unknown))}"
+        )
 
 
 async def update_gear_maintenance_type_data(
@@ -1045,11 +1060,11 @@ async def update_gear_maintenance_type_data(
 
     data = await gear_maintenance_data_repo.find_by_journal_id(journal_id)
 
-    updates: dict[str, Any] = {
-        "gear_item_ids": _maintained_gear_after(
-            data.gear_item_ids if data else None, attrs
-        )
-    }
+    stored = data.gear_item_ids if data else None
+    gear = _maintained_gear_after(stored, attrs)
+    if added := tuple(item for item in gear if item not in (stored or ())):
+        await refuse_unknown_gear(journal_id, added, gear_maintenance_data_repo)
+    updates: dict[str, Any] = {"gear_item_ids": gear}
 
     if "maintenance_type" in attrs:
         raw_maintenance_type = attrs["maintenance_type"]

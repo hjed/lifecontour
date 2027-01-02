@@ -1,10 +1,14 @@
 """Integration tests for Gear Maintenance API endpoints."""
 
 from typing import Any
+from uuid import uuid4
 
 import pytest
-from core_shared.models.journals import JournalType
+from core_shared.models.journals import GearItem, JournalType
 from httpx import AsyncClient, Response
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from app.core.journal.adapters.sql.gear_item_repository import SqlGearItemRepository
 
 MAINTENANCE = JournalType.GEAR_MAINTENANCE.value
 
@@ -128,6 +132,29 @@ class TestSeveralGearItems:
         assert "gear_item_ids" in response.text
         stored = await _stored_maintenance(authenticated_client, journal_id)
         assert stored["gear_item_ids"] == [rope, harness]
+
+    @pytest.mark.parametrize("field", ["gear_item_ids", "add_gear_item_ids"])
+    async def test_gear_the_user_does_not_have_is_refused(
+        self,
+        authenticated_client: AsyncClient,
+        async_connection: AsyncConnection,
+        field: str,
+    ) -> None:
+        rope = await _gear_item(authenticated_client, "Rope")
+        journal_id = await _maintenance_journal(authenticated_client, [rope])
+        anothers = await SqlGearItemRepository(async_connection).save(
+            GearItem(user_id="another-user", name="Their rope")
+        )
+
+        for unknown in (str(uuid4()), str(anothers.id)):
+            response = await _put_maintenance(
+                authenticated_client, journal_id, {field: [unknown]}
+            )
+
+            assert response.status_code == 400
+            assert unknown in response.text
+        stored = await _stored_maintenance(authenticated_client, journal_id)
+        assert stored["gear_item_ids"] == [rope]
 
 
 @pytest.mark.integration
