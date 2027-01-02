@@ -355,6 +355,15 @@ export interface GearMaintenanceData {
   retirement_reason?: string | null;
 }
 
+/** An edit of a maintenance entry; gear it does not name is left as it is. */
+export interface GearMaintenanceChanges extends Omit<
+  GearMaintenanceData,
+  'gear_item_id' | 'gear_item_ids'
+> {
+  add_gear_item_ids?: string[];
+  remove_gear_item_ids?: string[];
+}
+
 /** One gear item used on a GEAR_USAGE journal, with optional buffer dates. */
 export interface GearUsageItem {
   gear_item_id: string;
