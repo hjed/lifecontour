@@ -603,8 +603,11 @@ def _synced_zone(reference_data: str | None) -> str | None:
 
 
 def _raise_if_it_would_meet_every_record(exc: SnipeItAPIError) -> None:
-    """Raise an error that would meet every record, not just the one asked about."""
-    if exc.status_code == 401 or exc.status_code >= 500:
+    """Raise an error that would meet every record, not just the one asked about.
+
+    A 500 is not one: Snipe-IT answers it for a single record it fails on.
+    """
+    if exc.status_code == 401 or exc.status_code > 500:
         raise exc
 
 

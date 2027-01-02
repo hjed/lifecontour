@@ -264,6 +264,43 @@ class TestEveryRecordIsUpdated:
             "PATCH /api/v1/maintenances/9",
         ]
 
+    async def test_a_record_snipeit_fails_on_holds_back_no_other(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        journal_id = await _journal(async_connection, gear[51], gear[52])
+        await _seed_pushed(async_connection, journal_id, 8, gear[51])
+        await _seed_pushed(async_connection, journal_id, 9, gear[52])
+        mock_transport.add_response("/maintenances/8", status_code=500, method="GET")
+        _queue_title_change(mock_transport, 9, 52)
+
+        with pytest.raises(SnipeItAPIError):
+            await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _snipeit_writes(mock_transport) == ["PATCH /api/v1/maintenances/9"]
+
+    @pytest.mark.parametrize("status_code", [502, 503, 504])
+    async def test_an_unreachable_snipeit_is_not_asked_about_the_other_records(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+        status_code: int,
+    ) -> None:
+        journal_id = await _journal(async_connection, gear[51], gear[52])
+        await _seed_pushed(async_connection, journal_id, 8, gear[51])
+        await _seed_pushed(async_connection, journal_id, 9, gear[52])
+        mock_transport.add_response("/maintenances/8", status_code=status_code)
+
+        with pytest.raises(SnipeItAPIError):
+            await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert len(mock_transport.requests) == 1
+
     async def test_a_record_deleted_while_it_is_pushed_holds_back_no_other(
         self,
         snipeit_sync_service: Any,
