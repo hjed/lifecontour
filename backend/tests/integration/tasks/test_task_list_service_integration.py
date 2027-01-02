@@ -32,6 +32,7 @@ from core_shared.models.tasks import (
     TaskListBusyError,
     TaskListDeletion,
     TaskListJournalNotFoundError,
+    TaskListKind,
     TaskListListing,
     TaskListNotFoundError,
     TaskListValidationError,
@@ -192,6 +193,53 @@ async def _row(conn: AsyncConnection, task_list_id: int) -> dict[str, Any]:
         )
     ).one()
     return dict(row._mapping)
+
+
+class TestCreateTemplate:
+    @pytest.mark.asyncio
+    async def test_it_stores_an_unattached_template_and_announces_it_once(
+        self, async_connection: AsyncConnection
+    ) -> None:
+        created = await make_service(async_connection).create_template(
+            user_id=USER_ID,
+            name="Trip checklist",
+            icon=TaskIcon.LUGGAGE,
+            transaction=async_connection,
+            source=Provenance.UI,
+            changed_by="ui",
+        )
+
+        assert created.id is not None
+        stored = await SqlTaskListRepository(async_connection).find_by_id(
+            created.id, USER_ID
+        )
+        assert stored == created
+        assert (created.kind, created.name, created.icon) == (
+            TaskListKind.TEMPLATE,
+            "Trip checklist",
+            TaskIcon.LUGGAGE,
+        )
+        assert created.series_attachment is None
+        (event,) = await task_list_events(async_connection)
+        assert (event.event_type, event.aggregate_id) == ("TaskListCreated", created.id)
+        assert (event.payload["name"], event.payload["source"]) == (
+            "Trip checklist",
+            "ui",
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_blank_name_leaves_neither_a_template_nor_an_event(
+        self, async_connection: AsyncConnection
+    ) -> None:
+        with pytest.raises(TaskListValidationError):
+            await make_service(async_connection).create_template(
+                user_id=USER_ID, name="  ", icon=None, transaction=async_connection
+            )
+
+        assert not await SqlTaskListRepository(async_connection).list_templates(
+            USER_ID, TaskListArchiveFilter.ALL
+        )
+        assert await task_list_events(async_connection) == []
 
 
 class TestUpdateTaskList:

@@ -17,9 +17,9 @@ from core_shared.models.tasks import (
     TemplateView,
     TemplateWithTasks,
 )
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.api.common.schemas import JsonApiLinks, JsonApiResponse
+from app.api.common.schemas import JsonApiCreateRequest, JsonApiLinks, JsonApiResponse
 from app.api.tasks.schemas import TaskContactRefSchema, to_contact_ref
 
 TASK_TEMPLATE_RESOURCE_TYPE: Literal["task-templates"] = "task-templates"
@@ -88,6 +88,43 @@ class TaskTemplateResource(BaseModel):
     id: str = Field(..., description="Template ID, which is its task list ID")
     attributes: TaskTemplateAttributes = Field(..., description="Template attributes")
     links: JsonApiLinks | None = Field(default=None, description="Resource links")
+
+
+class TaskTemplateResponse(JsonApiResponse[TaskTemplateResource]):
+    """Response holding one template, without its tasks."""
+
+
+class TaskTemplateCreateAttributes(BaseModel):
+    """Attributes a client may send to create a template.
+
+    The name is validated by the domain, as a list's is.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., description="The template's name. Required and non-blank.")
+    icon: TaskIcon | None = Field(
+        default=None, description="Optional icon key from the fixed set"
+    )
+
+
+class TaskTemplateCreateData(BaseModel):
+    """Data for creating a template; the resource type is pinned."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["task-templates"] = Field(
+        default=TASK_TEMPLATE_RESOURCE_TYPE, description="Resource type"
+    )
+    attributes: TaskTemplateCreateAttributes = Field(
+        ..., description="Template attributes to create"
+    )
+
+
+class TaskTemplateCreateRequest(JsonApiCreateRequest[TaskTemplateCreateData]):
+    """Request model for creating a template."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class TaskTemplateCollectionResponse(BaseModel):

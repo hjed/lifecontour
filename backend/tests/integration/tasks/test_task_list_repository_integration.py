@@ -1099,7 +1099,7 @@ async def save_template(
     *,
     series_attachment: SeriesAttachment | None = None,
 ) -> TaskList:
-    """Insert a template, as no service can yet."""
+    """Insert a template, attached to a series if given."""
     return await repository.save(
         TaskList(
             user_id=USER_ID,

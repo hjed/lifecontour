@@ -26,6 +26,7 @@ from tests.integration.tasks.task_seeding import (
     seed_task_list_id,
     seed_template,
     seed_template_list,
+    task_list_events,
 )
 
 pytestmark = pytest.mark.integration
@@ -181,3 +182,34 @@ class TestListTaskTemplates:
             response = await _call(client, "list_task_templates", archived="sometimes")
 
         assert '"isError":true' in response.replace(" ", "")
+
+
+class TestCreateTaskTemplate:
+    async def test_it_answers_an_empty_template_that_only_the_template_listing_has(
+        self, authenticated_lifespan_client: Any, clean_database: AsyncConnection
+    ) -> None:
+        async with authenticated_lifespan_client() as client:
+            created = await _answered(
+                client, "create_task_template", name="Trip checklist", icon="luggage"
+            )
+            listed = await _answered(client, "list_task_templates")
+            working = await _answered(client, "list_task_lists", archived="all")
+
+        assert (created["name"], created["icon"]) == ("Trip checklist", "luggage")
+        assert (created["task_count"], created["copy_count"]) == (0, 0)
+        assert created["attached_series"] is None
+        assert listed["templates"] == [created]
+        assert working["lists"] == []
+        (event,) = await task_list_events(clean_database)
+        assert event.payload["source"] == "mcp"
+
+    async def test_a_blank_name_is_refused_and_creates_nothing(
+        self, authenticated_lifespan_client: Any
+    ) -> None:
+        async with authenticated_lifespan_client() as client:
+            refusal = await _refused(client, "create_task_template", name="  ")
+            listed = await _answered(client, "list_task_templates", archived="all")
+
+        assert refusal["error"] == "Task error"
+        assert "name" in refusal["message"].lower()
+        assert listed["templates"] == []

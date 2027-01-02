@@ -140,6 +140,11 @@ class TestAuthenticationRequirements:
             ("GET", "/api/task-lists", None),
             ("GET", "/api/task-lists/1", None),
             ("GET", "/api/task-templates", None),
+            (
+                "POST",
+                "/api/task-templates",
+                {"data": {"type": "task-templates", "attributes": {"name": "Trip"}}},
+            ),
             ("GET", "/api/task-templates/1", None),
             (
                 "POST",

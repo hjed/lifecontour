@@ -50,6 +50,9 @@ class TaskListCreated(DomainEvent):
     reordering publishes no event, so a position recorded here would go on
     reading as current after it stopped being so. Archive state is absent
     because a new list is never archived.
+
+    A template is announced by this event too, and the payload does not say so:
+    a consumer that must leave templates out reads the stored list's ``kind``.
     """
 
     def __init__(

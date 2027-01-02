@@ -6,9 +6,10 @@ back together. Reads live in :class:`TaskListReadService`, which takes no event
 publisher and opens no unit of work — the same split ``TaskService`` and
 ``TaskReadService`` make.
 
-Creation, the field update (rename, set or clear the icon, associate the list
-with a journal, change or remove that association), reordering,
-archiving and unarchiving, and deletion live here. Every write locks what it reads inside its
+Creation (of an ordinary list or an empty template), the field update (rename,
+set or clear the icon, associate the list with a journal, change or remove that
+association), reordering, archiving and unarchiving, and deletion live here.
+Every write locks what it reads inside its
 unit of work before writing: the field update and the archive pair their one
 list with ``find_by_id_for_update``, a move all the owner's lists. Reordering is
 the one write that publishes no event: the specification keeps it out of
@@ -31,6 +32,7 @@ from core_shared.models.tasks import (
     TaskListArchiveFilter,
     TaskListDeletion,
     TaskListJournalNotFoundError,
+    TaskListKind,
     TaskListListing,
     TaskListNotFoundError,
     reorder_task_lists,
@@ -104,9 +106,46 @@ class TaskListService:
         Raises:
             TaskListValidationError: The name is blank or too long.
         """
-        created = await self.task_list_repo.save(
-            TaskList(user_id=user_id, name=name, icon=icon)
+        return await self._create(
+            TaskList(user_id=user_id, name=name, icon=icon),
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
         )
+
+    @transactional
+    async def create_template(
+        self,
+        *,
+        user_id: str,
+        name: str,
+        icon: TaskIcon | None,
+        transaction: AsyncConnection,
+        source: Provenance = Provenance.SYSTEM,
+        changed_by: str = "system",
+    ) -> TaskList:
+        """Create a template with no tasks, attached to no series.
+
+        Raises:
+            TaskListValidationError: The name is blank or too long.
+        """
+        return await self._create(
+            TaskList(user_id=user_id, name=name, icon=icon, kind=TaskListKind.TEMPLATE),
+            transaction=transaction,
+            source=source,
+            changed_by=changed_by,
+        )
+
+    async def _create(
+        self,
+        task_list: TaskList,
+        *,
+        transaction: AsyncConnection,
+        source: Provenance,
+        changed_by: str,
+    ) -> TaskList:
+        """Save a new list and announce it, in the caller's unit of work."""
+        created = await self.task_list_repo.save(task_list)
         assert created.id is not None, "Task list ID must be set after save"
 
         await self.event_publisher.publish(

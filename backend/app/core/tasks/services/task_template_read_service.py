@@ -68,6 +68,17 @@ class TaskTemplateReadService:
         for ``ARCHIVED``.
         """
         templates = await self.task_list_repo.list_templates(user_id, archived)
+        return await self._counted_views(user_id, templates)
+
+    async def view(self, user_id: str, template: TaskList) -> TemplateView:
+        """One of the user's templates as a write answers with it."""
+        (view,) = await self._counted_views(user_id, [template])
+        return view
+
+    async def _counted_views(
+        self, user_id: str, templates: Sequence[TaskList]
+    ) -> tuple[TemplateView, ...]:
+        """The templates in the order given, their tasks counted in one read."""
         task_counts = await self.task_repo.count_open_tasks_by_list(
             [template.id for template in templates if template.id], user_id
         )

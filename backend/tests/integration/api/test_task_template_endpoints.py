@@ -5,6 +5,8 @@ another user's template in ``test_task_list_ownership.py``; this file is about
 the shape of each answer and refusal.
 """
 
+from typing import Any
+
 import pytest
 from core_shared.models.tasks import RegenerationMode, SeriesAttachment, TaskIcon
 from httpx import AsyncClient
@@ -21,6 +23,7 @@ from tests.integration.tasks.task_seeding import (
     seed_task_list_id,
     seed_template,
     seed_template_list,
+    task_list_events,
 )
 
 pytestmark = pytest.mark.integration
@@ -164,3 +167,66 @@ class TestListingTemplates:
 
         assert response.status_code == 400
         assert response.json()["errors"][0]["code"] == "VALIDATION_ERROR"
+
+
+def _create_body(**attributes: object) -> dict[str, Any]:
+    return {"data": {"type": "task-templates", "attributes": attributes}}
+
+
+class TestCreatingATemplate:
+    async def test_it_answers_an_empty_template_that_only_the_template_listing_has(
+        self, authenticated_client: AsyncClient, async_connection: AsyncConnection
+    ) -> None:
+        response = await authenticated_client.post(
+            TEMPLATES, json=_create_body(name="Trip checklist", icon="luggage")
+        )
+
+        assert response.status_code == 201
+        created = response.json()["data"]
+        assert created["attributes"]["name"] == "Trip checklist"
+        assert created["attributes"]["icon"] == "luggage"
+        assert created["attributes"]["task_count"] == 0
+        assert created["attributes"]["copy_count"] == 0
+        assert created["attributes"]["attached_series"] is None
+        listed = (await authenticated_client.get(TEMPLATES)).json()["data"]
+        assert listed == [created]
+        working = await authenticated_client.get("/api/task-lists?archived=all")
+        assert working.json()["data"] == []
+        (event,) = await task_list_events(async_connection)
+        assert event.payload["source"] == "ui"
+
+    @pytest.mark.parametrize(
+        ("attributes", "code"),
+        [
+            ({"name": "   "}, "TASK_VALIDATION_ERROR"),
+            ({"name": "x" * 201}, "TASK_VALIDATION_ERROR"),
+            ({}, "VALIDATION_ERROR"),
+            ({"name": "Trip", "icon": "spaceship"}, "VALIDATION_ERROR"),
+            ({"name": "Trip", "kind": "ordinary"}, "VALIDATION_ERROR"),
+        ],
+        ids=["blank name", "long name", "no name", "unknown icon", "extra attribute"],
+    )
+    async def test_a_bad_body_is_refused_and_creates_nothing(
+        self,
+        authenticated_client: AsyncClient,
+        attributes: dict[str, str],
+        code: str,
+    ) -> None:
+        response = await authenticated_client.post(
+            TEMPLATES, json=_create_body(**attributes)
+        )
+
+        assert response.status_code == 400
+        assert response.json()["errors"][0]["code"] == code
+        listed = await authenticated_client.get(f"{TEMPLATES}?archived=all")
+        assert listed.json()["data"] == []
+
+    async def test_another_resource_type_is_refused(
+        self, authenticated_client: AsyncClient
+    ) -> None:
+        response = await authenticated_client.post(
+            TEMPLATES,
+            json={"data": {"type": "task-lists", "attributes": {"name": "Trip"}}},
+        )
+
+        assert response.status_code == 400

@@ -1404,8 +1404,8 @@ Conventions this surface pins down:
   answers 404 `TASK_LIST_NOT_FOUND`, as MCP does. Creating a task on a template,
   moving one onto it, and every write to a task on one answer 409
   `TASK_LIST_IS_TEMPLATE` (`TaskListIsTemplateError`), which comes before
-  `TASK_LIST_ARCHIVED`. So does `POST .../move` on a template. Nothing creates a
-  template yet.
+  `TASK_LIST_ARCHIVED`. So does `POST .../move` on a template. Templates are
+  created and read through [Task Template Endpoints](#task-template-endpoints).
 - **An instance list joins the active listing once it is timely**: from its
   journal entering the dashboard's upcoming window (today to seven days ahead, in
   your timezone) until it is archived. Before that, `?archived=all`, its id and
@@ -1490,6 +1490,7 @@ unrelated to the outdoor `activity-templates`.
 
 | Verb + path | Purpose | Status |
 |---|---|---|
+| `POST /api/task-templates` | Create a template with no tasks, attached to no series. Body type `task-templates`, attributes: `name`, optional `icon`. Publishes `TaskListCreated` | 201 with the template; 400 a blank or over-200-character name (`TASK_VALIDATION_ERROR`, `meta.field` = `name`), an icon outside the fixed set, an unknown attribute or another resource type (`VALIDATION_ERROR`) |
 | `GET /api/task-templates` | Your templates by archived state, without their tasks. Optional `?archived=active\|archived\|all` (default `active`): `active` and `all` oldest first, `archived` most recently archived first. Unpaged | 200 (none is `data: []`); 400 an unknown `archived` value |
 | `GET /api/task-templates/{template_id}` | Read one template with its tasks, archived or not: the shared attributes below, and `tasks` in your order | 200; 400 an out-of-range id; 404 `TASK_TEMPLATE_NOT_FOUND` |
 
@@ -1503,7 +1504,7 @@ unrelated to the outdoor `activity-templates`.
 - **A missing template, another user's, and a list that is not a template** answer the
   same 404. Template routes are held to it by the same route-coverage guard as
   `{list_id}` ones.
-- **MCP**: `list_task_templates` and `get_task_template` answer the same fields, flat.
+- **MCP**: `create_task_template`, `list_task_templates` and `get_task_template` answer the same fields, flat.
 
 ## Contact Important Date Endpoints
 

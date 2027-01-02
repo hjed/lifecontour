@@ -85,6 +85,7 @@ from app.mcp.domains.tasks.task_list_tools import (
     update_task_list,
 )
 from app.mcp.domains.tasks.task_template_tools import (
+    create_task_template,
     get_task_template,
     list_task_templates,
 )
@@ -1331,5 +1332,6 @@ def register_task_tools(mcp: FastMCP[None]) -> None:
     mcp.add_tool(get_task_list_history)
     mcp.add_tool(list_task_list_tasks)
     mcp.add_tool(list_journal_task_lists)
+    mcp.add_tool(create_task_template)
     mcp.add_tool(list_task_templates)
     mcp.add_tool(get_task_template)

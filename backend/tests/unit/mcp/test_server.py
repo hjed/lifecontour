@@ -147,3 +147,10 @@ class TestTheTaskGuidanceDescribesListTasks:
         instructions = create_mcp_server().instructions or ""
 
         assert "remove_task_from_list" in instructions
+
+
+def test_the_guidance_names_the_task_template_tools() -> None:
+    instructions = create_mcp_server().instructions or ""
+
+    for tool in ("create_task_template", "list_task_templates", "get_task_template"):
+        assert tool in instructions
