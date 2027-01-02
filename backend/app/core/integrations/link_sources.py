@@ -231,6 +231,7 @@ JOURNAL_LINK_SOURCES: dict[str, JournalLinkSource] = {
                 external_id_sql="l.external_event_id",
                 alias_policy=AliasPolicy.INBOUND,
                 calendar_id_sql="l.calendar_id",
+                external_identity_sql="l.external_identity",
             ),
         ),
     ),
