@@ -17,6 +17,7 @@ from core_shared.repositories.merged_alias_repository import (
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+import snipeit_sync_service as snipeit_sync_service_module
 from snipeit_api_client import SnipeItAPIError
 from snipeit_rate_limiter import SnipeItRateLimitError
 from snipeit_sync_window import ListedRecord
@@ -495,6 +496,78 @@ class TestEveryItemGetsARecord:
             ("snipeit_maint:8", False),
             ("snipeit_maint:9", True),
         ]
+
+    @pytest.mark.parametrize("held_as", ["pushed", "alias"])
+    async def test_a_record_found_in_snipeit_is_not_marked_as_created(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+        held_as: str,
+    ) -> None:
+        """Somebody may have entered it by hand, so a merge must not drop it."""
+        imported_from = {"pushed": None, "alias": 8}[held_as]
+        journal_id = await _journal(
+            async_connection, gear[51], gear[52], imported_from=imported_from
+        )
+        await _seed_import_record(async_connection, maintenance_id=8, version_hash="h")
+        await _remember(async_connection, 8, gear[51])
+        await async_connection.execute(
+            text("""
+                UPDATE sync_metadata SET internal_uuid = :journal_id
+                WHERE external_id = 'snipeit_maint:8'
+            """),
+            {"journal_id": None if imported_from else str(journal_id)},
+        )
+        mock_transport.add_response("/maintenances/8", json_data=_listed(8))
+        _queue_maintenance_page(mock_transport, _listed(9, asset_id=52))
+        mock_transport.add_response(
+            "/maintenances/9", json_data=_listed(9, asset_id=52)
+        )
+
+        await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _snipeit_writes(mock_transport) == []
+        records = await MaintenanceRecordRepository(
+            async_connection
+        ).list_journal_records(
+            journal_id, user_id="user-123", calendar_id=_MAINTENANCE_CALENDAR_ID
+        )
+        assert [
+            (r.held_as, r.found_in_snipeit)
+            for r in records
+            if r.external_id == "snipeit_maint:9"
+        ] == [(held_as, True)]
+
+    async def test_a_record_a_merge_brings_while_the_push_waits_is_not_doubled(
+        self,
+        snipeit_sync_service: Any,
+        mock_transport: Any,
+        async_connection: AsyncConnection,
+        gear: dict[int, str],
+    ) -> None:
+        journal_id = await _journal(async_connection, gear[51])
+        _queue_create(mock_transport, 9)
+        mock_transport.add_response("/maintenances/8", json_data=_listed(8))
+        exists = snipeit_sync_service_module._journal_exists
+        merged = False
+
+        async def exists_once_merged(session: Any, *args: Any, **kwargs: Any) -> bool:
+            nonlocal merged
+            if kwargs.get("lock") and not merged:
+                merged = True
+                await _seed_pushed(async_connection, journal_id, 8, gear[51])
+            found: bool = await exists(session, *args, **kwargs)
+            return found
+
+        with patch.object(
+            snipeit_sync_service_module, "_journal_exists", exists_once_merged
+        ):
+            await _push(snipeit_sync_service, async_connection, journal_id)
+
+        assert _snipeit_writes(mock_transport) == []
+        assert await _push_rows(async_connection, journal_id) == ["snipeit_maint:8"]
 
     async def test_a_stray_copy_counts_as_no_items_record(
         self,

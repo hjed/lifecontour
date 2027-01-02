@@ -109,14 +109,23 @@ class RecordMerge:
 def plan_record_merge(
     target: JournalMaintenance, source: JournalMaintenance
 ) -> RecordMerge:
-    """Keep one record of each gear item, an imported one over a created one."""
+    """Keep one record of each gear item, an imported one over a created one.
+
+    A record found in Snipe-IT is kept beside another: nobody here created it.
+    """
     becomes_imported = target.link is None and source.link is not None
     source_gear = source.gear_recorded_by(source.records)
     replaced = tuple(
         r
         for r in target.created
         if target.gear_of(r)
-        in (source_gear if target.awaits_deletion(r) else source.imported_gear)
+        in (
+            source_gear
+            if target.awaits_deletion(r)
+            else set()
+            if r.found_in_snipeit
+            else source.imported_gear
+        )
     )
     staying = tuple(r for r in target.created if r not in replaced)
     recorded = (
@@ -129,7 +138,7 @@ def plan_record_merge(
         r
         for r in source.created
         if not source.awaits_deletion(r)
-        and source.gear_of(r) not in recorded
+        and (r.found_in_snipeit or source.gear_of(r) not in recorded)
         and (source.gear or source.gear_of(r) is not None)
     )
     left_aliases = tuple(

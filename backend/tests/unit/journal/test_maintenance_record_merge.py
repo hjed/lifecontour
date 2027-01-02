@@ -205,6 +205,35 @@ class TestPlanRecordMerge:
 
         assert plan.kept == ("snipeit_maint:10",)
 
+    def test_a_record_found_in_snipeit_is_kept_beside_the_survivors(self) -> None:
+        plan = plan_record_merge(
+            _target(("rope",), _record(8, gear="rope")),
+            _source(("rope",), _record(9, gear="rope", created_by_app=False)),
+        )
+
+        assert plan.kept == ("snipeit_maint:9",)
+
+    def test_an_import_does_not_replace_a_record_found_in_snipeit(self) -> None:
+        plan = plan_record_merge(
+            _target(("rope",), _record(8, gear="rope", created_by_app=False)),
+            _source(("rope",), _record(9, "link", "rope")),
+        )
+
+        assert plan.kept == ("snipeit_maint:8",)
+        assert plan.given_up == ()
+
+    def test_an_alias_found_in_snipeit_moves_as_an_import_does(self) -> None:
+        plan = plan_record_merge(
+            _target(("rope",), _record(7, "link", "rope")),
+            _source(
+                ("helmet", "rope"),
+                _record(9, "link", "helmet"),
+                _record(10, "alias", "rope", created_by_app=False),
+            ),
+        )
+
+        assert (plan.kept, plan.given_up) == ((), ())
+
     def test_no_second_record_joins_one_the_survivor_is_still_creating(self) -> None:
         plan = plan_record_merge(
             _target(("rope",), claimed=("rope",)),

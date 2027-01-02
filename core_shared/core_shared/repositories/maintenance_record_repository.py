@@ -35,8 +35,8 @@ RECORD_REMOVAL_STARTED_KEY: Final = "removal_started"
 # the journal now holding it, its row's base is not one that journal has agreed to.
 RECORD_FOLLOWED_JOURNAL_KEY: Final = "followed_journal_id"
 
-# ``reference_data`` key set on a record the app created but its journal holds as an
-# alias, which an imported journal's records all are.
+# ``reference_data`` key set on a record the app created, which its journal may hold as
+# an alias. False on one a push found in Snipe-IT, which may have been entered by hand.
 RECORD_CREATED_KEY: Final = "created_by_app"
 
 # How a journal holds a record: the one it was imported from, one it also answers
@@ -88,6 +88,13 @@ class HeldRecord:
             self.held_as == "alias"
             and parse_reference_data(self.reference_data).get(RECORD_CREATED_KEY)
             is True
+        )
+
+    @property
+    def found_in_snipeit(self) -> bool:
+        """Whether a push found the record in Snipe-IT rather than creating it."""
+        return (
+            parse_reference_data(self.reference_data).get(RECORD_CREATED_KEY) is False
         )
 
     def followed_gear_item(self, listed: Collection[str]) -> str | None:
@@ -328,12 +335,13 @@ class MaintenanceRecordRepository:
                 UPDATE sync_metadata
                 SET internal_uuid = CAST(:pushed_by AS text),
                     reference_data = (
-                        CASE WHEN reference_data IS JSON OBJECT
-                             THEN reference_data::jsonb
-                             ELSE '{}'::jsonb
-                        END || jsonb_build_object(
-                            CAST(:followed_key AS text), CAST(:followed AS integer),
-                            CAST(:created_key AS text), true
+                        jsonb_build_object(CAST(:created_key AS text), true)
+                        || CASE WHEN reference_data IS JSON OBJECT
+                                THEN reference_data::jsonb
+                                ELSE '{}'::jsonb
+                           END
+                        || jsonb_build_object(
+                            CAST(:followed_key AS text), CAST(:followed AS integer)
                         )
                     )::text,
                     updated_at = now()

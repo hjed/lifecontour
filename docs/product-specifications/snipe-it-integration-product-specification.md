@@ -71,7 +71,7 @@ Snipe-IT allows logging maintenance on assets. These map to the `GEAR_MAINTENANC
   - Merging two journals keeps one record for each gear item, and the merged journal holds them all.
     - An imported journal's record is not rewritten by the merge. From then on it is sent the fields edited on the merged journal. Each imported record is kept, also when both are of the same item.
     - A record the app created is sent the merged journal's details. It becomes a merged alias when either journal was imported.
-    - When the merged journal has another record of the same item, one the app created is deleted with the absorbed journal. An imported record is the one kept.
+    - When the merged journal has another record of the same item, one the app created is deleted with the absorbed journal. An imported record is the one kept. A record the app found in Snipe-IT instead of creating, by its asset, title and date, is kept too, since it may have been entered by hand.
     - The record of gear deleted in the app is kept. The record of gear the user had removed from the absorbed journal is deleted with it.
   - A record Snipe-IT rejects holds back none of the journal's others; the push is retried for it.
   - Removing a gear item from a journal deletes its record in Snipe-IT. The record is kept, and still takes the journal's edits, when a merge or a move in Snipe-IT took the item off the journal rather than the user, when the gear itself was deleted here, when Snipe-IT shows the record on another asset or refuses the delete, or when it is the journal's last record and the item replacing it could not be given one.

@@ -871,12 +871,14 @@ async def _insert_push_row(
     *,
     gear_item_id: str,
     user_id: str,
+    created: bool,
 ) -> Literal["inserted", "taken", "journal_gone"]:
     """Record ``external_id`` as the journal's Snipe-IT maintenance of the gear item.
 
     ``payload`` is what the record holds, in the shape a push sends it: the row
     records its hash as the version, and its fields as the base a later push
-    merges against (#1898).
+    merges against (#1898). ``created`` is false for a record found in Snipe-IT,
+    which a merge must not delete as a copy of its own.
 
     A journal imported from Snipe-IT holds the record as an alias instead: a push
     row on one reads as a stray copy of its import.
@@ -931,7 +933,7 @@ async def _insert_push_row(
                     RECORD_GEAR_ITEM_KEY: gear_item_id,
                     RECORD_LISTED_BY_KEY: journal_id,
                     RECORD_FOLLOWED_JOURNAL_KEY: journal_id,
-                    RECORD_CREATED_KEY: True,
+                    RECORD_CREATED_KEY: created,
                 }
             ),
         },
@@ -3100,6 +3102,7 @@ class SnipeItSyncService:
                         _snipeit_record_payload(maintenance),
                         gear_item_id=gear_item_id,
                         user_id=self._user_id,
+                        created=False,
                     )
                     != "inserted"
                 ):
@@ -3184,9 +3187,12 @@ class SnipeItSyncService:
         async with session_factory() as session:
             async with session.begin():
                 await _lock_asset_maintenances(session, claim.asset_id)
+                # Locked before its records are read: a merge holding the lock
+                # may be bringing one.
+                exists = await _journal_exists(session, journal_id, lock=True)
                 if await self._is_recorded(session, journal_id, gear_item_id):
                     return "recorded"
-                if not await _journal_exists(session, journal_id, lock=True):
+                if not exists:
                     # Deleted since this push read it. Neither claiming nor
                     # linking is right: a record posted now belongs to nothing,
                     # and one whose response is lost leaves nothing to clean up.
@@ -3215,6 +3221,7 @@ class SnipeItSyncService:
                         _snipeit_record_payload(free),
                         gear_item_id=gear_item_id,
                         user_id=self._user_id,
+                        created=False,
                     )
                     == "inserted"
                 ):
@@ -3307,6 +3314,7 @@ class SnipeItSyncService:
                     payload,
                     gear_item_id=gear_item_id,
                     user_id=self._user_id,
+                    created=True,
                 )
                 if outcome == "journal_gone":
                     logger.info(
